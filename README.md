@@ -143,6 +143,30 @@ seuil d'incidents, pour éviter de brûler une fournée entière sur un problèm
 
 ---
 
+## Ce qu'un compte regarde
+
+Distinction qui a demandé deux corrections et qui structure tout le modèle de consommation.
+
+Un **reel** est vertical, il reboucle en fin de lecture, et il se rencontre dans son onglet dédié comme
+dans le fil. Une **publication** est carrée : photo, carrousel ou vidéo. Les deux peuvent être aimés.
+
+| Surface | Contenu |
+|---|---|
+| Onglet Reels | uniquement des reels |
+| Résultats de recherche | uniquement des reels en pratique |
+| Fil d'accueil | photos, carrousels, vidéos carrées et reels |
+
+La recherche n'est pas mono-format par construction, **elle le devient**. Instagram classe par
+engagement observé et non par format, donc un compte qui ne consomme que du reel voit ses surfaces
+converger vers le reel. Le mélange de formats est un **résultat** du warmup, pas un paramètre, et la
+composition du fil dérive de 46 % de reels au jour 3 à 65 % au jour 11.
+
+Deuxième distinction, aussi structurante : la **longueur** d'un contenu est une propriété du contenu,
+le **temps passé** dessus est un comportement qui en est une fraction. Confondre les deux produisait un
+reel de 8 secondes regardé 78 secondes. Quatre façons de regarder cohabitent désormais : abandon
+précoce, fin nette, dépassement de boucle quand le contenu repart au début et surprend, et revisionnage
+délibéré.
+
 ## Sept principes techniques
 
 **1. Le fichier de règles contient tout ce qui varie.** Aucune constante de comportement dans le code
@@ -180,8 +204,9 @@ graine parente et d'une étiquette.
 
 ```
 insta_sender/
-  comportement/     lois, contraintes, aleatoire            [ecrit]
-  scenario/         schema de regles, programme J0-J11      [ecrit]
+  comportement/     aleatoire, lois, contraintes            [ecrit]
+  scenario/         schema, expressions, modeles,           [ecrit]
+                    programme J0-J11, plan de journee
   simulation/       moteur d'execution hors ligne           [ecrit]
   action/           catalogue metier                        [a venir]
   perception/       capteurs, selecteurs, classificateur    [a venir]
@@ -225,7 +250,7 @@ limiteur de débit doit vivre en base, pas en mémoire d'un processus.
 
 ```bash
 uv sync
-uv run pytest
+uv run pytest                    # 136 tests
 uv run python outils/demonstration_journee.py --jours 0,3,4
 ```
 
@@ -256,7 +281,7 @@ uv run mypy insta_sender/comportement
 
 | Version | Contenu | État |
 |---|---|---|
-| V1 | moteur de programme et simulateur, sans téléphone | **fait** : comportement, scénario, simulation |
+| V1 | moteur de programme et simulateur, sans téléphone | **fait**, sauf ligne de commande et persistance |
 | V0 | client API, sonde, banc de latence | en attente du compte GeeLark |
 | V2 | perception et premier contact réel | à venir |
 | V3 | engagement complet | à venir |
@@ -279,7 +304,8 @@ substituer une implémentation.
 | `documentation/roadmap.md` | V0 à V7, jalons visibles, chemin critique |
 | `documentation/conception/architecture.md` | couches, modèle de données, cycle d'une session, coûts |
 | `documentation/conception/specifications.md` | contrats, schéma SQL, ligne de commande, critères d'acceptation |
-| `documentation/conception/format_regles.md` | le fichier de règles, avec le protocole J0 à J11 encodé |
+| `regles/warmup_client.yaml` | **le protocole J0 à J11 encodé. Source de vérité du format.** |
+| `documentation/conception/format_regles.md` | les mécanismes du format et les réglages corrigés par la mesure |
 | `documentation/conception/gestes.md` | trajectoires, corpus, modèle de donneur, protocole d'enregistrement |
 | `documentation/conception/boucle_perception.md` | ce que le logiciel voit, et comment il reconnaît une niche |
 | `documentation/conception/source_contenu.md` | d'où viennent les médias, spoof, registre de dérivation |

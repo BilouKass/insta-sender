@@ -1,6 +1,30 @@
-# Le prototype de règles : à porter, pas à refaire
+# Le prototype de règles : porté
 
-Verdict rendu le 2026-09-12 après lecture complète de `conception/regles/`.
+**PORTAGE TERMINÉ le 2026-09-12.** Le répertoire `conception/regles/` a été supprimé, son contenu vit
+désormais dans `insta_sender/scenario/`. Ce document est conservé comme trace du raisonnement : ce qui
+a été gardé, ce qui a été jeté, et pourquoi.
+
+Ce qui a effectivement été fait, par rapport au plan de la section 5 :
+
+| Étape | État |
+|---|---|
+| `expressions.py` recopié, registre de variables étendu | fait |
+| Schéma recopié sans les lois en doublon | fait |
+| `programme.py` écrit de zéro | fait |
+| Contraintes reliées au schéma | fait |
+| `plan_journee.py` écrit de zéro | fait |
+| Quotas en jours et semaines, plafond tiré | fait |
+| Moteur recâblé sur `Aleatoire` | fait, dans `insta_sender/simulation/moteur.py` |
+| Exemple YAML réécrit sur le protocole client | fait, `regles/warmup_client.yaml` |
+| `conception/` supprimé | fait |
+
+Trois ajouts non prévus au plan initial, tous issus de relectures : le modèle de visionnage d'un contenu,
+la distinction entre reels et publications, et les poids de branche pilotables par un modèle. Détail dans
+`format_regles.md`.
+
+---
+
+## Verdict d'origine, rendu le 2026-09-12 après lecture complète
 
 **Environ deux tiers du prototype sont réutilisables tels quels ou presque.** Le format est bon, la
 validation est sérieuse, et le mini-langage d'expressions est directement transposable. Ce qui manque,

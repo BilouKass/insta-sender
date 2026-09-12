@@ -1,6 +1,6 @@
 # Décisions arrêtées
 
-Dernière mise à jour : 2026-09-11, après la réponse du client (`reponde_client.md`).
+Dernière mise à jour : 2026-09-12, après implémentation de la couche scénario et deux relectures du modèle de visionnage.
 Met à jour ce fichier plutôt que de rediscuter un point déjà tranché.
 
 ---
@@ -52,6 +52,20 @@ Quatre chantiers qui n'étaient pas prévus et qui pèsent lourd.
   stories à la une. Cinq actions uniques datées.
 - **Texte généré** : réponses aux commentaires reçus, réponses aux messages, réactions aux stories,
   légendes des publications. Avec des interdictions dures.
+
+## 3 bis. Décisions prises pendant l'implémentation
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Accès GeeLark | **Toujours aucun.** La longueur des contenus est tirée dans une loi. | Le livrable actuel est un démonstrateur client. Assumé, pas subi. |
+| Prototype de conception | Porté dans `insta_sender/scenario/`, `conception/` supprimé | Deux tiers réutilisables, voir `conception/portage_prototype.md` |
+| Périmètre V1 | Warmup seul. La publication se réduit à `PublicateurInactif` | Décidé le 2026-09-12. Conséquence : le jour 8 devient impossible |
+| Vocabulaire | `aimer_contenu` et non `aimer_publication` | Un reel et une publication sont tous deux aimables |
+| Surfaces Instagram | Onglet Reels et recherche sont mono-format. Le fil est mixte. | Vérifié en ligne, sources en section 9 de `conception/boucle_perception.md` |
+| Composition du fil | **Dérive avec les jours**, de 46 % de reels au J3 à 65 % au J11 | Instagram classe par engagement observé, pas par format. Le mélange est un résultat du warmup, pas un paramètre. |
+| Mesure de la longueur d'un contenu | Deux captures, barre de progression, règle de trois | Méthode proposée par Baptiste. Aucun modèle de vision nécessaire, et le déplacement négatif détecte le rebouclage. À valider sur téléphone. |
+| Modèle de visionnage | Longueur du contenu et temps passé sont deux grandeurs distinctes | Corrigé après relecture. Détail en section 3 de `conception/format_regles.md` |
+| Like | Piloté par le ratio vu, pas par les secondes brutes | Un reel court vu en entier en dit plus qu'un reel long abandonné |
 
 ## 4. Encore ouvert, et bloquant
 

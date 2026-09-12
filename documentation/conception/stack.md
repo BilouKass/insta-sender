@@ -116,3 +116,9 @@ six mois plus tard.
 | `donneur` | une personne enregistrée, réelle ou synthétique | `compte` |
 | `pilote` | ce qui envoie les gestes | `capteur`, ce qui lit l'écran |
 | `capteur` | ce qui observe l'écran | `selecteur`, ce qui désigne un élément |
+| `contenu` | ce qu'on regarde, reel ou publication | l'un des deux seulement |
+| `reel` | vertical, reboucle, onglet dédié et fil | `publication`, qui est carrée |
+| `publication` | carrée : photo, carrousel ou vidéo | `reel` |
+| `surface` | où on rencontre un contenu : onglet Reels, recherche, fil | `ecran`, qui est plus fin |
+| `passe` | un visionnage complet ou partiel d'un contenu | la durée totale passée dessus |
+| `longueur` | durée intrinsèque d'un contenu | `temps_visionnage`, qui en est une fraction |

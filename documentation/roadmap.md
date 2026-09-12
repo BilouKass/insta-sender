@@ -38,7 +38,12 @@ plutôt qu'à lui faire découvrir à la démonstration.
 Trois choses avancent à des rythmes différents et il faut les lancer dans cet ordre, pas dans l'ordre
 des versions.
 
-**Aujourd'hui, sans rien attendre : V1.** Le moteur de programme et le simulateur ne dépendent d'aucun
+**V1 est faite au 2026-09-12.** Couches comportement, scénario et simulation écrites et testées, 136
+tests dont 55 de conformité au protocole client. Le démonstrateur déroule des journées entières sans
+téléphone. Reste à écrire de V1 : la ligne de commande et la persistance, qui n'ont pas été nécessaires
+au démonstrateur.
+
+**Rappel du raisonnement, qui reste valable pour la suite : V1.** Le moteur de programme et le simulateur ne dépendent d'aucun
 téléphone, d'aucun compte GeeLark et d'aucun corpus. Et le simulateur transforme la prose du client en
 contrat vérifiable, ce qui est la meilleure façon de découvrir maintenant les contradictions de son
 protocole plutôt que dans trois semaines sur un compte payant.
@@ -83,9 +88,16 @@ Ces quatre valeurs décident du pilote, de l'agent embarqué et du type de capte
 - Arbres de comportement avec mémoire de session.
 - Simulateur : dix mille comptes sur douze jours, histogrammes, et la table de conformité au protocole
   client.
+- Modèle de visionnage d'un contenu, distinction entre reels et publications, dérive du mélange.
 
 **Sortie** : on sait que les règles produisent ce que le client a décrit, avant d'avoir dépensé une
 minute. Et les contradictions de son protocole sortent ici.
+
+**Fait.** Quatre réglages ont été corrigés par la mesure et non au jugement : la fenêtre de
+non-répétition, le plancher de durée de session, la probabilité d'abonnement et le cumul du temps de
+visionnage. Détail en section 7 de `conception/format_regles.md`.
+
+**Reste à faire dans V1** : `insta_sender/interface/` et `insta_sender/persistance/`.
 
 ---
 

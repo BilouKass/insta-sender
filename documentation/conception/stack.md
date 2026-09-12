@@ -1,0 +1,118 @@
+# Choix de stack
+
+Décidé le 2026-09-12. Chaque ligne indique ce qui a été écarté et pourquoi, pour qu'on ne
+revienne pas dessus dans trois mois en ayant oublié le raisonnement.
+
+Contexte qui contraint tout : un seul mainteneur, développement sous Windows, exécution finale sur
+un serveur ou un Raspberry Pi, et un système dont le cœur est statistique.
+
+---
+
+## 1. Les décisions
+
+| Domaine | Retenu | Écarté | Raison |
+|---|---|---|---|
+| Langage | Python 3.12 minimum | Rust, Go | uiautomator2, numpy et scipy sont en Python. Le cœur du projet est statistique, pas performant. |
+| Projet et dépendances | `uv` | poetry, pip-tools, conda | Résout l'environnement, le verrouillage et la version de Python en un outil. Rapide, et gère très bien Windows. |
+| Validation | `pydantic` v2 + `pydantic-settings` | dataclasses, attrs, cerberus | Unions discriminées et `extra="forbid"` sont exactement ce que demande le fichier de règles. Génère le schéma JSON gratuitement. |
+| Lecture YAML | `ruamel.yaml` | PyYAML | Attache les numéros de ligne aux nœuds. C'est ce qui permet de dire « erreur ligne 47 » au lieu de « erreur dans activites.scroll_reels.corps ». |
+| Statistiques | `numpy` + `scipy.stats` | random stdlib | Lois paramétrées, tirages vectorisés pour le simulateur, générateur seedable propre. |
+| Aléatoire | `numpy.random.Generator`, injecté | `random` global | Un générateur global rend les tests non reproductibles et empêche la graine par session. Règle dure : aucun appel à `random` ni à `np.random` sans passer par l'objet injecté. |
+| Base de données | `sqlite3` stdlib, SQL écrit à la main | SQLAlchemy, ORM | Une douzaine de tables simples. Un ORM ajouterait une couche entre toi et tes données pour un gain nul à cette échelle. |
+| Migrations | Fichiers SQL numérotés + table `version_schema` | alembic | Trois lignes de code, zéro dépendance, parfaitement suffisant pour un mono-mainteneur. |
+| HTTP | `httpx` en mode synchrone | requests, aiohttp | Moderne, typé, timeouts par défaut sains. Le mode synchrone suffit, voir le point sur la concurrence. |
+| Reprises | `tenacity` | boucles maison | Les codes d'erreur GeeLark et les coupures ADB demandent des politiques de reprise différenciées. |
+| Pilotage Android | `uiautomator2` + `adbutils` | Appium | Appium ajoute un serveur Node et une couche WebDriver pour rien. GeeLark cite explicitement uiautomator2. |
+| Journalisation | `structlog`, JSON sur l'erreur standard | logging brut, loguru | Un événement structuré par action, directement analysable. La sortie standard reste réservée aux réponses de commande. |
+| Interface | `typer` | argparse, click brut | Dérive les commandes des annotations de type, aide générée, et sort proprement du JSON. |
+| Tests | `pytest` + `hypothesis` | unittest | Hypothesis est fait pour tester des propriétés sur du stochastique, ce qui est exactement le problème du moteur de règles. |
+| Qualité | `ruff` pour le format et le lint, `mypy` strict sur le noyau | black + flake8 + isort | Un seul outil, très rapide. `mypy` strict seulement sur `comportement`, `scenario` et `geste`, pas sur les couches d'adaptation. |
+| Fuseaux | `zoneinfo` stdlib | pytz | Dans la bibliothèque standard depuis 3.9. |
+
+---
+
+## 2. Concurrence : pas d'asyncio
+
+C'est la décision la moins évidente, donc elle mérite son paragraphe.
+
+Une session de warmup est **strictement séquentielle**. On regarde un écran, on décide, on fait un geste,
+on vérifie. Chaque étape dépend de la précédente. Il n'y a rien à entrelacer à l'intérieur d'une session,
+et le parallélisme utile est entre téléphones, pas dedans.
+
+Donc : **code synchrone, un processus par téléphone.** Asyncio n'apporterait aucun gain et coûterait
+cher, parce qu'il contamine toute la pile d'appels et complique énormément le débogage d'un système
+qui a déjà beaucoup de non-déterminisme.
+
+L'ordonnancement se fait avec une table de travaux dans SQLite et un superviseur qui lance des processus.
+Pas de Celery, pas de Redis, pas de RabbitMQ : à cinquante téléphones, cette machinerie coûterait plus
+qu'elle ne rapporte. SQLite en mode WAL encaisse sans difficulté ce volume d'écritures.
+
+Si le parc dépassait un jour quelques centaines de téléphones, le point de bascule serait la base, et
+l'interface dépôt est là pour ça.
+
+---
+
+## 3. Ce qui reste ton choix
+
+Quatre points où je n'ai pas de recommandation forte, ou bien où c'est une question de goût.
+
+**L'agent de rejeu sur le téléphone.** Rust compilé pour arm64 donne la cadence la plus stable, mais
+impose une chaîne de compilation croisée dans le projet. Un script poussé sur le téléphone s'itère
+beaucoup plus vite mais tient moins bien l'horloge. Mon avis : commencer par le script pour débloquer, et
+ne passer au binaire que si la mesure montre que la gigue abîme le profil de vitesse. Un Raspberry Pi
+étant en ARM, il compilerait nativement, ce qui est un argument secondaire en faveur du Rust plus tard.
+
+**Le format de configuration.** J'ai supposé YAML. TOML est moins piégeux pour un humain, pas de
+problèmes d'indentation, mais il exprime mal les structures profondément imbriquées, et les arbres de
+comportement en sont. Si tu veux du TOML, il faudra aplatir les activités, ce qui coûte en lisibilité.
+
+**Les accents dans les identifiants.** J'ai retenu sans accents dans le code et avec accents dans la
+documentation. Python les accepte, mais c'est pénible à taper et à rechercher.
+
+**Le niveau de typage.** J'ai proposé `mypy` strict sur le noyau seulement. Tout typer strictement,
+y compris les adaptateurs GeeLark et uiautomator2, coûte du temps sur du code qui manipule des
+dictionnaires venus du réseau.
+
+---
+
+## 4. Mise en place
+
+```bash
+uv init insta-sender
+uv add pydantic pydantic-settings ruamel.yaml numpy scipy httpx tenacity \
+       uiautomator2 adbutils structlog typer
+uv add --dev pytest hypothesis ruff mypy
+```
+
+Commandes de travail :
+
+```bash
+uv run ruff format .
+uv run ruff check --fix .
+uv run mypy insta_sender/comportement insta_sender/scenario insta_sender/geste
+uv run pytest
+```
+
+---
+
+## 5. Lexique
+
+À fixer maintenant pour ne pas dériver. Un solo qui change de vocabulaire en cours de route se relit mal
+six mois plus tard.
+
+| Terme | Sens précis | Ne pas confondre avec |
+|---|---|---|
+| `compte` | un compte Instagram | `telephone`, qui l'héberge |
+| `telephone` | un cloud phone GeeLark | `appareil`, l'interface abstraite |
+| `programme` | le calendrier J0 à J11 | `plan_session`, le découpage d'une journée |
+| `jour_protocole` | le rang du jour pour un compte, 0 à 11 puis maintien | la date calendaire |
+| `session` | une période d'activité continue, 5 à 10 minutes | la journée entière |
+| `creneau` | une fenêtre horaire nommée : matin, midi, soir | l'heure exacte de démarrage |
+| `activite` | un arbre de comportement : parcourir les reels | `action`, sa feuille |
+| `action` | une opération atomique vérifiable : suivre, aimer | `geste`, son exécution physique |
+| `capacite` | ce que le jour courant autorise | `quota`, combien de fois |
+| `geste` | un mouvement tactile enregistré ou généré | `trajectoire`, sa forme calculée |
+| `trajectoire` | la suite de points envoyée au pilote | `geste`, l'entrée de corpus |
+| `donneur` | une personne enregistrée, réelle ou synthétique | `compte` |
+| `pilote` | ce qui envoie les gestes | `capteur`, ce qui lit l'écran |
+| `capteur` | ce qui observe l'écran | `selecteur`, ce qui désigne un élément |

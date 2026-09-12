@@ -1,0 +1,2395 @@
+{
+  "$defs": {
+    "Activite": {
+      "additionalProperties": false,
+      "properties": {
+        "description": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Description"
+        },
+        "ecran": {
+          "title": "Ecran",
+          "type": "string"
+        },
+        "entree": {
+          "items": {
+            "$ref": "#/$defs/Noeud"
+          },
+          "title": "Entree",
+          "type": "array"
+        },
+        "corps": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Noeud"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "sortie": {
+          "items": {
+            "$ref": "#/$defs/Noeud"
+          },
+          "title": "Sortie",
+          "type": "array"
+        }
+      },
+      "required": [
+        "ecran"
+      ],
+      "title": "Activite",
+      "type": "object"
+    },
+    "AntiRejeu": {
+      "additionalProperties": false,
+      "properties": {
+        "fenetre_gestes": {
+          "minimum": 0,
+          "title": "Fenetre Gestes",
+          "type": "integer"
+        },
+        "bruit": {
+          "$ref": "#/$defs/BruitGeste"
+        }
+      },
+      "required": [
+        "fenetre_gestes",
+        "bruit"
+      ],
+      "title": "AntiRejeu",
+      "type": "object"
+    },
+    "Borne": {
+      "additionalProperties": false,
+      "properties": {
+        "min": {
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Min",
+          "type": "number"
+        },
+        "max": {
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Max",
+          "type": "number"
+        }
+      },
+      "required": [
+        "min",
+        "max"
+      ],
+      "title": "Borne",
+      "type": "object"
+    },
+    "Boucle": {
+      "additionalProperties": false,
+      "properties": {
+        "nb_iterations": {
+          "anyOf": [
+            {
+              "discriminator": {
+                "mapping": {
+                  "categorielle": "#/$defs/LoiCategorielle",
+                  "categorielle_conditionnelle": "#/$defs/LoiCategorielleConditionnelle",
+                  "constante": "#/$defs/LoiConstante",
+                  "exponentielle": "#/$defs/LoiExponentielle",
+                  "lognormale": "#/$defs/LoiLognormale",
+                  "melange": "#/$defs/LoiMelange",
+                  "negative_binomiale": "#/$defs/LoiNegativeBinomiale",
+                  "normale_tronquee": "#/$defs/LoiNormaleTronquee",
+                  "poisson": "#/$defs/LoiPoisson",
+                  "uniforme": "#/$defs/LoiUniforme"
+                },
+                "propertyName": "type"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/LoiConstante"
+                },
+                {
+                  "$ref": "#/$defs/LoiUniforme"
+                },
+                {
+                  "$ref": "#/$defs/LoiNormaleTronquee"
+                },
+                {
+                  "$ref": "#/$defs/LoiLognormale"
+                },
+                {
+                  "$ref": "#/$defs/LoiExponentielle"
+                },
+                {
+                  "$ref": "#/$defs/LoiPoisson"
+                },
+                {
+                  "$ref": "#/$defs/LoiNegativeBinomiale"
+                },
+                {
+                  "$ref": "#/$defs/LoiCategorielle"
+                },
+                {
+                  "$ref": "#/$defs/LoiMelange"
+                },
+                {
+                  "$ref": "#/$defs/LoiCategorielleConditionnelle"
+                }
+              ]
+            },
+            {
+              "$ref": "#/$defs/Reference"
+            }
+          ],
+          "title": "Nb Iterations"
+        },
+        "condition_arret": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Condition Arret"
+        },
+        "iteration": {
+          "$ref": "#/$defs/Noeud"
+        }
+      },
+      "required": [
+        "nb_iterations",
+        "iteration"
+      ],
+      "title": "Boucle",
+      "type": "object"
+    },
+    "Branche": {
+      "additionalProperties": false,
+      "properties": {
+        "nom": {
+          "title": "Nom",
+          "type": "string"
+        },
+        "poids": {
+          "minimum": 0,
+          "title": "Poids",
+          "type": "number"
+        },
+        "si": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Si"
+        },
+        "sequence": {
+          "items": {
+            "$ref": "#/$defs/Noeud"
+          },
+          "title": "Sequence",
+          "type": "array"
+        }
+      },
+      "required": [
+        "nom",
+        "poids"
+      ],
+      "title": "Branche",
+      "type": "object"
+    },
+    "BrasVariante": {
+      "additionalProperties": false,
+      "properties": {
+        "nom": {
+          "title": "Nom",
+          "type": "string"
+        },
+        "poids": {
+          "minimum": 0,
+          "title": "Poids",
+          "type": "number"
+        },
+        "surcharges": {
+          "additionalProperties": true,
+          "title": "Surcharges",
+          "type": "object"
+        }
+      },
+      "required": [
+        "nom",
+        "poids"
+      ],
+      "title": "BrasVariante",
+      "type": "object"
+    },
+    "BruitGeste": {
+      "additionalProperties": false,
+      "properties": {
+        "echelle_spatiale": {
+          "anyOf": [
+            {
+              "discriminator": {
+                "mapping": {
+                  "categorielle": "#/$defs/LoiCategorielle",
+                  "categorielle_conditionnelle": "#/$defs/LoiCategorielleConditionnelle",
+                  "constante": "#/$defs/LoiConstante",
+                  "exponentielle": "#/$defs/LoiExponentielle",
+                  "lognormale": "#/$defs/LoiLognormale",
+                  "melange": "#/$defs/LoiMelange",
+                  "negative_binomiale": "#/$defs/LoiNegativeBinomiale",
+                  "normale_tronquee": "#/$defs/LoiNormaleTronquee",
+                  "poisson": "#/$defs/LoiPoisson",
+                  "uniforme": "#/$defs/LoiUniforme"
+                },
+                "propertyName": "type"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/LoiConstante"
+                },
+                {
+                  "$ref": "#/$defs/LoiUniforme"
+                },
+                {
+                  "$ref": "#/$defs/LoiNormaleTronquee"
+                },
+                {
+                  "$ref": "#/$defs/LoiLognormale"
+                },
+                {
+                  "$ref": "#/$defs/LoiExponentielle"
+                },
+                {
+                  "$ref": "#/$defs/LoiPoisson"
+                },
+                {
+                  "$ref": "#/$defs/LoiNegativeBinomiale"
+                },
+                {
+                  "$ref": "#/$defs/LoiCategorielle"
+                },
+                {
+                  "$ref": "#/$defs/LoiMelange"
+                },
+                {
+                  "$ref": "#/$defs/LoiCategorielleConditionnelle"
+                }
+              ]
+            },
+            {
+              "$ref": "#/$defs/Reference"
+            }
+          ],
+          "title": "Echelle Spatiale"
+        },
+        "echelle_temporelle": {
+          "anyOf": [
+            {
+              "discriminator": {
+                "mapping": {
+                  "categorielle": "#/$defs/LoiCategorielle",
+                  "categorielle_conditionnelle": "#/$defs/LoiCategorielleConditionnelle",
+                  "constante": "#/$defs/LoiConstante",
+                  "exponentielle": "#/$defs/LoiExponentielle",
+                  "lognormale": "#/$defs/LoiLognormale",
+                  "melange": "#/$defs/LoiMelange",
+                  "negative_binomiale": "#/$defs/LoiNegativeBinomiale",
+                  "normale_tronquee": "#/$defs/LoiNormaleTronquee",
+                  "poisson": "#/$defs/LoiPoisson",
+                  "uniforme": "#/$defs/LoiUniforme"
+                },
+                "propertyName": "type"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/LoiConstante"
+                },
+                {
+                  "$ref": "#/$defs/LoiUniforme"
+                },
+                {
+                  "$ref": "#/$defs/LoiNormaleTronquee"
+                },
+                {
+                  "$ref": "#/$defs/LoiLognormale"
+                },
+                {
+                  "$ref": "#/$defs/LoiExponentielle"
+                },
+                {
+                  "$ref": "#/$defs/LoiPoisson"
+                },
+                {
+                  "$ref": "#/$defs/LoiNegativeBinomiale"
+                },
+                {
+                  "$ref": "#/$defs/LoiCategorielle"
+                },
+                {
+                  "$ref": "#/$defs/LoiMelange"
+                },
+                {
+                  "$ref": "#/$defs/LoiCategorielleConditionnelle"
+                }
+              ]
+            },
+            {
+              "$ref": "#/$defs/Reference"
+            }
+          ],
+          "title": "Echelle Temporelle"
+        },
+        "rotation_degres": {
+          "anyOf": [
+            {
+              "discriminator": {
+                "mapping": {
+                  "categorielle": "#/$defs/LoiCategorielle",
+                  "categorielle_conditionnelle": "#/$defs/LoiCategorielleConditionnelle",
+                  "constante": "#/$defs/LoiConstante",
+                  "exponentielle": "#/$defs/LoiExponentielle",
+                  "lognormale": "#/$defs/LoiLognormale",
+                  "melange": "#/$defs/LoiMelange",
+                  "negative_binomiale": "#/$defs/LoiNegativeBinomiale",
+                  "normale_tronquee": "#/$defs/LoiNormaleTronquee",
+                  "poisson": "#/$defs/LoiPoisson",
+                  "uniforme": "#/$defs/LoiUniforme"
+                },
+                "propertyName": "type"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/LoiConstante"
+                },
+                {
+                  "$ref": "#/$defs/LoiUniforme"
+                },
+                {
+                  "$ref": "#/$defs/LoiNormaleTronquee"
+                },
+                {
+                  "$ref": "#/$defs/LoiLognormale"
+                },
+                {
+                  "$ref": "#/$defs/LoiExponentielle"
+                },
+                {
+                  "$ref": "#/$defs/LoiPoisson"
+                },
+                {
+                  "$ref": "#/$defs/LoiNegativeBinomiale"
+                },
+                {
+                  "$ref": "#/$defs/LoiCategorielle"
+                },
+                {
+                  "$ref": "#/$defs/LoiMelange"
+                },
+                {
+                  "$ref": "#/$defs/LoiCategorielleConditionnelle"
+                }
+              ]
+            },
+            {
+              "$ref": "#/$defs/Reference"
+            }
+          ],
+          "title": "Rotation Degres"
+        }
+      },
+      "required": [
+        "echelle_spatiale",
+        "echelle_temporelle",
+        "rotation_degres"
+      ],
+      "title": "BruitGeste",
+      "type": "object"
+    },
+    "Cas": {
+      "additionalProperties": false,
+      "properties": {
+        "si": {
+          "title": "Si",
+          "type": "string"
+        },
+        "valeur": {
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Valeur",
+          "type": "number"
+        }
+      },
+      "required": [
+        "si",
+        "valeur"
+      ],
+      "title": "Cas",
+      "type": "object"
+    },
+    "ChoixPondere": {
+      "additionalProperties": false,
+      "description": "Tirage pondere entre branches mutuellement exclusives.",
+      "properties": {
+        "branches": {
+          "items": {
+            "$ref": "#/$defs/Branche"
+          },
+          "minItems": 1,
+          "title": "Branches",
+          "type": "array"
+        }
+      },
+      "required": [
+        "branches"
+      ],
+      "title": "ChoixPondere",
+      "type": "object"
+    },
+    "Chronotype": {
+      "additionalProperties": false,
+      "properties": {
+        "poids_creneaux": {
+          "additionalProperties": {
+            "type": "number"
+          },
+          "title": "Poids Creneaux",
+          "type": "object"
+        },
+        "biais_vitesse": {
+          "default": 0,
+          "maximum": 2,
+          "minimum": -2,
+          "title": "Biais Vitesse",
+          "type": "integer"
+        },
+        "nb_sessions_jour": {
+          "anyOf": [
+            {
+              "discriminator": {
+                "mapping": {
+                  "categorielle": "#/$defs/LoiCategorielle",
+                  "categorielle_conditionnelle": "#/$defs/LoiCategorielleConditionnelle",
+                  "constante": "#/$defs/LoiConstante",
+                  "exponentielle": "#/$defs/LoiExponentielle",
+                  "lognormale": "#/$defs/LoiLognormale",
+                  "melange": "#/$defs/LoiMelange",
+                  "negative_binomiale": "#/$defs/LoiNegativeBinomiale",
+                  "normale_tronquee": "#/$defs/LoiNormaleTronquee",
+                  "poisson": "#/$defs/LoiPoisson",
+                  "uniforme": "#/$defs/LoiUniforme"
+                },
+                "propertyName": "type"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/LoiConstante"
+                },
+                {
+                  "$ref": "#/$defs/LoiUniforme"
+                },
+                {
+                  "$ref": "#/$defs/LoiNormaleTronquee"
+                },
+                {
+                  "$ref": "#/$defs/LoiLognormale"
+                },
+                {
+                  "$ref": "#/$defs/LoiExponentielle"
+                },
+                {
+                  "$ref": "#/$defs/LoiPoisson"
+                },
+                {
+                  "$ref": "#/$defs/LoiNegativeBinomiale"
+                },
+                {
+                  "$ref": "#/$defs/LoiCategorielle"
+                },
+                {
+                  "$ref": "#/$defs/LoiMelange"
+                },
+                {
+                  "$ref": "#/$defs/LoiCategorielleConditionnelle"
+                }
+              ]
+            },
+            {
+              "$ref": "#/$defs/Reference"
+            }
+          ],
+          "title": "Nb Sessions Jour"
+        }
+      },
+      "required": [
+        "poids_creneaux",
+        "nb_sessions_jour"
+      ],
+      "title": "Chronotype",
+      "type": "object"
+    },
+    "ComposanteMelange": {
+      "additionalProperties": false,
+      "properties": {
+        "poids": {
+          "exclusiveMinimum": 0,
+          "title": "Poids",
+          "type": "number"
+        },
+        "loi": {
+          "discriminator": {
+            "mapping": {
+              "categorielle": "#/$defs/LoiCategorielle",
+              "categorielle_conditionnelle": "#/$defs/LoiCategorielleConditionnelle",
+              "constante": "#/$defs/LoiConstante",
+              "exponentielle": "#/$defs/LoiExponentielle",
+              "lognormale": "#/$defs/LoiLognormale",
+              "melange": "#/$defs/LoiMelange",
+              "negative_binomiale": "#/$defs/LoiNegativeBinomiale",
+              "normale_tronquee": "#/$defs/LoiNormaleTronquee",
+              "poisson": "#/$defs/LoiPoisson",
+              "uniforme": "#/$defs/LoiUniforme"
+            },
+            "propertyName": "type"
+          },
+          "oneOf": [
+            {
+              "$ref": "#/$defs/LoiConstante"
+            },
+            {
+              "$ref": "#/$defs/LoiUniforme"
+            },
+            {
+              "$ref": "#/$defs/LoiNormaleTronquee"
+            },
+            {
+              "$ref": "#/$defs/LoiLognormale"
+            },
+            {
+              "$ref": "#/$defs/LoiExponentielle"
+            },
+            {
+              "$ref": "#/$defs/LoiPoisson"
+            },
+            {
+              "$ref": "#/$defs/LoiNegativeBinomiale"
+            },
+            {
+              "$ref": "#/$defs/LoiCategorielle"
+            },
+            {
+              "$ref": "#/$defs/LoiMelange"
+            },
+            {
+              "$ref": "#/$defs/LoiCategorielleConditionnelle"
+            }
+          ],
+          "title": "Loi"
+        }
+      },
+      "required": [
+        "poids",
+        "loi"
+      ],
+      "title": "ComposanteMelange",
+      "type": "object"
+    },
+    "Creneau": {
+      "additionalProperties": false,
+      "properties": {
+        "nom": {
+          "title": "Nom",
+          "type": "string"
+        },
+        "debut": {
+          "pattern": "^\\d{2}:\\d{2}$",
+          "title": "Debut",
+          "type": "string"
+        },
+        "fin": {
+          "pattern": "^\\d{2}:\\d{2}$",
+          "title": "Fin",
+          "type": "string"
+        }
+      },
+      "required": [
+        "nom",
+        "debut",
+        "fin"
+      ],
+      "title": "Creneau",
+      "type": "object"
+    },
+    "EnchainementMarkov": {
+      "additionalProperties": false,
+      "description": "Graphe pondere d'etats d'ecran : la partie \"chaine de Markov\" du format.",
+      "properties": {
+        "type": {
+          "const": "markov",
+          "title": "Type",
+          "type": "string"
+        },
+        "max_activites": {
+          "minimum": 1,
+          "title": "Max Activites",
+          "type": "integer"
+        },
+        "etat_initial": {
+          "additionalProperties": {
+            "type": "number"
+          },
+          "title": "Etat Initial",
+          "type": "object"
+        },
+        "transitions": {
+          "additionalProperties": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "type": "object"
+          },
+          "title": "Transitions",
+          "type": "object"
+        },
+        "activites": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "title": "Activites",
+          "type": "object"
+        },
+        "part_duree_par_activite": {
+          "anyOf": [
+            {
+              "discriminator": {
+                "mapping": {
+                  "categorielle": "#/$defs/LoiCategorielle",
+                  "categorielle_conditionnelle": "#/$defs/LoiCategorielleConditionnelle",
+                  "constante": "#/$defs/LoiConstante",
+                  "exponentielle": "#/$defs/LoiExponentielle",
+                  "lognormale": "#/$defs/LoiLognormale",
+                  "melange": "#/$defs/LoiMelange",
+                  "negative_binomiale": "#/$defs/LoiNegativeBinomiale",
+                  "normale_tronquee": "#/$defs/LoiNormaleTronquee",
+                  "poisson": "#/$defs/LoiPoisson",
+                  "uniforme": "#/$defs/LoiUniforme"
+                },
+                "propertyName": "type"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/LoiConstante"
+                },
+                {
+                  "$ref": "#/$defs/LoiUniforme"
+                },
+                {
+                  "$ref": "#/$defs/LoiNormaleTronquee"
+                },
+                {
+                  "$ref": "#/$defs/LoiLognormale"
+                },
+                {
+                  "$ref": "#/$defs/LoiExponentielle"
+                },
+                {
+                  "$ref": "#/$defs/LoiPoisson"
+                },
+                {
+                  "$ref": "#/$defs/LoiNegativeBinomiale"
+                },
+                {
+                  "$ref": "#/$defs/LoiCategorielle"
+                },
+                {
+                  "$ref": "#/$defs/LoiMelange"
+                },
+                {
+                  "$ref": "#/$defs/LoiCategorielleConditionnelle"
+                }
+              ]
+            },
+            {
+              "$ref": "#/$defs/Reference"
+            }
+          ],
+          "title": "Part Duree Par Activite"
+        }
+      },
+      "required": [
+        "type",
+        "max_activites",
+        "etat_initial",
+        "transitions",
+        "activites",
+        "part_duree_par_activite"
+      ],
+      "title": "EnchainementMarkov",
+      "type": "object"
+    },
+    "Geste": {
+      "additionalProperties": false,
+      "properties": {
+        "type_geste": {
+          "title": "Type Geste",
+          "type": "string"
+        },
+        "categorie_vitesse": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "$ref": "#/$defs/Reference"
+            }
+          ],
+          "title": "Categorie Vitesse"
+        }
+      },
+      "required": [
+        "type_geste",
+        "categorie_vitesse"
+      ],
+      "title": "Geste",
+      "type": "object"
+    },
+    "LoiCategorielle": {
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "categorielle",
+          "title": "Type",
+          "type": "string"
+        },
+        "valeurs": {
+          "additionalProperties": {
+            "type": "number"
+          },
+          "title": "Valeurs",
+          "type": "object"
+        }
+      },
+      "required": [
+        "type",
+        "valeurs"
+      ],
+      "title": "LoiCategorielle",
+      "type": "object"
+    },
+    "LoiCategorielleConditionnelle": {
+      "additionalProperties": false,
+      "description": "Loi categorielle dont la table depend d'une variable de contexte.",
+      "properties": {
+        "type": {
+          "const": "categorielle_conditionnelle",
+          "title": "Type",
+          "type": "string"
+        },
+        "condition": {
+          "title": "Condition",
+          "type": "string"
+        },
+        "tables": {
+          "additionalProperties": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "type": "object"
+          },
+          "title": "Tables",
+          "type": "object"
+        },
+        "persistance": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Persistance"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "type",
+        "condition",
+        "tables"
+      ],
+      "title": "LoiCategorielleConditionnelle",
+      "type": "object"
+    },
+    "LoiConstante": {
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "constante",
+          "title": "Type",
+          "type": "string"
+        },
+        "valeur": {
+          "title": "Valeur",
+          "type": "number"
+        }
+      },
+      "required": [
+        "type",
+        "valeur"
+      ],
+      "title": "LoiConstante",
+      "type": "object"
+    },
+    "LoiExponentielle": {
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "exponentielle",
+          "title": "Type",
+          "type": "string"
+        },
+        "lambda": {
+          "exclusiveMinimum": 0,
+          "title": "Lambda",
+          "type": "number"
+        },
+        "min": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Min"
+        },
+        "max": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Max"
+        }
+      },
+      "required": [
+        "type",
+        "lambda"
+      ],
+      "title": "LoiExponentielle",
+      "type": "object"
+    },
+    "LoiLognormale": {
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "lognormale",
+          "title": "Type",
+          "type": "string"
+        },
+        "mu_log": {
+          "title": "Mu Log",
+          "type": "number"
+        },
+        "sigma_log": {
+          "exclusiveMinimum": 0,
+          "title": "Sigma Log",
+          "type": "number"
+        },
+        "min": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Min"
+        },
+        "max": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Max"
+        }
+      },
+      "required": [
+        "type",
+        "mu_log",
+        "sigma_log"
+      ],
+      "title": "LoiLognormale",
+      "type": "object"
+    },
+    "LoiMelange": {
+      "additionalProperties": false,
+      "description": "Melange de lois : produit des distributions bimodales realistes.",
+      "properties": {
+        "type": {
+          "const": "melange",
+          "title": "Type",
+          "type": "string"
+        },
+        "composantes": {
+          "items": {
+            "$ref": "#/$defs/ComposanteMelange"
+          },
+          "minItems": 2,
+          "title": "Composantes",
+          "type": "array"
+        }
+      },
+      "required": [
+        "type",
+        "composantes"
+      ],
+      "title": "LoiMelange",
+      "type": "object"
+    },
+    "LoiNegativeBinomiale": {
+      "additionalProperties": false,
+      "description": "Nombre d'evenements : queue plus longue qu'une Poisson (surdispersion).",
+      "properties": {
+        "type": {
+          "const": "negative_binomiale",
+          "title": "Type",
+          "type": "string"
+        },
+        "r": {
+          "exclusiveMinimum": 0,
+          "title": "R",
+          "type": "number"
+        },
+        "p": {
+          "exclusiveMinimum": 0,
+          "maximum": 1,
+          "title": "P",
+          "type": "number"
+        },
+        "min": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Min"
+        },
+        "max": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Max"
+        }
+      },
+      "required": [
+        "type",
+        "r",
+        "p"
+      ],
+      "title": "LoiNegativeBinomiale",
+      "type": "object"
+    },
+    "LoiNormaleTronquee": {
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "normale_tronquee",
+          "title": "Type",
+          "type": "string"
+        },
+        "moyenne": {
+          "title": "Moyenne",
+          "type": "number"
+        },
+        "ecart_type": {
+          "exclusiveMinimum": 0,
+          "title": "Ecart Type",
+          "type": "number"
+        },
+        "min": {
+          "title": "Min",
+          "type": "number"
+        },
+        "max": {
+          "title": "Max",
+          "type": "number"
+        }
+      },
+      "required": [
+        "type",
+        "moyenne",
+        "ecart_type",
+        "min",
+        "max"
+      ],
+      "title": "LoiNormaleTronquee",
+      "type": "object"
+    },
+    "LoiPoisson": {
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "poisson",
+          "title": "Type",
+          "type": "string"
+        },
+        "lambda": {
+          "exclusiveMinimum": 0,
+          "title": "Lambda",
+          "type": "number"
+        },
+        "min": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Min"
+        },
+        "max": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Max"
+        }
+      },
+      "required": [
+        "type",
+        "lambda"
+      ],
+      "title": "LoiPoisson",
+      "type": "object"
+    },
+    "LoiUniforme": {
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "uniforme",
+          "title": "Type",
+          "type": "string"
+        },
+        "min": {
+          "title": "Min",
+          "type": "number"
+        },
+        "max": {
+          "title": "Max",
+          "type": "number"
+        }
+      },
+      "required": [
+        "type",
+        "min",
+        "max"
+      ],
+      "title": "LoiUniforme",
+      "type": "object"
+    },
+    "Meta": {
+      "additionalProperties": false,
+      "properties": {
+        "nom": {
+          "title": "Nom",
+          "type": "string"
+        },
+        "version": {
+          "title": "Version",
+          "type": "string"
+        },
+        "auteur": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Auteur"
+        },
+        "description": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Description"
+        },
+        "graine_par_defaut": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Graine Par Defaut"
+        }
+      },
+      "required": [
+        "nom",
+        "version"
+      ],
+      "title": "Meta",
+      "type": "object"
+    },
+    "ModeleCas": {
+      "additionalProperties": false,
+      "description": "Liste de gardes evaluees dans l'ordre : premier cas vrai gagne.\n\nC'est la forme d'ecriture des probabilites conditionnelles composees,\ndu type p(abonnement | profil ouvert ET temps_visionnage >= 15 s).",
+      "properties": {
+        "description": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Description"
+        },
+        "modulateurs": {
+          "items": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/ModulateurFacteurs"
+              },
+              {
+                "$ref": "#/$defs/ModulateurPaliers"
+              }
+            ]
+          },
+          "title": "Modulateurs",
+          "type": "array"
+        },
+        "borne": {
+          "$ref": "#/$defs/Borne",
+          "default": {
+            "min": 0.0,
+            "max": 1.0
+          }
+        },
+        "type": {
+          "const": "cas",
+          "title": "Type",
+          "type": "string"
+        },
+        "cas": {
+          "items": {
+            "$ref": "#/$defs/Cas"
+          },
+          "minItems": 1,
+          "title": "Cas",
+          "type": "array"
+        },
+        "sinon": {
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Sinon",
+          "type": "number"
+        }
+      },
+      "required": [
+        "type",
+        "cas",
+        "sinon"
+      ],
+      "title": "ModeleCas",
+      "type": "object"
+    },
+    "ModeleConstante": {
+      "additionalProperties": false,
+      "properties": {
+        "description": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Description"
+        },
+        "modulateurs": {
+          "items": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/ModulateurFacteurs"
+              },
+              {
+                "$ref": "#/$defs/ModulateurPaliers"
+              }
+            ]
+          },
+          "title": "Modulateurs",
+          "type": "array"
+        },
+        "borne": {
+          "$ref": "#/$defs/Borne",
+          "default": {
+            "min": 0.0,
+            "max": 1.0
+          }
+        },
+        "type": {
+          "const": "constante",
+          "title": "Type",
+          "type": "string"
+        },
+        "valeur": {
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Valeur",
+          "type": "number"
+        }
+      },
+      "required": [
+        "type",
+        "valeur"
+      ],
+      "title": "ModeleConstante",
+      "type": "object"
+    },
+    "ModeleLogistique": {
+      "additionalProperties": false,
+      "description": "p = sigmoide(ordonnee_origine + somme(coef_i * variable_i)).\n\nForme compacte et monotone : ideale pour p(like | temps de visionnage).",
+      "properties": {
+        "description": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Description"
+        },
+        "modulateurs": {
+          "items": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/ModulateurFacteurs"
+              },
+              {
+                "$ref": "#/$defs/ModulateurPaliers"
+              }
+            ]
+          },
+          "title": "Modulateurs",
+          "type": "array"
+        },
+        "borne": {
+          "$ref": "#/$defs/Borne",
+          "default": {
+            "min": 0.0,
+            "max": 1.0
+          }
+        },
+        "type": {
+          "const": "logistique",
+          "title": "Type",
+          "type": "string"
+        },
+        "ordonnee_origine": {
+          "title": "Ordonnee Origine",
+          "type": "number"
+        },
+        "variables": {
+          "additionalProperties": {
+            "type": "number"
+          },
+          "title": "Variables",
+          "type": "object"
+        }
+      },
+      "required": [
+        "type",
+        "ordonnee_origine",
+        "variables"
+      ],
+      "title": "ModeleLogistique",
+      "type": "object"
+    },
+    "ModelePaliers": {
+      "additionalProperties": false,
+      "description": "Probabilite en escalier sur une variable numerique (lisible par tous).",
+      "properties": {
+        "description": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Description"
+        },
+        "modulateurs": {
+          "items": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/ModulateurFacteurs"
+              },
+              {
+                "$ref": "#/$defs/ModulateurPaliers"
+              }
+            ]
+          },
+          "title": "Modulateurs",
+          "type": "array"
+        },
+        "borne": {
+          "$ref": "#/$defs/Borne",
+          "default": {
+            "min": 0.0,
+            "max": 1.0
+          }
+        },
+        "type": {
+          "const": "paliers",
+          "title": "Type",
+          "type": "string"
+        },
+        "variable": {
+          "title": "Variable",
+          "type": "string"
+        },
+        "paliers": {
+          "items": {
+            "$ref": "#/$defs/Palier"
+          },
+          "minItems": 1,
+          "title": "Paliers",
+          "type": "array"
+        },
+        "sinon": {
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Sinon",
+          "type": "number"
+        }
+      },
+      "required": [
+        "type",
+        "variable",
+        "paliers",
+        "sinon"
+      ],
+      "title": "ModelePaliers",
+      "type": "object"
+    },
+    "ModulateurFacteurs": {
+      "additionalProperties": false,
+      "description": "Multiplie la probabilite selon la valeur d'une variable categorielle.",
+      "properties": {
+        "par": {
+          "title": "Par",
+          "type": "string"
+        },
+        "facteurs": {
+          "additionalProperties": {
+            "type": "number"
+          },
+          "title": "Facteurs",
+          "type": "object"
+        }
+      },
+      "required": [
+        "par",
+        "facteurs"
+      ],
+      "title": "ModulateurFacteurs",
+      "type": "object"
+    },
+    "ModulateurPaliers": {
+      "additionalProperties": false,
+      "description": "Multiplie la probabilite selon des seuils sur une variable numerique.",
+      "properties": {
+        "par": {
+          "title": "Par",
+          "type": "string"
+        },
+        "type": {
+          "const": "paliers",
+          "title": "Type",
+          "type": "string"
+        },
+        "paliers": {
+          "items": {
+            "$ref": "#/$defs/PalierFacteur"
+          },
+          "minItems": 1,
+          "title": "Paliers",
+          "type": "array"
+        },
+        "sinon": {
+          "minimum": 0,
+          "title": "Sinon",
+          "type": "number"
+        }
+      },
+      "required": [
+        "par",
+        "type",
+        "paliers",
+        "sinon"
+      ],
+      "title": "ModulateurPaliers",
+      "type": "object"
+    },
+    "Noeud": {
+      "additionalProperties": false,
+      "description": "Noeud de l'arbre de comportement.\n\nExactement un des champs de forme est renseigne :\n`action`, `sous_activite`, `boucle`, `choix_pondere` ou `sequence`.\nLes autres champs sont des decorateurs applicables a n'importe quelle forme.",
+      "properties": {
+        "action": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Action"
+        },
+        "sous_activite": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Sous Activite"
+        },
+        "boucle": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Boucle"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "choix_pondere": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ChoixPondere"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "sequence": {
+          "anyOf": [
+            {
+              "items": {
+                "$ref": "#/$defs/Noeud"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Sequence"
+        },
+        "si": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Si"
+        },
+        "probabilite": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "$ref": "#/$defs/Reference"
+            },
+            {
+              "discriminator": {
+                "mapping": {
+                  "cas": "#/$defs/ModeleCas",
+                  "constante": "#/$defs/ModeleConstante",
+                  "logistique": "#/$defs/ModeleLogistique",
+                  "paliers": "#/$defs/ModelePaliers"
+                },
+                "propertyName": "type"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/ModeleConstante"
+                },
+                {
+                  "$ref": "#/$defs/ModelePaliers"
+                },
+                {
+                  "$ref": "#/$defs/ModeleLogistique"
+                },
+                {
+                  "$ref": "#/$defs/ModeleCas"
+                }
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Probabilite"
+        },
+        "quotas": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Quotas",
+          "type": "array"
+        },
+        "repetitions": {
+          "anyOf": [
+            {
+              "discriminator": {
+                "mapping": {
+                  "categorielle": "#/$defs/LoiCategorielle",
+                  "categorielle_conditionnelle": "#/$defs/LoiCategorielleConditionnelle",
+                  "constante": "#/$defs/LoiConstante",
+                  "exponentielle": "#/$defs/LoiExponentielle",
+                  "lognormale": "#/$defs/LoiLognormale",
+                  "melange": "#/$defs/LoiMelange",
+                  "negative_binomiale": "#/$defs/LoiNegativeBinomiale",
+                  "normale_tronquee": "#/$defs/LoiNormaleTronquee",
+                  "poisson": "#/$defs/LoiPoisson",
+                  "uniforme": "#/$defs/LoiUniforme"
+                },
+                "propertyName": "type"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/LoiConstante"
+                },
+                {
+                  "$ref": "#/$defs/LoiUniforme"
+                },
+                {
+                  "$ref": "#/$defs/LoiNormaleTronquee"
+                },
+                {
+                  "$ref": "#/$defs/LoiLognormale"
+                },
+                {
+                  "$ref": "#/$defs/LoiExponentielle"
+                },
+                {
+                  "$ref": "#/$defs/LoiPoisson"
+                },
+                {
+                  "$ref": "#/$defs/LoiNegativeBinomiale"
+                },
+                {
+                  "$ref": "#/$defs/LoiCategorielle"
+                },
+                {
+                  "$ref": "#/$defs/LoiMelange"
+                },
+                {
+                  "$ref": "#/$defs/LoiCategorielleConditionnelle"
+                }
+              ]
+            },
+            {
+              "$ref": "#/$defs/Reference"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Repetitions"
+        },
+        "duree": {
+          "anyOf": [
+            {
+              "discriminator": {
+                "mapping": {
+                  "categorielle": "#/$defs/LoiCategorielle",
+                  "categorielle_conditionnelle": "#/$defs/LoiCategorielleConditionnelle",
+                  "constante": "#/$defs/LoiConstante",
+                  "exponentielle": "#/$defs/LoiExponentielle",
+                  "lognormale": "#/$defs/LoiLognormale",
+                  "melange": "#/$defs/LoiMelange",
+                  "negative_binomiale": "#/$defs/LoiNegativeBinomiale",
+                  "normale_tronquee": "#/$defs/LoiNormaleTronquee",
+                  "poisson": "#/$defs/LoiPoisson",
+                  "uniforme": "#/$defs/LoiUniforme"
+                },
+                "propertyName": "type"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/LoiConstante"
+                },
+                {
+                  "$ref": "#/$defs/LoiUniforme"
+                },
+                {
+                  "$ref": "#/$defs/LoiNormaleTronquee"
+                },
+                {
+                  "$ref": "#/$defs/LoiLognormale"
+                },
+                {
+                  "$ref": "#/$defs/LoiExponentielle"
+                },
+                {
+                  "$ref": "#/$defs/LoiPoisson"
+                },
+                {
+                  "$ref": "#/$defs/LoiNegativeBinomiale"
+                },
+                {
+                  "$ref": "#/$defs/LoiCategorielle"
+                },
+                {
+                  "$ref": "#/$defs/LoiMelange"
+                },
+                {
+                  "$ref": "#/$defs/LoiCategorielleConditionnelle"
+                }
+              ]
+            },
+            {
+              "$ref": "#/$defs/Reference"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Duree"
+        },
+        "pause_apres": {
+          "anyOf": [
+            {
+              "discriminator": {
+                "mapping": {
+                  "categorielle": "#/$defs/LoiCategorielle",
+                  "categorielle_conditionnelle": "#/$defs/LoiCategorielleConditionnelle",
+                  "constante": "#/$defs/LoiConstante",
+                  "exponentielle": "#/$defs/LoiExponentielle",
+                  "lognormale": "#/$defs/LoiLognormale",
+                  "melange": "#/$defs/LoiMelange",
+                  "negative_binomiale": "#/$defs/LoiNegativeBinomiale",
+                  "normale_tronquee": "#/$defs/LoiNormaleTronquee",
+                  "poisson": "#/$defs/LoiPoisson",
+                  "uniforme": "#/$defs/LoiUniforme"
+                },
+                "propertyName": "type"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/LoiConstante"
+                },
+                {
+                  "$ref": "#/$defs/LoiUniforme"
+                },
+                {
+                  "$ref": "#/$defs/LoiNormaleTronquee"
+                },
+                {
+                  "$ref": "#/$defs/LoiLognormale"
+                },
+                {
+                  "$ref": "#/$defs/LoiExponentielle"
+                },
+                {
+                  "$ref": "#/$defs/LoiPoisson"
+                },
+                {
+                  "$ref": "#/$defs/LoiNegativeBinomiale"
+                },
+                {
+                  "$ref": "#/$defs/LoiCategorielle"
+                },
+                {
+                  "$ref": "#/$defs/LoiMelange"
+                },
+                {
+                  "$ref": "#/$defs/LoiCategorielleConditionnelle"
+                }
+              ]
+            },
+            {
+              "$ref": "#/$defs/Reference"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Pause Apres"
+        },
+        "geste": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Geste"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "variable_sortie": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Variable Sortie"
+        },
+        "effets": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "title": "Effets",
+          "type": "object"
+        },
+        "memoriser": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Memoriser"
+        },
+        "parametres": {
+          "additionalProperties": true,
+          "title": "Parametres",
+          "type": "object"
+        },
+        "enchainer": {
+          "items": {
+            "$ref": "#/$defs/Noeud"
+          },
+          "title": "Enchainer",
+          "type": "array"
+        },
+        "consomme_du_temps": {
+          "default": true,
+          "title": "Consomme Du Temps",
+          "type": "boolean"
+        }
+      },
+      "title": "Noeud",
+      "type": "object"
+    },
+    "Palier": {
+      "additionalProperties": false,
+      "properties": {
+        "jusqua": {
+          "title": "Jusqua",
+          "type": "number"
+        },
+        "valeur": {
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Valeur",
+          "type": "number"
+        }
+      },
+      "required": [
+        "jusqua",
+        "valeur"
+      ],
+      "title": "Palier",
+      "type": "object"
+    },
+    "PalierFacteur": {
+      "additionalProperties": false,
+      "properties": {
+        "jusqua": {
+          "title": "Jusqua",
+          "type": "number"
+        },
+        "facteur": {
+          "minimum": 0,
+          "title": "Facteur",
+          "type": "number"
+        }
+      },
+      "required": [
+        "jusqua",
+        "facteur"
+      ],
+      "title": "PalierFacteur",
+      "type": "object"
+    },
+    "Persistance": {
+      "additionalProperties": false,
+      "description": "Chaine de Markov d'ordre 1 sur la categorie tiree (evite le clignotement).",
+      "properties": {
+        "cle": {
+          "title": "Cle",
+          "type": "string"
+        },
+        "p_conserver": {
+          "maximum": 1,
+          "minimum": 0,
+          "title": "P Conserver",
+          "type": "number"
+        }
+      },
+      "required": [
+        "cle",
+        "p_conserver"
+      ],
+      "title": "Persistance",
+      "type": "object"
+    },
+    "PlanSession": {
+      "additionalProperties": false,
+      "properties": {
+        "nom": {
+          "title": "Nom",
+          "type": "string"
+        },
+        "poids": {
+          "exclusiveMinimum": 0,
+          "title": "Poids",
+          "type": "number"
+        },
+        "creneaux": {
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1,
+          "title": "Creneaux",
+          "type": "array"
+        },
+        "chronotypes": {
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1,
+          "title": "Chronotypes",
+          "type": "array"
+        },
+        "duree_cible_s": {
+          "anyOf": [
+            {
+              "discriminator": {
+                "mapping": {
+                  "categorielle": "#/$defs/LoiCategorielle",
+                  "categorielle_conditionnelle": "#/$defs/LoiCategorielleConditionnelle",
+                  "constante": "#/$defs/LoiConstante",
+                  "exponentielle": "#/$defs/LoiExponentielle",
+                  "lognormale": "#/$defs/LoiLognormale",
+                  "melange": "#/$defs/LoiMelange",
+                  "negative_binomiale": "#/$defs/LoiNegativeBinomiale",
+                  "normale_tronquee": "#/$defs/LoiNormaleTronquee",
+                  "poisson": "#/$defs/LoiPoisson",
+                  "uniforme": "#/$defs/LoiUniforme"
+                },
+                "propertyName": "type"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/LoiConstante"
+                },
+                {
+                  "$ref": "#/$defs/LoiUniforme"
+                },
+                {
+                  "$ref": "#/$defs/LoiNormaleTronquee"
+                },
+                {
+                  "$ref": "#/$defs/LoiLognormale"
+                },
+                {
+                  "$ref": "#/$defs/LoiExponentielle"
+                },
+                {
+                  "$ref": "#/$defs/LoiPoisson"
+                },
+                {
+                  "$ref": "#/$defs/LoiNegativeBinomiale"
+                },
+                {
+                  "$ref": "#/$defs/LoiCategorielle"
+                },
+                {
+                  "$ref": "#/$defs/LoiMelange"
+                },
+                {
+                  "$ref": "#/$defs/LoiCategorielleConditionnelle"
+                }
+              ]
+            },
+            {
+              "$ref": "#/$defs/Reference"
+            }
+          ],
+          "title": "Duree Cible S"
+        },
+        "demarrage": {
+          "items": {
+            "$ref": "#/$defs/Noeud"
+          },
+          "title": "Demarrage",
+          "type": "array"
+        },
+        "enchainement": {
+          "$ref": "#/$defs/EnchainementMarkov"
+        },
+        "cloture": {
+          "items": {
+            "$ref": "#/$defs/Noeud"
+          },
+          "title": "Cloture",
+          "type": "array"
+        }
+      },
+      "required": [
+        "nom",
+        "poids",
+        "creneaux",
+        "chronotypes",
+        "duree_cible_s",
+        "enchainement"
+      ],
+      "title": "PlanSession",
+      "type": "object"
+    },
+    "PolitiqueGestes": {
+      "additionalProperties": false,
+      "description": "Comment choisir un geste dans la base : jamais quel geste.",
+      "properties": {
+        "source": {
+          "title": "Source",
+          "type": "string"
+        },
+        "cles_de_filtrage": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Cles De Filtrage",
+          "type": "array"
+        },
+        "nb_min_candidats": {
+          "minimum": 1,
+          "title": "Nb Min Candidats",
+          "type": "integer"
+        },
+        "repli": {
+          "items": {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          "title": "Repli",
+          "type": "array"
+        },
+        "ponderation": {
+          "default": "uniforme",
+          "enum": [
+            "uniforme",
+            "recence_inverse",
+            "frequence_observee"
+          ],
+          "title": "Ponderation",
+          "type": "string"
+        },
+        "anti_rejeu": {
+          "$ref": "#/$defs/AntiRejeu"
+        }
+      },
+      "required": [
+        "source",
+        "cles_de_filtrage",
+        "nb_min_candidats",
+        "anti_rejeu"
+      ],
+      "title": "PolitiqueGestes",
+      "type": "object"
+    },
+    "Profil": {
+      "additionalProperties": false,
+      "properties": {
+        "description": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Description"
+        },
+        "herite_de": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Herite De"
+        },
+        "chronotype": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Chronotype"
+        },
+        "surcharges": {
+          "additionalProperties": true,
+          "title": "Surcharges",
+          "type": "object"
+        }
+      },
+      "title": "Profil",
+      "type": "object"
+    },
+    "Quota": {
+      "additionalProperties": false,
+      "properties": {
+        "compteur": {
+          "title": "Compteur",
+          "type": "string"
+        },
+        "fenetre": {
+          "pattern": "^\\d+(m|h)$",
+          "title": "Fenetre",
+          "type": "string"
+        },
+        "maximum": {
+          "minimum": 0,
+          "title": "Maximum",
+          "type": "integer"
+        },
+        "a_saturation": {
+          "enum": [
+            "desactiver_action",
+            "terminer_session",
+            "ralentir"
+          ],
+          "title": "A Saturation",
+          "type": "string"
+        }
+      },
+      "required": [
+        "compteur",
+        "fenetre",
+        "maximum",
+        "a_saturation"
+      ],
+      "title": "Quota",
+      "type": "object"
+    },
+    "Reference": {
+      "additionalProperties": false,
+      "description": "Renvoi vers un objet nomme : {ref: distributions.temps_visionnage_reel}.",
+      "properties": {
+        "ref": {
+          "title": "Ref",
+          "type": "string"
+        }
+      },
+      "required": [
+        "ref"
+      ],
+      "title": "Reference",
+      "type": "object"
+    },
+    "Sessions": {
+      "additionalProperties": false,
+      "properties": {
+        "plans": {
+          "items": {
+            "$ref": "#/$defs/PlanSession"
+          },
+          "minItems": 1,
+          "title": "Plans",
+          "type": "array"
+        }
+      },
+      "required": [
+        "plans"
+      ],
+      "title": "Sessions",
+      "type": "object"
+    },
+    "Variantes": {
+      "additionalProperties": false,
+      "properties": {
+        "actives": {
+          "default": false,
+          "title": "Actives",
+          "type": "boolean"
+        },
+        "bras": {
+          "items": {
+            "$ref": "#/$defs/BrasVariante"
+          },
+          "title": "Bras",
+          "type": "array"
+        }
+      },
+      "title": "Variantes",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "version_schema": {
+      "const": "1.0",
+      "title": "Version Schema",
+      "type": "string"
+    },
+    "meta": {
+      "$ref": "#/$defs/Meta"
+    },
+    "creneaux_horaires": {
+      "items": {
+        "$ref": "#/$defs/Creneau"
+      },
+      "minItems": 1,
+      "title": "Creneaux Horaires",
+      "type": "array"
+    },
+    "chronotypes": {
+      "additionalProperties": {
+        "$ref": "#/$defs/Chronotype"
+      },
+      "title": "Chronotypes",
+      "type": "object"
+    },
+    "distributions": {
+      "additionalProperties": {
+        "discriminator": {
+          "mapping": {
+            "categorielle": "#/$defs/LoiCategorielle",
+            "categorielle_conditionnelle": "#/$defs/LoiCategorielleConditionnelle",
+            "constante": "#/$defs/LoiConstante",
+            "exponentielle": "#/$defs/LoiExponentielle",
+            "lognormale": "#/$defs/LoiLognormale",
+            "melange": "#/$defs/LoiMelange",
+            "negative_binomiale": "#/$defs/LoiNegativeBinomiale",
+            "normale_tronquee": "#/$defs/LoiNormaleTronquee",
+            "poisson": "#/$defs/LoiPoisson",
+            "uniforme": "#/$defs/LoiUniforme"
+          },
+          "propertyName": "type"
+        },
+        "oneOf": [
+          {
+            "$ref": "#/$defs/LoiConstante"
+          },
+          {
+            "$ref": "#/$defs/LoiUniforme"
+          },
+          {
+            "$ref": "#/$defs/LoiNormaleTronquee"
+          },
+          {
+            "$ref": "#/$defs/LoiLognormale"
+          },
+          {
+            "$ref": "#/$defs/LoiExponentielle"
+          },
+          {
+            "$ref": "#/$defs/LoiPoisson"
+          },
+          {
+            "$ref": "#/$defs/LoiNegativeBinomiale"
+          },
+          {
+            "$ref": "#/$defs/LoiCategorielle"
+          },
+          {
+            "$ref": "#/$defs/LoiMelange"
+          },
+          {
+            "$ref": "#/$defs/LoiCategorielleConditionnelle"
+          }
+        ]
+      },
+      "title": "Distributions",
+      "type": "object"
+    },
+    "modeles_probabilite": {
+      "additionalProperties": {
+        "discriminator": {
+          "mapping": {
+            "cas": "#/$defs/ModeleCas",
+            "constante": "#/$defs/ModeleConstante",
+            "logistique": "#/$defs/ModeleLogistique",
+            "paliers": "#/$defs/ModelePaliers"
+          },
+          "propertyName": "type"
+        },
+        "oneOf": [
+          {
+            "$ref": "#/$defs/ModeleConstante"
+          },
+          {
+            "$ref": "#/$defs/ModelePaliers"
+          },
+          {
+            "$ref": "#/$defs/ModeleLogistique"
+          },
+          {
+            "$ref": "#/$defs/ModeleCas"
+          }
+        ]
+      },
+      "title": "Modeles Probabilite",
+      "type": "object"
+    },
+    "gestes": {
+      "$ref": "#/$defs/PolitiqueGestes"
+    },
+    "quotas": {
+      "additionalProperties": {
+        "$ref": "#/$defs/Quota"
+      },
+      "title": "Quotas",
+      "type": "object"
+    },
+    "activites": {
+      "additionalProperties": {
+        "$ref": "#/$defs/Activite"
+      },
+      "title": "Activites",
+      "type": "object"
+    },
+    "sessions": {
+      "$ref": "#/$defs/Sessions"
+    },
+    "profils": {
+      "additionalProperties": {
+        "$ref": "#/$defs/Profil"
+      },
+      "title": "Profils",
+      "type": "object"
+    },
+    "variantes": {
+      "$ref": "#/$defs/Variantes",
+      "default": {
+        "actives": false,
+        "bras": []
+      }
+    }
+  },
+  "required": [
+    "version_schema",
+    "meta",
+    "creneaux_horaires",
+    "chronotypes",
+    "distributions",
+    "modeles_probabilite",
+    "gestes",
+    "quotas",
+    "activites",
+    "sessions"
+  ],
+  "title": "ReglesWarmup",
+  "type": "object"
+}

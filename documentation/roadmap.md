@@ -1,0 +1,193 @@
+# Feuille de route
+
+Révisée le 2026-09-11 après la réponse du client. La version précédente supposait qu'un humain
+reprenait les comptes après le warmup. Le client demande l'inverse, une automatisation complète, ce qui
+ajoute la publication, la création de comptes et le texte généré au périmètre.
+
+Mainteneur unique. Les durées sont en semaines à temps partiel, à diviser par deux à plein temps.
+
+---
+
+## Les quatre jalons visibles
+
+Les versions ci-dessous sont des étapes de construction. Ce que le client verra, ce sont ces quatre
+moments.
+
+**Périmètre gelé au 2026-09-12 : warmup seul.** La publication sort du périmètre et se réduit à un
+point de branchement, interfaces définies et implémentation inerte qui journalise ce qu'elle aurait
+publié. Détail dans `conception/specifications.md`.
+
+| Jalon | Ce qui marche | Versions nécessaires |
+|---|---|---|
+| **A** | Un compte réel déroule J0 à J2, pseudo et passage en pro compris | V0, V1, V2 |
+| **B** | Un compte réel déroule J0 à J11, publications journalisées mais non émises | + V3 |
+| **C** | Même chose, avec une cinématique gestuelle crédible | + V4 |
+| **D** | Vingt comptes en parallèle, rapport du matin | + V5 |
+
+Le jalon A est atteignable sans corpus de gestes et sans publication. C'est le premier objectif.
+
+Ce que le gel du périmètre retire au protocole client : les neuf posts, les stories quotidiennes et le
+premier reel sont déclarés et journalisés mais pas émis, et **le jour 8 devient impossible** puisque les
+stories à la une supposent des stories déjà publiées. J0, J1 et J2 restent complets. À dire au client
+plutôt qu'à lui faire découvrir à la démonstration.
+
+---
+
+## Chemin critique et parallélisme
+
+Trois choses avancent à des rythmes différents et il faut les lancer dans cet ordre, pas dans l'ordre
+des versions.
+
+**Aujourd'hui, sans rien attendre : V1.** Le moteur de programme et le simulateur ne dépendent d'aucun
+téléphone, d'aucun compte GeeLark et d'aucun corpus. Et le simulateur transforme la prose du client en
+contrat vérifiable, ce qui est la meilleure façon de découvrir maintenant les contradictions de son
+protocole plutôt que dans trois semaines sur un compte payant.
+
+**Dès l'ouverture du compte GeeLark : V0.** Une semaine, mais elle verrouille des choix irréversibles.
+
+**Le plus tôt possible, en calendrier et non en développement : la campagne d'enregistrement.**
+Dix personnes, une heure chacune, réparties sur plusieurs jours et plusieurs horaires. Cela prend une
+semaine de calendrier minimum et ne consomme presque pas de temps de développement. Si elle démarre au
+début de V4, V4 attendra. Elle doit démarrer pendant V1.
+
+---
+
+## V0 — Mesurer avant de choisir
+
+*Prérequis : compte GeeLark actif. Effort : 1 semaine.*
+
+- Client de l'API : authentification, limiteur sur les 200 requêtes par minute, appels par lot,
+  webhooks, codes d'erreur.
+- Cycle de vie complet d'un profil, de la création à l'extinction, en passant par root, ADB et `glogin`.
+- Exécution de la sonde et dépouillement.
+- Banc de latence : aller-retour ADB, coût d'un dump par type d'écran, coût d'une capture.
+- Application sonde qui journalise ce que voit réellement l'application côté événements tactiles.
+
+**Sortie** : root utilisable ou non, digitiseur accessible ou non, latence réelle, coût d'un dump.
+Ces quatre valeurs décident du pilote, de l'agent embarqué et du type de capteur.
+
+---
+
+## V1 — Le moteur de programme et le simulateur
+
+*Prérequis : aucun. Commence maintenant. Effort : 3 semaines.*
+
+- Schéma du fichier de règles en pydantic, schéma JSON généré, validation sémantique.
+- Mini-langage des gardes, avec liste blanche syntaxique.
+- Bibliothèque de distributions et de modèles de probabilité conditionnelle.
+- Générateur aléatoire unique injectable, graine par compte et par session.
+- **Le programme J0 à J11** : héritage entre jours, actions uniques idempotentes, capacités débloquées,
+  interdictions absolues.
+- Contraintes de non-répétition et de décorrélation de flotte.
+- Placement des sessions dans les créneaux de forte fréquentation, répartition inégale des minutes.
+- Arbres de comportement avec mémoire de session.
+- Simulateur : dix mille comptes sur douze jours, histogrammes, et la table de conformité au protocole
+  client.
+
+**Sortie** : on sait que les règles produisent ce que le client a décrit, avant d'avoir dépensé une
+minute. Et les contradictions de son protocole sortent ici.
+
+---
+
+## V2 — Premier contact et perception
+
+*Prérequis : V0 et V1. Effort : 3 à 4 semaines.*
+
+- Interface `PiloteTactile`, implémentation uiautomator2 volontairement dégradée, pilote de rejeu.
+- Catalogue de sélecteurs versionné, en anglais puisque c'est la langue retenue.
+- Classificateur d'écran avec état inconnu explicite, règles d'interruption en données.
+- Corpus de dumps enregistrés, rejeu hors ligne.
+- Navigation et consommation : feed, reels, recherche, profil, boucle de vidéo, retour en arrière.
+- Actions de profil : pseudo, nom d'utilisateur, passage en compte professionnel.
+- Cycle de vie du téléphone avec comptabilisation des minutes et extinction garantie.
+
+**Sortie** : le jalon A. Un compte déroule J0 à J2 pour de vrai.
+
+---
+
+## V3 — Engagement
+
+*Prérequis : V2. Effort : 2 à 3 semaines.*
+
+- Suivre un compte, avec espacement dans la journée et registre partagé des cibles pour garantir qu'aucun
+  compte frère ne suit la même personne.
+- Aimer une publication, rarement, sous quota.
+- Regarder les stories à la une, parcourir les posts récents, consulter les abonnements.
+- Partager un reel à partir de J4, réagir à une story à partir de J5, aimer un commentaire très rarement.
+- Post-condition vérifiée sur chaque action engageante, parce qu'une limitation se manifeste souvent par
+  un échec silencieux.
+
+**Sortie** : le jalon B. Un compte déroule J0 à J11, publications journalisées mais non émises.
+
+---
+
+## V4 — Les gestes réels
+
+*Prérequis : la campagne d'enregistrement, lancée bien avant. Effort : 3 à 4 semaines.*
+
+- Application d'enregistrement, sans root, avec lecture de l'historique des événements.
+- Analyseur : ajustement des paramètres par donneur et par contexte.
+- Modèle de population, tirage d'un donneur synthétique par compte.
+- Générateur de trajectoires, bruit de rejeu, fenêtre anti-répétition.
+- Pilote evdev si la sonde l'a validé, sinon minitouch.
+- Test discriminant réel contre synthétique, comme boucle de progrès.
+
+**Sortie** : le jalon C. C'est ici que la qualité arrive, tout ce qui précède la rend possible.
+
+---
+
+## V5 — La flotte
+
+*Prérequis : V3. Effort : 2 à 3 semaines.*
+
+- Planificateur multi-comptes, un processus par téléphone.
+- Règle des 48 heures entre deux créations sur le même téléphone.
+- File d'approvisionnement, pour maintenir un stock de comptes chauds en permanence.
+- Contrôle de budget par compte et global, avec coupure.
+- Incidents : classification, recyclage d'un compte perdu, pas de tentative de résolution automatique.
+- Relevé des statistiques et commande d'état unique, celle du rapport du matin.
+
+---
+
+## V6 — Hors périmètre V1 : publication, texte généré, régime permanent
+
+*Prérequis : V5, et déblocage du périmètre par le client. Effort : 4 à 5 semaines.*
+
+Ce bloc est **hors périmètre V1**. Il est listé pour mémoire, parce que les interfaces sont déjà
+définies en V1 et que l'activer consiste à substituer des implémentations, pas à réécrire.
+
+- Bibliothèque de médias, registre de dérivation, appel éventuel au spoofeur du client.
+- Publication des posts, stories, carrousels et reels, en déléguant à la RPA GeeLark.
+- Stories à la une au jour 8, qui redevient possible une fois les stories publiées.
+- Lecture des Insights.
+
+- Réponses aux commentaires reçus, sur les plus pertinents seulement.
+- Réponses rares aux messages, uniquement pour remercier, jamais de conversation longue.
+- Réactions courtes aux stories, à partir de J5.
+- Légendes des publications.
+- Garde-fous durs : aucun lien, aucune mention de plateforme externe, longueur plafonnée, aucune relance.
+- Régime permanent : capacités retirées après le warmup, montée à deux reels par jour au-delà de mille
+  abonnés.
+
+---
+
+## V7 — Industrialisation
+
+*Prérequis : décision sur la nature de l'outil. Effort : à chiffrer une fois la décision prise.*
+
+- Configuration entièrement externalisée.
+- Tirage d'un donneur synthétique par installation si l'outil est un jour distribué.
+- Empaquetage, mise à jour, portage sur serveur distant.
+
+---
+
+## Ce que je ne recommande pas
+
+Commencer par V2 pour voir quelque chose bouger vite. Le code écrit avec des constantes en dur ne se
+convertit jamais proprement en code piloté par des distributions, et le protocole du client est trop
+détaillé pour être câblé. La tentation sera forte parce que le client veut aller vite, et c'est
+précisément pour cela que V1 doit venir avant.
+
+Réimplémenter la publication nous-mêmes en V3. C'est plusieurs semaines pour un parcours qui casse à
+chaque mise à jour, sans aucun gain de discrétion, puisque personne n'observe la cinématique d'un appui
+sur un bouton d'envoi.

@@ -34,9 +34,6 @@ packages = ["insta_sender"]
 [tool.ruff]
 line-length = 96
 target-version = "py312"
-# Prototype issu de la phase de conception, conserve comme reference. Il sera
-# porte dans insta_sender/scenario/ puis supprime.
-extend-exclude = ["conception"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B", "SIM", "RUF", "ARG", "PTH", "RET"]

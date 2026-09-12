@@ -197,6 +197,33 @@ class NegativeBinomiale(LoiBase):
         return self.r * (1.0 - self.p) / self.p
 
 
+class Beta(LoiBase):
+    """Loi Beta sur [0, 1], eventuellement dilatee par `echelle`.
+
+    C'est la loi naturelle pour une FRACTION : quelle part d'un reel a ete
+    regardee. `alpha` et `beta` en fixent la forme.
+
+        alpha < beta   masse vers 0, abandon precoce
+        alpha > beta   masse vers 1, visionnage quasi complet
+        alpha = beta   symetrique
+
+    `echelle` permet de depasser 1, ce dont on a besoin pour un revisionnage qui
+    mord sur la passe suivante.
+    """
+
+    type: Literal["beta"]
+    alpha: float = Field(gt=0)
+    beta: float = Field(gt=0)
+    echelle: float = Field(gt=0, default=1.0)
+
+    def tirer(self, alea: Aleatoire) -> float:
+        return float(alea.generateur.beta(self.alpha, self.beta)) * self.echelle
+
+    def moyenne(self) -> float:
+        """Esperance de la loi, alpha/(alpha+beta) fois l'echelle."""
+        return self.echelle * self.alpha / (self.alpha + self.beta)
+
+
 class Categorielle(LoiBase):
     """Loi discrete sur des valeurs numeriques ponderees.
 
@@ -265,6 +292,7 @@ Loi = Annotated[
     | Exponentielle
     | Poisson
     | NegativeBinomiale
+    | Beta
     | Categorielle
     | Melange,
     Field(discriminator="type"),

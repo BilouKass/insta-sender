@@ -1,21 +1,27 @@
-"""
-Mini-langage d'expressions du fichier de regles.
+"""Mini-langage des gardes du fichier de regles.
+
+Porte depuis le prototype `conception/regles/expressions.py`, avec le registre de
+variables etendu au protocole client.
 
 Objectif : permettre d'ecrire des gardes lisibles par un non-developpeur
-  "temps_visionnage_s >= 15 et bio_lue et non deja_abonne"
+
+    "temps_visionnage_s >= 15 et bio_lue et non deja_abonne"
+
 sans jamais exposer un `eval` Python complet.
 
-Principes de conception
------------------------
-1. Mots-cles en francais : `et`, `ou`, `non` sont traduits en `and`, `or`,
-   `not` avant analyse syntaxique.
-2. Liste blanche de noeuds AST : tout ce qui n'est pas une comparaison,
-   une operation arithmetique simple ou un appel de fonction autorisee est
-   refuse AU CHARGEMENT du fichier (pas a l'execution).
-3. Contexte PLAT : seules des variables scalaires, pas d'attributs
-   (`memoire.precedent.x` est interdit, on ecrit `precedent_temps_visionnage_s`).
-   Cette contrainte rend la validation exhaustive : on peut verifier que
-   toutes les variables citees existent dans le registre du moteur.
+Trois principes de conception.
+
+1. MOTS-CLES EN FRANCAIS. `et`, `ou`, `non`, `vrai`, `faux` sont traduits avant
+   analyse syntaxique.
+
+2. LISTE BLANCHE DE NOEUDS. Tout ce qui n'est pas une comparaison, une operation
+   arithmetique simple ou un appel de fonction autorisee est refuse AU CHARGEMENT,
+   donc avant le premier geste envoye sur un telephone facture a la minute.
+
+3. CONTEXTE PLAT. Seules des variables scalaires, jamais d'attributs. On ecrit
+   `precedent_temps_visionnage_s` et non `memoire.precedent.temps`. Cette
+   contrainte rend la validation exhaustive : on verifie que toute variable citee
+   existe dans le registre.
 """
 
 from __future__ import annotations
@@ -25,53 +31,69 @@ import re
 from collections.abc import Callable, Iterable
 from typing import Any
 
-# ---------------------------------------------------------------------------
-# Registre des variables de contexte connues du moteur.
-# Toute variable citee dans le fichier de regles doit figurer ici, sinon le
-# chargement echoue. C'est le garde-fou contre les fautes de frappe.
-# ---------------------------------------------------------------------------
 VARIABLES_CONNUES: set[str] = {
-    # temporel
+    # --- temporel ---
     "heure_locale",
     "creneau_horaire",
     "jour_semaine",
-    # session / activite
+    # --- programme, ajoute pour le protocole client ---
+    "jour_protocole",
+    "orientation",
+    "age_compte_jours",
+    # --- session et activite ---
     "duree_session_s",
     "duree_cible_session_s",
     "duree_activite_s",
     "duree_cible_activite_s",
+    "index_session",
     "nb_activites_faites",
     "activite_courante",
     "ecran_courant",
-    # element courant
+    # --- element courant ---
     "temps_visionnage_s",
-    "duree_reel_s",
+    "duree_contenu_s",
     "ratio_visionnage",
     "duree_action_s",
     "a_fait_replay",
-    # exploration
+    "video_bouclee",
+    "contenu_dans_niche",
+    "engagement_visible_eleve",
+    "story_de_femme",
+    # --- exploration ---
     "profil_ouvert",
     "bio_lue",
     "a_scrolle_grille",
     "deja_abonne",
     "commentaires_ouverts",
-    # memoire (contexte plat, alimente par le moteur)
+    "stories_a_la_une_vues",
+    "posts_recents_vus",
+    "abonnements_consultes",
+    # --- memoire de session, contexte plat alimente par le moteur ---
     "memoire_taille",
     "precedent_temps_visionnage_s",
     "precedent_type",
-    # compte
-    "age_compte_jours",
+    # --- compte ---
     "nb_abonnements_compte",
+    "nb_abonnes_compte",
     "profil_compte",
     "variante",
-    # compteurs de session
+    # --- compteurs de session ---
     "nb_likes_session",
     "nb_abonnements_session",
     "nb_elements_vus",
+    "nb_partages_session",
+    "nb_reactions_story_session",
 }
 
-# Fonctions autorisees dans les expressions. Signature : (contexte, *args).
-FONCTIONS_CONNUES: set[str] = {"quota_sature", "quota_restant", "heure", "min", "max", "abs"}
+FONCTIONS_CONNUES: set[str] = {
+    "quota_sature",
+    "quota_restant",
+    "capacite_active",
+    "heure",
+    "min",
+    "max",
+    "abs",
+}
 
 _MOTS_CLES_FR = {
     r"\bet\b": "and",
@@ -117,11 +139,11 @@ _NOEUDS_AUTORISES = (
 
 
 class ErreurExpression(ValueError):
-    """Expression invalide detectee au chargement du fichier de regles."""
+    """Expression invalide, detectee au chargement du fichier de regles."""
 
 
 class ExpressionCompilee:
-    """Expression validee et prete a etre evaluee sur un contexte plat."""
+    """Expression validee, prete a etre evaluee sur un contexte plat."""
 
     __slots__ = ("_code", "fonctions", "source", "variables")
 
@@ -136,16 +158,21 @@ class ExpressionCompilee:
     def evaluer(
         self, contexte: dict[str, Any], fonctions: dict[str, Callable] | None = None
     ) -> Any:
-        """Evalue l'expression. Les variables absentes valent 0 (faux)."""
+        """Evalue l'expression sur un contexte plat.
+
+        Une variable absente du contexte vaut 0, donc faux. C'est volontaire :
+        une garde qui cite une variable non encore alimentee ne doit pas faire
+        planter une session en cours, elle doit simplement ne pas se declencher.
+        """
         env: dict[str, Any] = {"__builtins__": {}}
-        env.update({nom: 0 for nom in self.variables})
-        env.update({k: v for k, v in contexte.items() if k in self.variables})
+        env.update(dict.fromkeys(self.variables, 0))
+        env.update({cle: valeur for cle, valeur in contexte.items() if cle in self.variables})
         env.update({"min": min, "max": max, "abs": abs})
         if fonctions:
             env.update(fonctions)
         return eval(self._code, env)
 
-    def __repr__(self) -> str:  # pragma: no cover
+    def __repr__(self) -> str:
         return f"ExpressionCompilee({self.source!r})"
 
 
@@ -154,9 +181,9 @@ def compiler_expression(
 ) -> ExpressionCompilee:
     """Traduit, valide et compile une expression du fichier de regles.
 
-    Leve ErreurExpression si la syntaxe, un noeud, une variable ou une
-    fonction n'est pas autorise. Appele pendant la validation du fichier,
-    donc une faute de frappe est detectee avant le premier geste envoye.
+    Leve `ErreurExpression` si la syntaxe, un noeud, une variable ou une fonction
+    n'est pas autorise. Appelee pendant la validation du fichier, donc une faute
+    de frappe est detectee avant le premier geste.
     """
     connues = set(variables_connues) if variables_connues is not None else VARIABLES_CONNUES
     traduite = source
@@ -165,7 +192,7 @@ def compiler_expression(
 
     try:
         arbre = ast.parse(traduite, mode="eval")
-    except SyntaxError as err:  # pragma: no cover - message utilisateur
+    except SyntaxError as err:
         raise ErreurExpression(f"syntaxe invalide dans {source!r} : {err}") from err
 
     variables: set[str] = set()
@@ -186,7 +213,7 @@ def compiler_expression(
             if noeud.id not in connues:
                 raise ErreurExpression(
                     f"variable inconnue {noeud.id!r} dans {source!r} "
-                    f"(variables valides : voir VARIABLES_CONNUES)"
+                    f"(voir VARIABLES_CONNUES dans expressions.py)"
                 )
             variables.add(noeud.id)
 

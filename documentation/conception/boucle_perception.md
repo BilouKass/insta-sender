@@ -267,3 +267,137 @@ GeeLark est ouvert, et qui décident de tout ce chapitre.
   lexique suffit et la vision devient inutile.
 - Combien coûte un dump sur l'écran Reels précisément, qui est le plus lourd de l'application ?
 - Le serveur scrcpy démarre-t-il sur un cloud phone GeeLark, et quelle latence pour une image ?
+
+
+---
+
+## 8. Mesurer la longueur d'un reel
+
+Question ouverte au 2026-09-12, avec une methode proposee par Baptiste qui tient
+la route et qui ne demande aucun modele de vision.
+
+### Pourquoi c'est necessaire
+
+Tout le modele de visionnage repose sur la longueur du reel affiche. C'est elle
+qui distingue un abandon precoce d'un visionnage complet, et c'est elle qui
+explique qu'un reel long ne soit presque jamais revisionne. Sans elle, on
+retombe sur un temps de visionnage tire dans le vide, sans rapport avec le
+contenu.
+
+En simulation, la longueur est tiree dans une loi. **C'est suffisant pour le
+demonstrateur client**, et c'est le choix assume tant qu'il n'y a pas d'acces
+GeeLark. Mais en execution reelle il faudra l'observer.
+
+### La methode : deux captures et une regle de trois
+
+La barre de progression d'un reel avance a vitesse constante sur la largeur de
+l'ecran. Deux captures separees d'un intervalle connu suffisent donc :
+
+```
+duree_du_reel = (largeur_ecran / distance_parcourue) * intervalle_entre_captures
+```
+
+Avantages : aucun modele de vision, aucune lecture de texte, deux captures qui
+coutent quelques millisecondes chacune sur le flux video. Il suffit de reperer la
+ligne de pixels de la barre et son extremite droite.
+
+### Ce qu'il faut verifier avant de s'en servir
+
+**La barre est-elle toujours visible ?** Sur certains ecrans elle s'estompe apres
+quelques secondes d'inactivite. Si elle disparait, la mesure doit se faire tot,
+juste apres le chargement.
+
+**Precision selon la longueur.** Avec un intervalle d'une seconde sur un ecran de
+1080 pixels de large :
+
+| Longueur du reel | Deplacement de la barre | Precision |
+|---|---|---|
+| 6 s | 180 px | excellente |
+| 30 s | 36 px | bonne |
+| 90 s | 12 px | limite, prendre un intervalle plus long |
+
+Regle simple : si le deplacement est inferieur a environ 15 pixels, refaire la
+mesure avec un intervalle de deux ou trois secondes.
+
+**La lecture n'est valide qu'en lecture continue.** Une mise en pause ou un
+rechargement fausse la mesure. Un deplacement nul ou negatif doit etre traite
+comme invalide, pas comme une longueur infinie.
+
+**Le deplacement negatif est un cadeau.** Si la barre a recule entre les deux
+captures, c'est que le reel a reboucle. On obtient donc gratuitement le detecteur
+de rebouclage, celui-la meme dont le comportement de depassement a besoin pour
+savoir quand l'utilisateur est cense etre surpris.
+
+### Repli
+
+Si la barre s'avere illisible, le modele fonctionne encore : on tire la longueur
+dans la loi comme en simulation, et on accepte que le ratio vu soit une
+estimation. On perd la coherence entre le contenu et le comportement, mais pas le
+systeme.
+
+
+---
+
+## 9. Les surfaces d'Instagram et ce qu'elles contiennent
+
+Verifie le 2026-09-12 apres une remarque de Baptiste. La distinction compte,
+parce qu'elle determine ou le warmup peut rencontrer quel format.
+
+### La barre de navigation a change
+
+Instagram a refondu sa navigation en 2025-2026. L'ordre actuel est **Accueil,
+Reels, Messages, Recherche, Profil**, la creation ayant quitte le centre au
+profit des messages. Adam Mosseri l'a justifie ainsi : l'essentiel de la
+croissance vient des messages, des Reels et du contenu recommande. Le changement
+est presente comme definitif et non comme un test.
+
+Consequence pratique : **le catalogue de selecteurs devra etre versionne par
+version d'application**, et la position des onglets n'est pas un invariant.
+
+### Ce que contient chaque surface
+
+| Surface | Contenu | Consequence pour le modele |
+|---|---|---|
+| Onglet Reels | **uniquement des reels**, file verticale | une seule dynamique de visionnage |
+| Resultats de recherche | **en pratique uniquement des reels** pour un compte qui consomme du reel | on y ouvre un reel et on retombe dans la meme file |
+| Fil d'accueil | melange : photos, carrousels, videos carrees, reels, publicites | quatre dynamiques distinctes |
+
+### Le point important, et il n'est pas structurel
+
+La recherche n'est pas mono-format par construction. Elle le devient.
+
+> "Instagram ranks every post by how each user usually engages — not by format.
+> If someone often watches and shares videos, they'll see more videos. If they
+> tap on photos, they'll see more photos."
+>
+> Guide de l'algorithme Instagram, Buffer, edition 2026
+
+Autrement dit, **le melange de formats qu'un compte rencontre est un RESULTAT de
+son comportement, pas un parametre de son environnement**. Un compte de warmup qui
+ne consomme que du reel verra sa recherche et son fil converger vers le reel, et
+de nombreux utilisateurs rapportent exactement cela.
+
+Trois consequences.
+
+**Le fichier de regles modelise la derive.** Les poids de format dans le fil sont
+des modeles en paliers sur le jour de protocole, et non des constantes. La part
+de reels passe d'environ 46 % au jour 3 a 65 % au jour 11.
+
+**C'est un bon indicateur de reussite.** Le client demandait comment savoir qu'un
+compte est chaud. La composition de son fil est une mesure plus honnete qu'un
+compteur d'actions emises : elle dit ce que l'algorithme a compris, pas ce que le
+bot a fait.
+
+**C'est aussi un risque a surveiller.** Si tous les comptes du parc convergent
+vers exactement la meme composition, c'est un point commun de plus entre eux. Les
+chronotypes et les personnalites gestuelles decorrelent le comportement, mais rien
+ne decorrele aujourd'hui la composition du fil.
+
+### Sources
+
+- Guide de l'algorithme Instagram 2026, Buffer, https://buffer.com/resources/instagram-algorithms/
+- Refonte de la navigation, Storrito, https://storrito.com/resources/what-instagrams-navigation-redesign-actually-changed/
+- Test d'une interface Reels-first en Inde et en Coree du Sud, TechCrunch, https://techcrunch.com/2025/09/29/instagram-is-testing-a-reels-first-ui-in-india-and-south-korea
+
+Les chiffres de composition du fil restent des estimations. Seule une mesure sur
+un vrai compte les remplacera.

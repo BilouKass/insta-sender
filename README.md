@@ -181,7 +181,8 @@ graine parente et d'une étiquette.
 ```
 insta_sender/
   comportement/     lois, contraintes, aleatoire            [ecrit]
-  scenario/         schema de regles, programme J0-J11      [a venir]
+  scenario/         schema de regles, programme J0-J11      [ecrit]
+  simulation/       moteur d'execution hors ligne           [ecrit]
   action/           catalogue metier                        [a venir]
   perception/       capteurs, selecteurs, classificateur    [a venir]
   geste/            trajectoires, pilotes                   [a venir]
@@ -189,12 +190,12 @@ insta_sender/
   orchestration/    planificateur, budget, incidents        [a venir]
   persistance/      depot SQLite                            [a venir]
   interface/        ligne de commande a sortie JSON         [a venir]
-  simulation/       echantillonnage hors ligne              [a venir]
 
-tests/              dont test_architecture.py, qui rend les principes executables
-outils/             sonde_appareil.sh, demonstration_comportement.py
+regles/             warmup_client.yaml, le protocole J0-J11 encode
+                    schema_regles.json, genere pour l'autocompletion
+tests/              dont test_architecture.py et test_conformite_protocole.py
+outils/             sonde_appareil.sh, demonstration_journee.py
 documentation/      cadrage, decisions, conception, feuille de route
-conception/regles/  PROTOTYPE issu de la phase de conception, voir plus bas
 ```
 
 ---
@@ -225,12 +226,21 @@ limiteur de débit doit vivre en base, pas en mémoire d'un processus.
 ```bash
 uv sync
 uv run pytest
-uv run python outils/demonstration_comportement.py
+uv run python outils/demonstration_journee.py --jours 0,3,4
 ```
 
-La démonstration déroule les onze jours du protocole pour trois comptes, sans téléphone et sans coût.
-Elle a d'ailleurs servi à corriger deux réglages du format de règles, documentés en section 7 de
-`documentation/conception/format_regles.md`.
+Le démonstrateur déroule des journées entières du protocole, session par session et action par action,
+sans téléphone et sans coût. Il affiche le budget du jour, son découpage en sessions placées aux heures
+de pointe, puis chaque action avec la raison de celles qui n'ont pas eu lieu : capacité non débloquée,
+garde fausse, tirage défavorable ou quota atteint.
+
+```bash
+uv run python outils/demonstration_journee.py --jours 2,3,4,5 --tout
+uv run python outils/demonstration_journee.py --compte compte_us_007 --profil prudent
+```
+
+Ces démonstrations ne sont pas décoratives : elles ont déjà fait corriger trois réglages du fichier de
+règles, chacun documenté à l'endroit concerné.
 
 Vérifications de qualité :
 
@@ -246,7 +256,7 @@ uv run mypy insta_sender/comportement
 
 | Version | Contenu | État |
 |---|---|---|
-| V1 | moteur de programme et simulateur, sans téléphone | **en cours**, couche comportement écrite |
+| V1 | moteur de programme et simulateur, sans téléphone | **fait** : comportement, scénario, simulation |
 | V0 | client API, sonde, banc de latence | en attente du compte GeeLark |
 | V2 | perception et premier contact réel | à venir |
 | V3 | engagement complet | à venir |
@@ -258,18 +268,6 @@ La publication est volontairement sortie du périmètre. Elle se réduit à une 
 qui journalise ce qu'elle aurait publié : le programme continue de déclarer ses publications jour par
 jour, le simulateur continue de vérifier la propriété des neuf posts, et l'activer plus tard consiste à
 substituer une implémentation.
-
-### Le prototype dans `conception/regles/`
-
-Il vient de la phase de conception et il **fonctionne** : schéma pydantic de 700 lignes, mini-langage
-d'expressions en français, simulateur qui échantillonne dix mille sessions et sort des statistiques
-agrégées, plus un exemple de règles de 680 lignes.
-
-Il est conservé comme référence, mais il précède le protocole du client. Il ne contient ni le programme
-J0 à J11, ni les actions uniques, ni les capacités débloquées, ni les contraintes de non-répétition, et
-ses sessions durent deux minutes en médiane là où le client en demande cinq à huit. Il sera porté dans
-`insta_sender/scenario/` par-dessus la couche comportement, puis supprimé. Il utilise PyYAML, qui n'est
-pas une dépendance du projet : `uv pip install pyyaml` pour le lancer.
 
 ---
 
@@ -286,6 +284,7 @@ pas une dépendance du projet : `uv pip install pyyaml` pour le lancer.
 | `documentation/conception/boucle_perception.md` | ce que le logiciel voit, et comment il reconnaît une niche |
 | `documentation/conception/source_contenu.md` | d'où viennent les médias, spoof, registre de dérivation |
 | `documentation/conception/stack.md` | choix techniques et lexique du projet |
+| `documentation/conception/portage_prototype.md` | ce qui a été récupéré du prototype, et comment |
 | `documentation/plateforme_geelark.md` | faits vérifiés sur l'API, le root, l'ADB et les tarifs |
 | `documentation/questions_associe.md` | questionnaire de cadrage produit |
 | `documentation/reponde_client.md` | le protocole J0 à J11 tel que fourni par le client |

@@ -1,0 +1,904 @@
+# yaml-language-server: $schema=./schema_regles.json
+#
+# Protocole de warmup du client, J0 a J11, traduit du document
+# documentation/reponde_client.md.
+#
+# Regle d'or : ce fichier ne contient ni pixel, ni milliseconde de geste, ni code.
+# Uniquement des lois, des probabilites, des enchainements et un calendrier.
+
+version_schema: "2.0"
+
+meta:
+  nom: warmup_client_modele_us
+  version: 2026.09.12
+  description: >-
+    Protocole prescriptif J0 a J11. Audience americaine anglophone, interface en
+    anglais, sessions courtes reparties sur la journee aux heures de pointe.
+  langue_interface: en
+
+# ---------------------------------------------------------------------------
+# Interdictions absolues. Aucune probabilite, aucun profil, aucune variante ne
+# peut les lever. Le chargeur echoue si une activite declenche l'une d'elles.
+# ---------------------------------------------------------------------------
+interdictions:
+  - commenter_publication_autrui      # client : "ne jamais mettre de commentaire"
+  - publier_lien_externe
+  - mentionner_plateforme_externe
+  - demarcher_en_message
+  - conversation_longue_en_message
+
+# ---------------------------------------------------------------------------
+# Creneaux, en heure LOCALE DU COMPTE. Heures de forte frequentation aux USA.
+# ---------------------------------------------------------------------------
+creneaux_horaires:
+  - {nom: matin,       debut: "07:15", fin: "09:45", poids: 1.0}
+  - {nom: midi,        debut: "11:30", fin: "13:30", poids: 1.3}
+  - {nom: apres_midi,  debut: "16:00", fin: "18:00", poids: 0.8}
+  - {nom: soir,        debut: "19:30", fin: "22:45", poids: 1.8}
+
+# ---------------------------------------------------------------------------
+# Chronotypes : deux comptes ne vivent pas aux memes heures.
+# ---------------------------------------------------------------------------
+chronotypes:
+  standard:
+    description: reparti sur la journee, pic le soir
+    poids_creneaux: {matin: 0.22, midi: 0.24, apres_midi: 0.18, soir: 0.36}
+    biais_vitesse: 0
+  couche_tard:
+    description: peu le matin, beaucoup le soir
+    poids_creneaux: {matin: 0.10, midi: 0.20, apres_midi: 0.20, soir: 0.50}
+    biais_vitesse: -1
+  matinal:
+    description: actif tot, leve le pied le soir
+    poids_creneaux: {matin: 0.38, midi: 0.26, apres_midi: 0.18, soir: 0.18}
+    biais_vitesse: 1
+
+# ---------------------------------------------------------------------------
+# Lois nommees et reutilisables
+# ---------------------------------------------------------------------------
+distributions:
+
+  # Client : "entre 15 a 25 minutes de warm up" chaque jour.
+  minutes_par_jour:
+    type: normale_tronquee
+    moyenne: 19.5
+    ecart_type: 3.2
+    min: 15
+    max: 25
+
+  # Client : "pas en une seule fois le soir, mais plutot en 3 fois".
+  nb_sessions_jour:
+    type: categorielle
+    valeurs: {2: 0.15, 3: 0.60, 4: 0.25}
+
+  # LONGUEUR DU REEL, une propriete du contenu et non du comportement.
+  # A ne pas confondre avec le temps passe dessus, qui en est une fraction.
+  # Les reels de niche sont courts : la mediane tombe autour de dix secondes.
+  duree_contenu_s:
+    type: melange
+    composantes:
+      - poids: 0.62                                      # format court, dominant
+        loi: {type: lognormale, mu: 2.00, sigma: 0.32, min: 4, max: 18}
+      - poids: 0.30                                      # format moyen
+        loi: {type: lognormale, mu: 2.95, sigma: 0.28, min: 14, max: 40}
+      - poids: 0.08                                      # format long, rare
+        loi: {type: lognormale, mu: 3.85, sigma: 0.30, min: 35, max: 90}
+
+  # FRACTIONS DU REEL REELLEMENT VUES. Une loi Beta est la forme naturelle :
+  # bornee, asymetrique, et sa moyenne se lit directement.
+  fraction_abandon:
+    type: beta                 # mediane 0.27 : on zappe avant le tiers
+    alpha: 1.4
+    beta: 3.2
+
+  fraction_fin_nette:
+    type: beta                 # mediane 0.87 : on va jusqu'au bout ou presque
+    alpha: 9.0
+    beta: 1.6
+
+  fraction_complete:
+    type: beta                 # mediane 0.97 : le reel a boucle
+    alpha: 24.0
+    beta: 1.2
+
+  fraction_revisionnage:
+    type: beta                 # mediane 0.89, peut depasser 1 : on mord sur la reprise
+    alpha: 6.0
+    beta: 2.0
+    echelle: 1.15
+
+  # Le temps qu'on laisse tourner la reprise avant de comprendre et de scroller.
+  depassement_boucle_s:
+    type: lognormale
+    mu: 0.15                   # mediane 1.2 s
+    sigma: 0.55
+    min: 0.3
+    max: 4.5
+
+  nb_revisionnages:
+    type: categorielle
+    valeurs: {1: 0.72, 2: 0.23, 3: 0.05}
+
+  # Client : "pour nicher un compte il faut le regarder plusieurs fois,
+  # le laisser tourner en boucle 2 a 3 fois".
+  nb_revisionnages_niche:
+    type: categorielle
+    valeurs: {2: 0.58, 3: 0.42}
+
+  # Client : "follow entre 1 a 3 personnes".
+  follows_par_jour:
+    type: categorielle
+    valeurs: {1: 0.35, 2: 0.40, 3: 0.25}
+
+  # Client : "espacer aussi le moment ou le bot s'abonne aux gens".
+  delai_entre_follows_min:
+    type: lognormale
+    mu: 3.6
+    sigma: 0.7
+    min: 12
+
+  nb_reels_par_passage:
+    type: negative_binomiale
+    r: 3.5
+    p: 0.22
+
+  nb_contenus_par_passage:
+    type: negative_binomiale
+    r: 2.2
+    p: 0.30
+
+  # Le fil melange plusieurs formats. Une photo se regarde d'un bloc, un
+  # carrousel se balaie slide par slide, un reel se boucle. Ce sont trois
+  # dynamiques differentes, pas trois noms pour la meme chose.
+  # Une photo n'a pas de duree intrinseque. On lui associe un temps de
+  # CONSOMMATION DE REFERENCE : ce qu'il faut pour la prendre en compte. Le ratio
+  # vu garde alors un sens, "a-t-on traine dessus ou non", et le modele de like
+  # reste comparable entre formats.
+  duree_reference_photo_s:
+    type: lognormale
+    mu: 1.15                   # mediane 3.2 s
+    sigma: 0.45
+    min: 1.0
+    max: 25
+
+  duree_reference_carrousel_s:
+    type: lognormale
+    mu: 1.95                   # mediane 7.0 s
+    sigma: 0.45
+    min: 2.0
+    max: 45
+
+  fraction_consultation:
+    type: beta                 # centree sur 1, un peu plus ou un peu moins
+    alpha: 6.0
+    beta: 5.4
+    echelle: 1.9
+
+  nb_slides_vues:
+    type: categorielle
+    valeurs: {1: 0.31, 2: 0.27, 3: 0.19, 4: 0.12, 5: 0.07, 6: 0.04}
+
+  duree_slide_s:
+    type: lognormale
+    mu: 0.75                   # mediane 2.1 s
+    sigma: 0.55
+    min: 0.3
+    max: 20
+
+  profondeur_retour_arriere:
+    type: categorielle
+    valeurs: {1: 0.86, 2: 0.11, 3: 0.03}
+
+  pause_courte_s:
+    type: lognormale
+    mu: 0.6
+    sigma: 0.5
+    max: 12
+
+  duree_recherche_s:
+    type: lognormale
+    mu: 3.1
+    sigma: 0.5
+    max: 240
+
+  bruit_echelle_spatiale:
+    type: uniforme
+    bas: 0.88
+    haut: 1.12
+
+  bruit_echelle_temporelle:
+    type: uniforme
+    bas: 0.80
+    haut: 1.25
+
+  bruit_rotation_degres:
+    type: uniforme
+    bas: -3.0
+    haut: 3.0
+
+# ---------------------------------------------------------------------------
+# Probabilites conditionnelles nommees
+# ---------------------------------------------------------------------------
+modeles_probabilite:
+
+  # Client : "liker peu de videos, cela doit rester une mecanique rare".
+  # Vocabulaire : un CONTENU est soit une publication carree (photo, carrousel,
+  # video), soit un reel vertical. Les deux se rencontrent dans le fil, les
+  # reels ont en plus leur onglet. Les deux peuvent etre aimes, d'ou le nom
+  # d'action `aimer_contenu` et non `aimer_publication`.
+  p_aimer_contenu:
+    description: >-
+      Le like suit l'INTERET, pas la duree brute. Un reel de 6 s regarde en
+      entier en dit plus qu'un reel de 60 s abandonne au tiers, alors que le
+      second dure dix fois plus longtemps. Le predicteur principal est donc le
+      ratio vu, renforce par le revisionnage. La duree absolue ne garde qu'un
+      poids marginal.
+    type: logistique
+    ordonnee_origine: -5.6
+    variables:
+      ratio_visionnage: 1.35
+      video_bouclee: 0.85
+      temps_visionnage_s: 0.012
+    modulateurs:
+      - type: paliers
+        par: jour_protocole
+        paliers:
+          - {jusqua: 3, facteur: 0.0}     # aucun like avant le jour 3
+          - {jusqua: 5, facteur: 0.4}
+          - {jusqua: 8, facteur: 0.7}
+        sinon: 1.0
+    borne: {min: 0.0, max: 0.11}
+
+  # Client : "souvent quand une video a pas mal de stat aller regarder le profil".
+  p_visiter_profil:
+    type: cas
+    cas:
+      - {si: "video_bouclee et engagement_visible_eleve", valeur: 0.34}
+      - {si: "engagement_visible_eleve", valeur: 0.22}
+      - {si: "temps_visionnage_s >= 12", valeur: 0.09}
+    sinon: 0.02
+
+  p_regarder_stories_a_la_une:
+    type: constante
+    valeur: 0.46
+
+  p_regarder_posts_recents:
+    type: constante
+    valeur: 0.58
+
+  p_consulter_abonnements:
+    type: constante
+    valeur: 0.21
+
+  # Le client veut 1 a 3 abonnements PAR JOUR. Mesure sur 1080 journees simulees,
+  # la premiere redaction n'en produisait que 0.59 avec 51 % de journees a zero,
+  # parce que la probabilite ignorait le quota restant. On la conditionne donc au
+  # quota : plus il reste a faire, plus le compte saisit l'occasion. Le plafond
+  # reste le quota tire, donc jamais plus de 3.
+  p_suivre_apres_profil:
+    type: cas
+    cas:
+      - si: "quota_restant('follows_jour') >= 2 et stories_a_la_une_vues et posts_recents_vus"
+        valeur: 0.72
+      - si: "quota_restant('follows_jour') >= 2"
+        valeur: 0.48
+      - si: "quota_restant('follows_jour') >= 1 et stories_a_la_une_vues"
+        valeur: 0.46
+      - si: "quota_restant('follows_jour') >= 1"
+        valeur: 0.30
+    sinon: 0.0
+
+  # Client : "1 a 2 reels grand max, cela de temps en temps et pas chaque jour".
+  p_partager_reel:
+    type: constante
+    valeur: 0.035
+    borne: {min: 0.0, max: 0.05}
+
+  # Client : "repondre a des stories de filles seulement, rare et occasionnel".
+  p_reagir_story:
+    type: cas
+    cas:
+      - {si: "story_de_femme et quota_restant('reactions_story_jour') > 0", valeur: 0.06}
+    sinon: 0.0
+
+  # Client : "2 a 3 fois par semaine grand maximum".
+  p_aimer_commentaire:
+    type: constante
+    valeur: 0.004
+
+  # Client : "remonter sur une video deja vue, par exemple un element scrolle trop vite".
+  p_retour_arriere:
+    description: le regret de zapping
+    type: cas
+    cas:
+      - {si: "precedent_temps_visionnage_s < 1.2", valeur: 0.13}
+      - {si: "precedent_temps_visionnage_s < 2.5", valeur: 0.05}
+    sinon: 0.004
+
+  # DERIVE DU MELANGE DE FORMATS DANS LE FIL.
+  # Instagram ne classe pas par format : "Instagram ranks every post by how each
+  # user usually engages - not by format" (Buffer, guide de l'algorithme 2026).
+  # Un compte qui ne consomme que du reel voit donc son fil converger vers le
+  # reel. Le melange n'est pas un parametre du warmup, c'est un RESULTAT.
+  part_reel_dans_fil:
+    type: paliers
+    variable: jour_protocole
+    paliers:
+      - {jusqua: 3, valeur: 0.34}
+      - {jusqua: 6, valeur: 0.46}
+      - {jusqua: 9, valeur: 0.56}
+    sinon: 0.64
+
+  part_photo_dans_fil:
+    type: paliers
+    variable: jour_protocole
+    paliers:
+      - {jusqua: 3, valeur: 0.28}
+      - {jusqua: 6, valeur: 0.22}
+      - {jusqua: 9, valeur: 0.17}
+    sinon: 0.13
+
+  part_carrousel_dans_fil:
+    type: paliers
+    variable: jour_protocole
+    paliers:
+      - {jusqua: 3, valeur: 0.24}
+      - {jusqua: 6, valeur: 0.21}
+      - {jusqua: 9, valeur: 0.18}
+    sinon: 0.15
+
+  part_video_dans_fil:
+    type: paliers
+    variable: jour_protocole
+    paliers:
+      - {jusqua: 3, valeur: 0.14}
+      - {jusqua: 6, valeur: 0.11}
+      - {jusqua: 9, valeur: 0.09}
+    sinon: 0.08
+
+  p_ouvrir_recherche:
+    type: paliers
+    variable: jour_protocole
+    paliers:
+      - {jusqua: 3, valeur: 0.10}
+    sinon: 0.30
+
+# ---------------------------------------------------------------------------
+# Contraintes de variabilite : les "jamais la meme chose" du client
+# ---------------------------------------------------------------------------
+contraintes:
+  non_repetition:
+    # Client : "jamais 15min, re 15min, re 15min".
+    # Fenetre a 3 et non 4 : mesure a 25 % de relachements a 4 jours.
+    - {cle: minutes_par_jour, mode: ecart_min, fenetre_jours: 3, ecart_min: 2.0}
+    - {cle: nb_sessions_jour, mode: ecart_min, fenetre_jours: 3, ecart_min: 1.0}
+    - {cle: follows_par_jour, mode: ecart_min, fenetre_jours: 3, ecart_min: 1.0}
+    # Client : "jamais 3 abonnements juste sur la session du matin".
+    - {cle: repartition_follows_par_creneau, mode: profil_different, fenetre_jours: 2, ecart_min: 0.35}
+
+  decorrelation_flotte:
+    - {cle: heure_debut_session, mode: ecart_min, fenetre_jours: 1, ecart_min: 25.0}
+    # Client : "jamais similaire entre les comptes".
+    - {cle: cibles_abonnement, mode: disjoint, fenetre_jours: 7}
+    - {cle: media_publie, mode: disjoint, fenetre_jours: 30}
+
+# ---------------------------------------------------------------------------
+# Politique de selection des gestes. Aucune cinematique ici.
+# ---------------------------------------------------------------------------
+gestes:
+  source: base_gestes
+  cles_de_filtrage: [type_geste, heure_locale, activite, categorie_vitesse]
+  nb_min_candidats: 25
+  paliers_repli: [90, 180, 0]
+  ponderation: recence_inverse
+
+  categorie_vitesse:
+    type: categorielle_conditionnelle
+    condition: creneau_horaire
+    tables:
+      matin:      {tres_lent: 0.05, lent: 0.18, moyen: 0.42, rapide: 0.27, frenetique: 0.08}
+      midi:       {tres_lent: 0.04, lent: 0.15, moyen: 0.40, rapide: 0.30, frenetique: 0.11}
+      apres_midi: {tres_lent: 0.06, lent: 0.20, moyen: 0.41, rapide: 0.26, frenetique: 0.07}
+      soir:       {tres_lent: 0.16, lent: 0.31, moyen: 0.35, rapide: 0.15, frenetique: 0.03}
+    persistance:
+      cle: vitesse_scroll
+      p_conserver: 0.72
+
+  anti_rejeu:
+    fenetre_gestes: 40
+    bruit:
+      echelle_spatiale: {ref: distributions.bruit_echelle_spatiale}
+      echelle_temporelle: {ref: distributions.bruit_echelle_temporelle}
+      rotation_degres: {ref: distributions.bruit_rotation_degres}
+
+# ---------------------------------------------------------------------------
+# Quotas. Les plafonds sont TIRES et non fixes : un plafond toujours identique
+# est un motif reconnaissable.
+# ---------------------------------------------------------------------------
+quotas:
+  follows_jour:
+    compteur: abonnement
+    fenetre: "1d"
+    maximum: {ref: distributions.follows_par_jour}
+    a_saturation: ignorer_action
+
+  likes_jour:
+    compteur: like
+    fenetre: "1d"
+    maximum: {type: categorielle, valeurs: {3: 0.25, 4: 0.30, 5: 0.28, 6: 0.17}}
+    a_saturation: ignorer_action
+
+  likes_commentaire_semaine:
+    compteur: like_commentaire
+    fenetre: "1w"
+    maximum: {type: categorielle, valeurs: {0: 0.35, 1: 0.25, 2: 0.25, 3: 0.15}}
+    a_saturation: ignorer_action
+
+  partages_jour:
+    compteur: partage
+    fenetre: "1d"
+    maximum: {type: categorielle, valeurs: {0: 0.55, 1: 0.32, 2: 0.13}}
+    a_saturation: ignorer_action
+
+  reactions_story_jour:
+    compteur: reaction_story
+    fenetre: "1d"
+    maximum: {type: categorielle, valeurs: {0: 0.45, 1: 0.35, 2: 0.20}}
+    a_saturation: ignorer_action
+
+# ---------------------------------------------------------------------------
+# Arbres de comportement
+# ---------------------------------------------------------------------------
+activites:
+
+  visionner_reel:
+    description: >-
+      COMMENT un reel est regarde. Sous-activite appelee depuis l'onglet Reels
+      ET depuis le fil, parce qu'un reel se comporte pareil dans les deux : meme
+      format vertical, meme rebouclage, meme dynamique de revisionnage. Seul
+      l'endroit ou on le rencontre change.
+    ecran: reels
+    corps:
+      sequence:
+        # Le reel se charge. Sa longueur est une propriete du contenu, elle
+        # ne consomme pas de temps : le temps, c'est ce qu'on passe dessus.
+        - action: charger_reel
+          duree: {ref: distributions.duree_contenu_s}
+          variable_sortie: duree_contenu_s
+          consomme_du_temps: false
+          memoriser: reel
+
+        # COMMENT le reel est regarde. Cinq comportements exclusifs, et non
+        # une duree tiree dans le vide suivie d'un nombre de boucles. Les
+        # branches de revisionnage sont gardees par la longueur du reel :
+        # un reel long n'est presque jamais revu.
+        - choix_pondere:
+            branches:
+              - nom: abandon_precoce
+                poids: 38
+                sequence:
+                  - action: regarder_reel
+                    duree: {ref: distributions.fraction_abandon}
+                    duree_fraction_de: duree_contenu_s
+                    variable_cumul: temps_visionnage_s
+
+              - nom: fin_nette
+                poids: 26
+                sequence:
+                  - action: regarder_reel
+                    duree: {ref: distributions.fraction_fin_nette}
+                    duree_fraction_de: duree_contenu_s
+                    variable_cumul: temps_visionnage_s
+
+              # Le reel se termine, repart au debut, l'utilisateur est
+              # surpris et scrolle dans la seconde qui suit.
+              - nom: depassement_boucle
+                poids: 26
+                sequence:
+                  - action: regarder_reel
+                    duree: {ref: distributions.fraction_complete}
+                    duree_fraction_de: duree_contenu_s
+                    variable_cumul: temps_visionnage_s
+                  - action: depasser_reprise_boucle
+                    duree: {ref: distributions.depassement_boucle_s}
+                    variable_cumul: temps_visionnage_s
+                    effets: {video_bouclee: true}
+
+              - nom: revisionnage
+                poids: 12
+                si: "duree_contenu_s <= 25"
+                sequence:
+                  - action: regarder_reel
+                    duree: {ref: distributions.fraction_complete}
+                    duree_fraction_de: duree_contenu_s
+                    variable_cumul: temps_visionnage_s
+                  - action: revisionner_reel
+                    repetitions: {ref: distributions.nb_revisionnages}
+                    duree: {ref: distributions.fraction_revisionnage}
+                    duree_fraction_de: duree_contenu_s
+                    variable_cumul: temps_visionnage_s
+                    effets: {video_bouclee: true}
+
+              # Client : "pour nicher un compte il faut le regarder plusieurs
+              # fois, le laisser tourner en boucle 2 a 3 fois".
+              - nom: revisionnage_niche
+                poids: 20
+                si: "contenu_dans_niche et duree_contenu_s <= 25"
+                sequence:
+                  - action: regarder_reel
+                    duree: {ref: distributions.fraction_complete}
+                    duree_fraction_de: duree_contenu_s
+                    variable_cumul: temps_visionnage_s
+                  - action: revisionner_reel
+                    repetitions: {ref: distributions.nb_revisionnages_niche}
+                    duree: {ref: distributions.fraction_revisionnage}
+                    duree_fraction_de: duree_contenu_s
+                    variable_cumul: temps_visionnage_s
+                    effets: {video_bouclee: true}
+
+              - nom: revisionnage_long
+                poids: 3
+                si: "duree_contenu_s > 25"
+                sequence:
+                  - action: regarder_reel
+                    duree: {ref: distributions.fraction_complete}
+                    duree_fraction_de: duree_contenu_s
+                    variable_cumul: temps_visionnage_s
+                  - action: revisionner_reel
+                    duree: {ref: distributions.fraction_revisionnage}
+                    duree_fraction_de: duree_contenu_s
+                    variable_cumul: temps_visionnage_s
+                    effets: {video_bouclee: true}
+
+
+  defiler_reels:
+    description: >-
+      Le defilement vertical de reels, independamment de la porte d'entree.
+      On y arrive depuis l'onglet Reels, ou en ouvrant un reel depuis les
+      resultats de recherche. Dans les deux cas, la suite du defilement ne
+      contient QUE des reels : c'est une file verticale mono-format.
+    ecran: reels
+    corps:
+      boucle:
+        nb_iterations: {ref: distributions.nb_reels_par_passage}
+        iteration:
+          sequence:
+            - sous_activite: visionner_reel
+            - action: aimer_contenu
+              requiert_capacite: aimer_contenu
+              probabilite: {ref: modeles_probabilite.p_aimer_contenu}
+              quotas: [likes_jour]
+            - sous_activite: explorer_profil
+              requiert_capacite: visiter_profil
+              probabilite: {ref: modeles_probabilite.p_visiter_profil}
+            - action: partager_reel
+              requiert_capacite: partager_reel
+              probabilite: {ref: modeles_probabilite.p_partager_reel}
+              quotas: [partages_jour]
+            - sous_activite: retour_arriere
+              si: "memoire_taille >= 1"
+              probabilite: {ref: modeles_probabilite.p_retour_arriere}
+            - action: scroller_reel_suivant
+              geste: {type_geste: swipe_vertical_haut}
+              pause_apres: {ref: distributions.pause_courte_s}
+
+
+  parcourir_reels:
+    description: l'onglet Reels, porte d'entree la plus frequente
+    ecran: reels
+    entree:
+      - {action: aller_onglet_reels, requiert_capacite: naviguer_reels}
+    corps:
+      sequence:
+        - sous_activite: defiler_reels
+
+  explorer_profil:
+    description: client, "aller regarder le profil, ses stories a la une, ses posts recents"
+    ecran: profil
+    entree:
+      - {action: ouvrir_profil_auteur, requiert_capacite: visiter_profil}
+    corps:
+      sequence:
+        - action: regarder_stories_a_la_une
+          requiert_capacite: regarder_stories_a_la_une
+          probabilite: {ref: modeles_probabilite.p_regarder_stories_a_la_une}
+          effets: {stories_a_la_une_vues: true}
+        - action: parcourir_posts_recents
+          requiert_capacite: regarder_posts_recents
+          probabilite: {ref: modeles_probabilite.p_regarder_posts_recents}
+          effets: {posts_recents_vus: true}
+        - action: consulter_abonnements
+          requiert_capacite: consulter_abonnements
+          probabilite: {ref: modeles_probabilite.p_consulter_abonnements}
+        - action: reagir_story
+          requiert_capacite: reagir_story
+          probabilite: {ref: modeles_probabilite.p_reagir_story}
+          quotas: [reactions_story_jour]
+        - action: aimer_commentaire
+          requiert_capacite: aimer_commentaire
+          probabilite: {ref: modeles_probabilite.p_aimer_commentaire}
+          quotas: [likes_commentaire_semaine]
+        - action: suivre_compte
+          requiert_capacite: suivre_compte
+          probabilite: {ref: modeles_probabilite.p_suivre_apres_profil}
+          quotas: [follows_jour]
+          delai_depuis_precedent_min: {ref: distributions.delai_entre_follows_min}
+    sortie:
+      - {action: revenir_en_arriere}
+
+  retour_arriere:
+    description: client, "remonter sur une video deja vue, scrollee trop vite"
+    ecran: reels
+    corps:
+      sequence:
+        - action: scroller_reel_precedent
+          geste: {type_geste: swipe_vertical_bas, categorie_vitesse: rapide}
+          repetitions: {ref: distributions.profondeur_retour_arriere}
+        - action: charger_reel
+          duree: {ref: distributions.duree_contenu_s}
+          variable_sortie: duree_contenu_s
+          consomme_du_temps: false
+        - action: regarder_reel
+          duree: {ref: distributions.fraction_fin_nette}
+          duree_fraction_de: duree_contenu_s
+          variable_cumul: temps_visionnage_s
+        - action: aimer_contenu
+          requiert_capacite: aimer_contenu
+          probabilite: {ref: modeles_probabilite.p_aimer_contenu}
+          quotas: [likes_jour]
+    reprendre_ou_on_en_etait: true
+
+  recherche_thematique:
+    description: client, "aller dans la barre de recherche et ecrire #infirmiere"
+    ecran: recherche
+    entree:
+      - {action: aller_onglet_recherche, requiert_capacite: rechercher_theme_general}
+    corps:
+      sequence:
+        - action: saisir_terme_recherche
+          requiert_capacite: rechercher_hashtag_niche
+          duree: {ref: distributions.duree_recherche_s}
+        - action: parcourir_resultats
+          duree: {ref: distributions.duree_recherche_s}
+        # Les resultats de recherche sont un mur de reels. On en ouvre un, et on
+        # se retrouve dans la meme file verticale mono-format que l'onglet Reels.
+        # On ne repasse donc PAS par l'onglet.
+        - action: ouvrir_reel_depuis_resultats
+          probabilite: 0.62
+          enchainer:
+            - sous_activite: defiler_reels
+
+  parcourir_fil:
+    description: >-
+      Le fil melange plusieurs formats, et c'est une distinction qui compte.
+      Une PUBLICATION est au format carre : photo, carrousel ou video. Un REEL
+      est vertical, il se boucle, et il apparait aussi bien dans son onglet
+      dedie que dans le fil. Les deux peuvent etre aimes.
+    ecran: fil
+    entree:
+      - {action: aller_onglet_fil, requiert_capacite: naviguer_fil}
+    corps:
+      boucle:
+        nb_iterations: {ref: distributions.nb_contenus_par_passage}
+        iteration:
+          sequence:
+            # Quel format s'affiche. Les reels sont fortement pousses dans le
+            # fil, les publications carrees le sont moins.
+            - choix_pondere:
+                branches:
+                  - nom: reel_dans_le_fil
+                    poids: {ref: modeles_probabilite.part_reel_dans_fil}
+                    sequence:
+                      - sous_activite: visionner_reel
+
+                  - nom: photo
+                    poids: {ref: modeles_probabilite.part_photo_dans_fil}
+                    sequence:
+                      - action: afficher_photo
+                        duree: {ref: distributions.duree_reference_photo_s}
+                        variable_sortie: duree_contenu_s
+                        consomme_du_temps: false
+                        memoriser: contenu
+                      - action: regarder_photo
+                        duree: {ref: distributions.fraction_consultation}
+                        duree_fraction_de: duree_contenu_s
+                        variable_cumul: temps_visionnage_s
+
+                  # Un carrousel se balaie slide par slide, et on s'arrete
+                  # rarement a la derniere.
+                  - nom: carrousel
+                    poids: {ref: modeles_probabilite.part_carrousel_dans_fil}
+                    sequence:
+                      - action: afficher_carrousel
+                        duree: {ref: distributions.duree_reference_carrousel_s}
+                        variable_sortie: duree_contenu_s
+                        consomme_du_temps: false
+                        memoriser: contenu
+                      - action: regarder_slide_carrousel
+                        repetitions: {ref: distributions.nb_slides_vues}
+                        duree: {ref: distributions.duree_slide_s}
+                        variable_cumul: temps_visionnage_s
+                        geste: {type_geste: swipe_horizontal}
+
+                  - nom: video_carree
+                    poids: {ref: modeles_probabilite.part_video_dans_fil}
+                    sequence:
+                      - action: charger_video
+                        duree: {ref: distributions.duree_contenu_s}
+                        variable_sortie: duree_contenu_s
+                        consomme_du_temps: false
+                        memoriser: contenu
+                      - action: regarder_video
+                        duree: {ref: distributions.fraction_fin_nette}
+                        duree_fraction_de: duree_contenu_s
+                        variable_cumul: temps_visionnage_s
+
+            - action: aimer_contenu
+              requiert_capacite: aimer_contenu
+              probabilite: {ref: modeles_probabilite.p_aimer_contenu}
+              quotas: [likes_jour]
+            - sous_activite: explorer_profil
+              requiert_capacite: visiter_profil
+              probabilite: {ref: modeles_probabilite.p_visiter_profil}
+            - action: scroller_fil_suivant
+              geste: {type_geste: swipe_vertical_haut}
+              pause_apres: {ref: distributions.pause_courte_s}
+
+# ---------------------------------------------------------------------------
+# Plans de journee : le budget quotidien decoupe en sessions
+# ---------------------------------------------------------------------------
+plans_journee:
+  standard:
+    minutes_totales: {ref: distributions.minutes_par_jour}
+    nb_sessions: {ref: distributions.nb_sessions_jour}
+    repartition: {concentration: 2.4}
+    duree_minimale_session_min: 3.0
+    ecart_min_entre_sessions_min: 95
+    creneaux_autorises: [matin, midi, apres_midi, soir]
+    enchainement:
+      type: markov
+      max_activites: 4
+      etat_initial:
+        parcourir_reels: 0.55
+        parcourir_fil: 0.30
+        recherche_thematique: 0.15
+      transitions:
+        parcourir_reels:
+          {parcourir_reels: 0.45, parcourir_fil: 0.30, recherche_thematique: 0.25}
+        parcourir_fil:
+          {parcourir_reels: 0.52, parcourir_fil: 0.28, recherche_thematique: 0.20}
+        recherche_thematique:
+          {parcourir_reels: 0.66, parcourir_fil: 0.24, recherche_thematique: 0.10}
+
+  decouverte:
+    description: jours 1 et 2, consommation seule, sans recherche de niche
+    minutes_totales: {ref: distributions.minutes_par_jour}
+    nb_sessions: {ref: distributions.nb_sessions_jour}
+    repartition: {concentration: 2.4}
+    duree_minimale_session_min: 3.0
+    ecart_min_entre_sessions_min: 95
+    creneaux_autorises: [matin, midi, apres_midi, soir]
+    enchainement:
+      type: markov
+      max_activites: 3
+      etat_initial: {parcourir_reels: 0.60, parcourir_fil: 0.40}
+      transitions:
+        parcourir_reels: {parcourir_reels: 0.50, parcourir_fil: 0.50}
+        parcourir_fil: {parcourir_reels: 0.60, parcourir_fil: 0.40}
+
+plans_session:
+  ordinaire:
+    nom: ordinaire
+    demarrage:
+      - {action: ouvrir_application, consomme_du_temps: true}
+    cloture:
+      - {action: fermer_application, consomme_du_temps: false}
+
+# ---------------------------------------------------------------------------
+# LE PROGRAMME. Traduction directe du protocole client J0 a J11.
+# ---------------------------------------------------------------------------
+programme:
+
+  - jour: 0
+    description: >-
+      Creation du compte. Pas de photo de profil, aucun abonnement, on laisse
+      reposer jusqu'au lendemain.
+    repos: true
+    actions_uniques: [enregistrer_compte]
+    interdits_explicites: [definir_photo_profil, suivre_compte]
+    contrainte_telephone: {delai_min_depuis_derniere_creation_h: 48}
+
+  - jour: 1
+    description: >-
+      Consommation seule. Aucun follow, aucun like, aucune reaction.
+      Action unique du jour : pseudo et nom d'utilisateur.
+    plan_journee: decouverte
+    plan_session: ordinaire
+    orientation: audience_generaliste
+    capacites: [naviguer_fil, naviguer_reels, rechercher_theme_general]
+    actions_uniques: [definir_pseudo, definir_nom_utilisateur]
+
+  - jour: 2
+    description: identique au jour 1, plus le passage en compte professionnel
+    herite_de: 1
+    actions_uniques: [passer_en_compte_professionnel]
+
+  - jour: 3
+    description: >-
+      Debut du nichage. Recherche de hashtags et de profils connus, visites de
+      profils, 1 a 3 abonnements, likes rares. Premiere publication.
+    herite_de: 2
+    plan_journee: standard
+    orientation: niche_modele
+    capacites_ajoutees:
+      - rechercher_hashtag_niche
+      - rechercher_profil_connu
+      - visiter_profil
+      - regarder_stories_a_la_une
+      - regarder_posts_recents
+      - consulter_abonnements
+      - suivre_compte
+      - aimer_contenu
+    quotas_actifs: [follows_jour, likes_jour]
+    publications: [post_du_jour, story_modele, story_lifestyle]
+
+  - jour: 4
+    description: identique au jour 3, plus le partage de reels
+    herite_de: 3
+    capacites_ajoutees: [partager_reel]
+    quotas_actifs_ajoutes: [partages_jour]
+
+  - jour: 5
+    description: identique au jour 4, plus les reactions aux stories
+    herite_de: 4
+    capacites_ajoutees: [reagir_story, aimer_commentaire]
+    quotas_actifs_ajoutes: [reactions_story_jour, likes_commentaire_semaine]
+
+  - jour: 6
+    description: identique au jour 5, plus la bio
+    herite_de: 5
+    actions_uniques: [definir_bio]
+
+  - jour: 7
+    herite_de: 6
+
+  - jour: 8
+    description: identique au jour 7, plus les stories a la une
+    herite_de: 7
+    actions_uniques: [creer_stories_a_la_une]
+
+  - jour: 9
+    herite_de: 8
+
+  - jour: 10
+    herite_de: 9
+
+  - jour: 11
+    description: fin du warmup, publication du premier reel
+    herite_de: 10
+    publications: [post_du_jour, story_modele, story_lifestyle, premier_reel]
+    marque_fin_warmup: true
+
+# ---------------------------------------------------------------------------
+# Regime permanent
+# ---------------------------------------------------------------------------
+maintien:
+  herite_de: 11
+  capacites_retirees: [partager_reel, reagir_story]
+  publications_par_jour:
+    avant_1000_abonnes: [carrousel, reel]
+    apres_1000_abonnes: [reel_test, reel, reel]
+
+# ---------------------------------------------------------------------------
+# Profils : surcharges nommees du jeu de regles
+# ---------------------------------------------------------------------------
+profils:
+  prudent:
+    description: montee plus lente, un seul abonnement par jour
+    surcharges:
+      distributions.follows_par_jour.valeurs: {1: 0.70, 2: 0.30}
+      modeles_probabilite.p_aimer_contenu.borne.max: 0.07
+
+variantes:
+  actives: false
+  bras: []

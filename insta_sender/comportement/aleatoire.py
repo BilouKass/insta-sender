@@ -59,14 +59,16 @@ def derive_graine(graine_parent: int, etiquette: str) -> int:
     return int.from_bytes(empreinte, "little")
 
 
-def graine_compte(identifiant: str, sel: int = 0) -> int:
+def graine_compte(identifiant: str) -> int:
     """Graine permanente d'un compte, tiree une fois et jamais rechangee.
 
-    C'est elle qui fixe la personnalite : donneur gestuel synthetique et chronotype.
+    Elle est destinee a fixer la personnalite du compte, dont le donneur gestuel
+    synthetique, qui n'existe pas encore en V1. Le chronotype est aujourd'hui passe
+    en parametre a simuler_compte.
     Elle derive de l'identifiant du compte pour etre reconstructible, et non d'un
     tirage perdu si la base est restauree.
     """
-    return derive_graine(sel, f"compte:{identifiant}")
+    return derive_graine(0, f"compte:{identifiant}")
 
 
 def graine_session(graine_du_compte: int, jour_iso: str, index_session: int) -> int:
@@ -154,7 +156,7 @@ class Aleatoire:
     def melanger(self, sequence: Sequence[T]) -> list[T]:
         """Copie melangee. Ne modifie pas l'entree."""
         copie = list(sequence)
-        self._generateur.shuffle(copie)  # type: ignore[arg-type]
+        self._generateur.shuffle(copie)
         return copie
 
     def __repr__(self) -> str:

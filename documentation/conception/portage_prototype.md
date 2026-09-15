@@ -8,10 +8,10 @@ Ce qui a effectivement été fait, par rapport au plan de la section 5 :
 
 | Étape | État |
 |---|---|
-| `expressions.py` recopié, registre de variables étendu | fait |
+| `expressions.py` recopié, registre de variables étendu | fait. Registre réduit le 2026-09-15 aux 17 variables réellement alimentées |
 | Schéma recopié sans les lois en doublon | fait |
 | `programme.py` écrit de zéro | fait |
-| Contraintes reliées au schéma | fait |
+| Contraintes reliées au schéma | fait pour la déclaration. Seule la contrainte sur `minutes_par_jour` est appliquée. Les autres contraintes de non-répétition restent à écrire en V1. La décorrélation de flotte attend la V5. |
 | `plan_journee.py` écrit de zéro | fait |
 | Quotas en jours et semaines, plafond tiré | fait |
 | Moteur recâblé sur `Aleatoire` | fait, dans `insta_sender/simulation/moteur.py` |
@@ -96,13 +96,15 @@ Deux exceptions à récupérer, parce qu'elles n'existent pas encore de mon côt
 - `Persistance`, avec son `p_conserver`. Sans elle la catégorie de vitesse changerait à chaque balayage,
   alors qu'un humain scrolle vite pendant huit balayages puis ralentit.
 
-**Le moteur de tirage du simulateur.** Il utilise `random.Random`, ce qui viole le principe six et
+**Le moteur de tirage du simulateur.** Il utilise `random.Random`, ce qui viole le principe sept et
 échouerait au test d'architecture. Il faut le recâbler sur `Aleatoire`, ce qui n'est pas un
 inconvénient : on y gagne les sous-flux nommés et la reproductibilité par graine de session.
 
 **Les valeurs de l'exemple YAML.** La structure est bonne, les nombres ne le sont pas. Le prototype
-tablait sur 120 likes et 35 abonnements par jour, là où le client demande un à trois abonnements et des
-likes rares. Le fichier d'exemple est un squelette à reremplir, pas un point de départ.
+tablait sur 120 likes et 35 abonnements par jour, là où le client demande un à trois abonnements et
+demandait alors des likes rares. Cette cible de like a été revue le 2026-09-15 : 20 à 30 % des reels
+regardés une fois le warmup installé. Le moteur mesure une médiane de 17 likes par jour de J8 à J11.
+Le fichier d'exemple est un squelette à reremplir, pas un point de départ.
 
 ---
 
@@ -118,7 +120,7 @@ Tout ce qui vient du protocole client, arrivé après la rédaction du prototype
 | **`capacites`** | rien ne permet de dire qu'aimer est impossible avant le jour 3. Aujourd'hui on ne pourrait que mettre la probabilité à zéro, ce qui n'est pas la même garantie. |
 | **`interdictions`** | aucune liste noire absolue. Le « ne jamais commenter » du client ne serait qu'une probabilité basse. |
 | **`contraintes`** | ni non-répétition ni décorrélation de flotte. C'est la demande la plus répétée du client, et c'est déjà codé dans `insta_sender/comportement/contraintes.py`, il n'y a que la liaison au schéma à écrire. |
-| **Plan de journée** | `PlanSession` décrit une session isolée. Il manque l'étage au-dessus : un budget quotidien de minutes, découpé en deux à quatre sessions avec plancher. La médiane du simulateur est à deux minutes par session, le client en veut cinq à huit. |
+| **Plan de journée** | `PlanSession` décrit une session isolée. Il manque l'étage au-dessus : un budget quotidien de minutes, découpé en deux à quatre sessions avec plancher. La médiane du simulateur est à deux minutes par session, le client en veut cinq à huit. Depuis le 2026-09-15, `PlanSession` et la section `plans_session` sont retirés : `ouvrir_application` et `fermer_application` n'étaient jamais exécutés. |
 | **Fenêtres de quota longues** | l'expression régulière n'accepte que des minutes et des heures. Les trois likes de commentaire par semaine du client ne s'écrivent pas. |
 | **Plafond de quota tiré** | `maximum` est un entier fixe. Un plafond toujours identique est un motif, il doit pouvoir être tiré dans une loi. |
 | **Points de branchement de la publication** | pas de `publications:` par jour, donc rien pour `PublicateurInactif`. |
@@ -132,7 +134,8 @@ les contraintes de `insta_sender/comportement/contraintes.py`, l'aléatoire de
 `insta_sender/comportement/aleatoire.py`.
 
 1. **`expressions.py`** recopié, avec le registre des variables étendu aux variables du protocole client :
-   `jour_protocole`, `capacite_active`, `contenu_dans_niche`, `engagement_visible_eleve`.
+   `jour_protocole`, `contenu_dans_niche`, `engagement_visible_eleve`. La fonction `capacite_active`
+   rejoint les appels autorisés.
 2. **`schema_regles.py`** recopié en retirant les classes de lois, en important `Loi` depuis la couche
    comportement, et en récupérant la catégorielle conditionnelle et la persistance.
 3. **`programme.py`** écrit de zéro : jours, héritage, actions uniques, capacités, interdictions.
@@ -141,7 +144,7 @@ les contraintes de `insta_sender/comportement/contraintes.py`, l'aléatoire de
    dans les créneaux.
 6. **`quotas`** étendus aux fenêtres en jours et semaines, et au plafond tiré.
 7. **Simulateur** recâblé sur `Aleatoire`, puis enrichi de la table de conformité au protocole client,
-   celle des onze propriétés listées dans `format_regles.md`.
+   décrite en section 5 de `format_regles.md`.
 8. **Exemple YAML** réécrit sur le protocole du client, en gardant la structure du prototype.
 9. `conception/` supprimé du dépôt une fois le portage fini.
 

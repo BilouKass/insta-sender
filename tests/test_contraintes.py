@@ -7,7 +7,7 @@ proprietes abstraites. Le nom de chaque test cite la phrase concernee.
 from __future__ import annotations
 
 import pytest
-from pydantic import TypeAdapter
+from pydantic import TypeAdapter, ValidationError
 
 from insta_sender.comportement.aleatoire import Aleatoire
 from insta_sender.comportement.contraintes import (
@@ -30,7 +30,9 @@ MINUTES_PAR_JOUR = ADAPTATEUR.validate_python(
     }
 )
 
-CONTRAINTE_MINUTES = ContrainteEcartMin(cle="minutes_par_jour", fenetre_jours=4, ecart_min=2.0)
+# La fenetre retenue dans le fichier de regles : 3 jours. A 4 jours, la mesure donnait
+# 25 % de relachements, parce que 15 a 25 minutes ne logent pas cinq valeurs a 2 d'ecart.
+CONTRAINTE_MINUTES = ContrainteEcartMin(cle="minutes_par_jour", fenetre_jours=3, ecart_min=2.0)
 
 
 def test_historique_vide_ne_contraint_rien() -> None:
@@ -43,7 +45,7 @@ def test_jamais_quinze_puis_quinze_puis_quinze() -> None:
     """Client : "jamais a chaque fois le meme nombre de minutes".
 
     On deroule trente jours et on verifie qu'aucune valeur ne tombe a moins de
-    deux minutes d'une des quatre precedentes.
+    deux minutes d'une des trois precedentes.
     """
     alea = Aleatoire(2026).derive("minutes")
     historique: list[float] = []
@@ -168,7 +170,5 @@ def test_meme_graine_meme_serie_de_minutes() -> None:
 
 
 def test_contraintes_refusent_les_cles_inconnues() -> None:
-    from pydantic import ValidationError
-
     with pytest.raises(ValidationError):
         ContrainteEcartMin(cle="x", fenetre_jours=4, ecart_min=2.0, ecart_max=9.0)

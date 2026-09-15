@@ -44,7 +44,7 @@ ignore = ["ARG002"]
 [tool.mypy]
 # Strict uniquement sur le noyau. Les adaptateurs manipulent des dictionnaires
 # venus du reseau, les typer strictement coute plus qu'il ne rapporte.
-files = ["insta_sender/comportement", "insta_sender/scenario", "insta_sender/geste"]
+files = ["insta_sender/comportement", "insta_sender/scenario"]
 strict = true
 warn_unreachable = true
 

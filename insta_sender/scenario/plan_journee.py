@@ -32,8 +32,7 @@ from insta_sender.comportement.contraintes import (
     ResultatTirage,
     tirer_sous_contrainte,
 )
-from insta_sender.comportement.distributions import Loi
-from insta_sender.scenario.schema import Creneau, PlanJournee, ReglesWarmup
+from insta_sender.scenario.schema import Creneau, PlanJournee, ReglesWarmup, resoudre_loi
 
 _TENTATIVES_PLACEMENT = 40
 
@@ -75,14 +74,6 @@ def _en_minutes(horloge: str) -> float:
 def _en_horloge(minutes: float) -> str:
     minutes = max(0.0, minutes) % 1440
     return f"{int(minutes // 60):02d}:{int(minutes % 60):02d}"
-
-
-def resoudre_loi(regles: ReglesWarmup, valeur) -> Loi:
-    """Resout une loi ecrite sur place ou un renvoi vers `distributions`."""
-    if hasattr(valeur, "ref"):
-        _, _, nom = valeur.ref.partition(".")
-        return regles.distributions[nom]
-    return valeur
 
 
 def _creneaux_par_nom(regles: ReglesWarmup) -> dict[str, Creneau]:
@@ -142,12 +133,10 @@ def planifier_journee(
 def _contrainte_minutes(regles: ReglesWarmup) -> ContrainteEcartMin | None:
     """Retrouve la contrainte de non-repetition portant sur le budget quotidien."""
     for declaration in regles.contraintes.non_repetition:
-        if declaration.cle == "minutes_par_jour" and declaration.mode == "ecart_min":
-            return ContrainteEcartMin(
-                cle=declaration.cle,
-                fenetre_jours=declaration.fenetre_jours,
-                ecart_min=declaration.ecart_min,
-            )
+        if declaration.cle == "minutes_par_jour" and isinstance(
+            declaration, ContrainteEcartMin
+        ):
+            return declaration
     return None
 
 

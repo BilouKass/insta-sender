@@ -12,6 +12,11 @@ Trois modes, correspondant aux trois phrases du client.
     profil_different   une repartition ne doit pas reproduire celle des K derniers jours
     disjoint           un ensemble tire ne doit croiser aucun ensemble des comptes freres
 
+Etat en V1 : une seule declaration est appliquee, en mode ecart_min, sur le
+budget de minutes par jour, par `plan_journee`. Les autres declarations en mode
+ecart_min, ainsi que profil_different et disjoint, sont declarees et validees.
+Les trois classes sont testees unitairement. Aucun module ne les applique encore.
+
 PRINCIPE : un rejet ne boucle jamais indefiniment. Apres un nombre borne de
 tentatives, on garde le candidat qui maximise la distance a l'historique, et on
 signale que la contrainte a ete relachee. Ce signalement va au journal : si une
@@ -130,9 +135,6 @@ class ContrainteDisjonction(BaseModel):
         """
         interdites = set(deja_prises)
         return [candidat for candidat in candidats if candidat not in interdites]
-
-
-Contrainte = ContrainteEcartMin | ContrainteProfilDifferent | ContrainteDisjonction
 
 
 def _distance_manhattan(gauche: Sequence[float], droite: Sequence[float]) -> float:

@@ -38,8 +38,9 @@ return action.post_condition(etat_apres)
 Trois points méritent d'être soulignés.
 
 **On ne tape jamais en aveugle sur des coordonnées.** Les positions viennent de la hiérarchie ou de la
-reconnaissance visuelle, jamais d'une coordonnée en dur. Un test de construction fait d'ailleurs échouer
-la présence d'une coordonnée absolue hors du catalogue de sélecteurs.
+reconnaissance visuelle, jamais d'une coordonnée en dur. Un test de construction devra d'ailleurs faire
+échouer la présence d'une coordonnée absolue hors du catalogue de sélecteurs. Il n'existe pas encore,
+faute de pilote.
 
 **On ne considère jamais une action comme faite sans l'avoir vérifiée.** C'est le point le plus
 important de tout ce document, voir la section 3.
@@ -98,10 +99,10 @@ seconde plus tard.
 Sans vérification, le journal écrit « trois abonnements réalisés » alors qu'aucun n'est passé. Les
 conséquences ne s'arrêtent pas au journal.
 
-- Les quotas se décrémentent pour des actions qui n'ont pas eu lieu.
+- Les quotas comptent des consommations qui n'ont pas eu lieu.
 - Les contraintes de non-répétition s'appuient sur un historique faux.
-- Le registre des cibles suivies interdit à un compte frère de suivre une personne que personne n'a
-  suivie.
+- Le registre partagé des cibles, prévu pour V5, interdirait à un compte frère de suivre une personne
+  que personne n'a suivie.
 - Et surtout, on ne détecte pas que le compte est en train de se faire brider, donc on continue.
 
 D'où les quatre issues distinctes d'une action, et la règle qu'une action sans post-condition
@@ -109,10 +110,13 @@ observable ne doit pas exister :
 
 | Issue | Signification | Suite |
 |---|---|---|
-| `REUSSIE` | post-condition vraie | on continue, quota décrémenté |
+| `REUSSIE` | post-condition vraie | on continue, consommation du quota enregistrée |
 | `ECHEC_SILENCIEUX` | l'action est partie, la post-condition est fausse | compteur d'incidents, et au troisième d'affilée, arrêt et quarantaine |
 | `BLOQUEE` | refus visible à l'écran | arrêt immédiat, classe compte |
 | `INTERROMPUE` | un écran inattendu est apparu | récupération, puis reprise ou abandon |
+
+Ces issues concernent l'exécuteur sur téléphone, pas encore écrit. Le moteur de simulation journalise
+une action faite ou l'une de cinq raisons de ne pas agir.
 
 ---
 
@@ -132,8 +136,8 @@ lire la légende ou les hashtags, donc un dump XML, donc un coût. Tant qu'on n'
 un vrai téléphone, c'est une hypothèse et non un acquis. C'est l'un des points que la première sonde
 doit trancher.
 
-**Les statistiques du compte.** Hors périmètre V1. Le passage en compte professionnel au jour 2 est
-bien exécuté, mais rien n'est lu pour l'instant.
+**Les statistiques du compte.** Hors périmètre V1. Le passage en compte professionnel est déclaré au
+jour 2 et sera exécuté par le pilote, mais rien n'est prévu pour lire les statistiques.
 
 ---
 
@@ -142,9 +146,13 @@ bien exécuté, mais rien n'est lu pour l'instant.
 Tout ce qui précède est du retour immédiat, consommé pendant la session. Il existe un second circuit,
 plus lent, qui ne change pas la décision en cours mais nourrit les suivantes.
 
-Le journal des actions alimente les quotas, l'historique de non-répétition et le registre partagé des
-cibles. Plus tard, hors périmètre V1, il alimentera la réestimation des distributions et le choix du
-contenu par les performances.
+Il est prévu que le journal des actions alimente l'historique de non-répétition et le registre partagé
+des cibles. Aujourd'hui, le moteur compte chaque quota au moment où il émet l'action, et journalise
+cette action en parallèle. Seule la contrainte de non-répétition sur les minutes par jour est appliquée.
+Elle lit les budgets planifiés des jours précédents, pas le journal. Les autres contraintes de
+non-répétition sont déclarées, pas appliquées. Les contraintes de flotte, prévues pour V5, supposent un
+registre partagé entre comptes et ne sont pas appliquées. Plus tard, hors périmètre V1, le journal alimentera aussi la réestimation
+des distributions et le choix du contenu par les performances.
 
 C'est pour cela que le journal enregistre le résultat vérifié et non l'intention. Un système qui
 journalise ce qu'il a voulu faire plutôt que ce qui s'est passé produit des statistiques fausses, et une
@@ -366,7 +374,7 @@ version d'application**, et la position des onglets n'est pas un invariant.
 
 La recherche n'est pas mono-format par construction. Elle le devient.
 
-> "Instagram ranks every post by how each user usually engages — not by format.
+> "Instagram ranks every post by how each user usually engages, not by format.
 > If someone often watches and shares videos, they'll see more videos. If they
 > tap on photos, they'll see more photos."
 >
@@ -381,7 +389,7 @@ Trois consequences.
 
 **Le fichier de regles modelise la derive.** Les poids de format dans le fil sont
 des modeles en paliers sur le jour de protocole, et non des constantes. La part
-de reels passe d'environ 46 % au jour 3 a 65 % au jour 11.
+de reels passe d'environ 46 % au jour 3 à 64 % au jour 11.
 
 **C'est un bon indicateur de reussite.** Le client demandait comment savoir qu'un
 compte est chaud. La composition de son fil est une mesure plus honnete qu'un
@@ -390,8 +398,9 @@ bot a fait.
 
 **C'est aussi un risque a surveiller.** Si tous les comptes du parc convergent
 vers exactement la meme composition, c'est un point commun de plus entre eux. Les
-chronotypes et les personnalites gestuelles decorrelent le comportement, mais rien
-ne decorrele aujourd'hui la composition du fil.
+chronotypes décorrèlent déjà le placement des sessions. Les personnalités gestuelles
+décorrèleront les gestes quand le pilote existera. Rien ne décorrèle aujourd'hui la
+composition du fil.
 
 ### Sources
 
@@ -401,3 +410,82 @@ ne decorrele aujourd'hui la composition du fil.
 
 Les chiffres de composition du fil restent des estimations. Seule une mesure sur
 un vrai compte les remplacera.
+
+---
+
+## 10. Les actions d'intérêt, vues depuis l'écran
+
+Le partage en message a été retiré du warmup le 2026-09-15. Le repost est le seul partage.
+
+Vérifié en ligne le 2026-09-15 : une recherche, puis une contre-vérification par un second agent chargé
+de réfuter chaque affirmation. Les pages d'aide d'Instagram ne sont pas datées et changent de libellé.
+Tout ce qui suit se revérifie sur la version de l'application installée sur GeeLark, en anglais, avant
+d'écrire le moindre sélecteur.
+
+### Enregistrer
+
+Sur une publication, bouton Save sous le contenu. Sur un reel, menu Options puis Save. Même action pour
+le fichier de règles, deux parcours pour le pilote.
+
+L'enregistrement est privé : l'auteur ne voit qu'un compteur. Le retrait d'un enregistrement est lui
+aussi compté, donc jamais de cycle enregistrer puis retirer.
+
+Meta écrit qu'enregistrer un contenu recommandé « can help the system show you similar content in the
+future ». L'enregistrement niche le compte qui le fait, pas seulement le créateur qui le reçoit.
+
+### Republier
+
+Lancé le 2025-08-06. Bouton Repost sur un reel ou une publication publics. Un texte est possible, par
+une bulle près de la photo de profil, puis Save. Nous n'en mettons jamais : un texte posé sur le
+contenu d'autrui est une prise de parole, et `republier_avec_texte` est interdit.
+
+Le repost rejoint un onglet Reposts du profil, peut être recommandé aux abonnés, et apparaît dans
+l'onglet Friends de Reels. Les commentaires sur un repost arrivent en messages chez celui qui republie.
+
+Le bouton manque sur un contenu privé, sur un repost, quand l'auteur a désactivé les reposts, ou quand
+la fonction n'est pas déployée pour le compte. L'exécuteur doit traiter cette absence comme un tirage
+défavorable, pas comme une erreur.
+
+Inconnu à ce jour : si l'auteur est notifié d'un repost.
+
+### La note
+
+Depuis la boîte de messages, en touchant sa photo en haut de l'écran, ou la bulle dont le libellé varie
+selon les versions : « Note… », « Leave a note », « Your note ». Aussi depuis son propre profil. Soixante
+caractères au plus, une seule note active, visible 24 heures, et une nouvelle remplace l'ancienne.
+
+La musique s'ajoute par « Add music ». Elle n'est pas disponible dans tous les pays.
+
+L'audience se limite aux abonnés réciproques ou aux amis proches, et un test d'avril 2026 l'ouvre à tous
+les abonnés. Pour un compte neuf, le public est à peu près vide.
+
+**Deux points non documentés**, à observer sur téléphone et à ne pas coder en dur : qu'une note
+musicale passe avec un champ texte vide, et le nom de la liste de musiques suggérées. Si Share reste
+grisé sans texte, la décision revient au client, parce qu'un texte même court suppose de la génération,
+ou une liste fixe qui se répéterait d'un compte à l'autre.
+
+Ne jamais toucher « Add location », qui trahirait le GPS du téléphone face au proxy, ni les mentions,
+ni « Share from Spotify », qui lie un compte tiers.
+
+Les notes acceptent des commentaires dans certains pays depuis 2026, et les « notes sur les reels » ont
+existé de juillet 2024 à avril 2025. Commenter une note est interdit comme tout commentaire, d'où
+`commenter_note_autrui`.
+
+### Le seuil de 3 secondes
+
+La fiche Reels Chaining de Meta cite un visionnage de moins de 3 secondes comme signal **négatif**. C'est
+le seuil retenu pour « passé très vite » : en dessous, le compte n'aime pas le contenu, ne l'enregistre
+pas et ne le republie pas.
+
+### Sources
+
+- Notes : https://help.instagram.com/427590629371317/ et
+  https://about.instagram.com/blog/tips-and-tricks/instagram-notes-ideas, 2025-10-07
+- Commentaires sur les notes : https://help.instagram.com/989055866966589/, contenu indisponible depuis
+  la France
+- Repost : https://about.fb.com/news/2025/08/new-instagram-features-help-you-connect/, 2025-08-06, et
+  https://help.instagram.com/1743992069496286/
+- Enregistrer : https://help.instagram.com/1744643532522513 et
+  https://transparency.meta.com/features/explaining-ranking/ig-feed-recommendations/, 2026-06-29
+- Signal négatif sous 3 secondes :
+  https://transparency.meta.com/features/explaining-ranking/ig-reels-chaining/, 2025-11-11

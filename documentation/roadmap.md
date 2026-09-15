@@ -14,8 +14,8 @@ Les versions ci-dessous sont des étapes de construction. Ce que le client verra
 moments.
 
 **Périmètre gelé au 2026-09-12 : warmup seul.** La publication sort du périmètre et se réduit à un
-point de branchement, interfaces définies et implémentation inerte qui journalise ce qu'elle aurait
-publié. Détail dans `conception/specifications.md`.
+point de branchement : des interfaces spécifiées, et une implémentation inerte, encore à écrire, qui
+journalisera ce qu'elle aurait publié. Détail dans `conception/specifications.md`.
 
 | Jalon | Ce qui marche | Versions nécessaires |
 |---|---|---|
@@ -27,8 +27,9 @@ publié. Détail dans `conception/specifications.md`.
 Le jalon A est atteignable sans corpus de gestes et sans publication. C'est le premier objectif.
 
 Ce que le gel du périmètre retire au protocole client : les neuf posts, les stories quotidiennes et le
-premier reel sont déclarés et journalisés mais pas émis, et **le jour 8 devient impossible** puisque les
-stories à la une supposent des stories déjà publiées. J0, J1 et J2 restent complets. À dire au client
+premier reel sont déclarés dans le programme, et seront journalisés mais pas émis une fois
+`PublicateurInactif` écrit. **Le jour 8 devient impossible**, puisque les stories à la une supposent des
+stories déjà publiées. J0, J1 et J2 restent complets. À dire au client
 plutôt qu'à lui faire découvrir à la démonstration.
 
 ---
@@ -38,10 +39,14 @@ plutôt qu'à lui faire découvrir à la démonstration.
 Trois choses avancent à des rythmes différents et il faut les lancer dans cet ordre, pas dans l'ordre
 des versions.
 
-**V1 est faite au 2026-09-12.** Couches comportement, scénario et simulation écrites et testées, 136
-tests dont 55 de conformité au protocole client. Le démonstrateur déroule des journées entières sans
-téléphone. Reste à écrire de V1 : la ligne de commande et la persistance, qui n'ont pas été nécessaires
-au démonstrateur.
+**Le cœur de V1 est fait au 2026-09-12.** Couches comportement, scénario et simulation écrites et testées. On
+compte 163 tests au 2026-09-15, dont 50 de conformité au protocole client et au modèle de visionnage.
+Révisé le 2026-09-15 : like à 20 à 30 % des reels, enregistrement, repost, note musicale, quotas sur
+plusieurs jours. Le démonstrateur déroule des journées entières sans téléphone. Reste à écrire de V1 :
+la ligne de commande et la persistance, qui n'ont pas été nécessaires au démonstrateur. S'y ajoutent
+trois contraintes de non-répétition déclarées mais pas appliquées, et les interfaces de publication,
+spécifiées mais pas écrites. Le simulateur à dix mille comptes et ses histogrammes restent aussi à
+écrire. Détail en fin de section V1.
 
 **Rappel du raisonnement, qui reste valable pour la suite : V1.** Le moteur de programme et le simulateur ne dépendent d'aucun
 téléphone, d'aucun compte GeeLark et d'aucun corpus. Et le simulateur transforme la prose du client en
@@ -57,7 +62,7 @@ début de V4, V4 attendra. Elle doit démarrer pendant V1.
 
 ---
 
-## V0 — Mesurer avant de choisir
+## V0. Mesurer avant de choisir
 
 *Prérequis : compte GeeLark actif. Effort : 1 semaine.*
 
@@ -73,7 +78,7 @@ Ces quatre valeurs décident du pilote, de l'agent embarqué et du type de capte
 
 ---
 
-## V1 — Le moteur de programme et le simulateur
+## V1. Le moteur de programme et le simulateur
 
 *Prérequis : aucun. Commence maintenant. Effort : 3 semaines.*
 
@@ -83,11 +88,12 @@ Ces quatre valeurs décident du pilote, de l'agent embarqué et du type de capte
 - Générateur aléatoire unique injectable, graine par compte et par session.
 - **Le programme J0 à J11** : héritage entre jours, actions uniques idempotentes, capacités débloquées,
   interdictions absolues.
-- Contraintes de non-répétition et de décorrélation de flotte.
+- Contraintes de non-répétition. Seule celle sur les minutes par jour est appliquée. La décorrélation
+  de flotte relève de V5.
 - Placement des sessions dans les créneaux de forte fréquentation, répartition inégale des minutes.
 - Arbres de comportement avec mémoire de session.
-- Simulateur : dix mille comptes sur douze jours, histogrammes, et la table de conformité au protocole
-  client.
+- Simulateur : la table de conformité au protocole client, vérifiée par les tests sur 40 comptes. Les
+  mesures de référence portent sur 80 comptes. Dix mille comptes et les histogrammes restent à écrire.
 - Modèle de visionnage d'un contenu, distinction entre reels et publications, dérive du mélange.
 
 **Sortie** : on sait que les règles produisent ce que le client a décrit, avant d'avoir dépensé une
@@ -97,11 +103,20 @@ minute. Et les contradictions de son protocole sortent ici.
 non-répétition, le plancher de durée de session, la probabilité d'abonnement et le cumul du temps de
 visionnage. Détail en section 7 de `conception/format_regles.md`.
 
-**Reste à faire dans V1** : `insta_sender/interface/` et `insta_sender/persistance/`.
+**Reste à faire dans V1** :
+
+- la ligne de commande, `insta_sender/interface/` ;
+- la persistance, `insta_sender/persistance/` ;
+- les contraintes de non-répétition restantes, sur le nombre de sessions, les abonnements par jour et
+  la répartition des abonnements par créneau. Elles sont déclarées et validées au chargement, pas
+  appliquées par le moteur ;
+- les interfaces de publication `SourceContenu`, `Moulinette`, `Publicateur` et `PublicateurInactif`.
+  Elles sont spécifiées dans `conception/specifications.md` mais pas écrites dans le code ;
+- le simulateur à dix mille comptes et ses histogrammes.
 
 ---
 
-## V2 — Premier contact et perception
+## V2. Premier contact et perception
 
 *Prérequis : V0 et V1. Effort : 3 à 4 semaines.*
 
@@ -117,15 +132,18 @@ visionnage. Détail en section 7 de `conception/format_regles.md`.
 
 ---
 
-## V3 — Engagement
+## V3. Engagement
 
 *Prérequis : V2. Effort : 2 à 3 semaines.*
 
-- Suivre un compte, avec espacement dans la journée et registre partagé des cibles pour garantir qu'aucun
-  compte frère ne suit la même personne.
-- Aimer une publication, rarement, sous quota.
+- Suivre un compte, avec espacement dans la journée.
+- Aimer un contenu, sur 20 à 30 % des reels regardés une fois le warmup installé, et l'enregistrer
+  parfois. Les deux suivent l'intérêt : profil ouvert, temps passé, jamais sur un contenu survolé.
 - Regarder les stories à la une, parcourir les posts récents, consulter les abonnements.
-- Partager un reel à partir de J4, réagir à une story à partir de J5, aimer un commentaire très rarement.
+- Republier un contenu à partir de J4, par le bouton Repost. Le repost existe dans l'onglet Reels, dans
+  les reels ouverts depuis la recherche, et aussi dans le fil. Deux par jour au plus, et pas chaque jour.
+- Publier une note musicale rarement à partir de J4, réagir à une story à partir de J5, aimer un
+  commentaire très rarement.
 - Post-condition vérifiée sur chaque action engageante, parce qu'une limitation se manifeste souvent par
   un échec silencieux.
 
@@ -133,7 +151,7 @@ visionnage. Détail en section 7 de `conception/format_regles.md`.
 
 ---
 
-## V4 — Les gestes réels
+## V4. Les gestes réels
 
 *Prérequis : la campagne d'enregistrement, lancée bien avant. Effort : 3 à 4 semaines.*
 
@@ -148,7 +166,7 @@ visionnage. Détail en section 7 de `conception/format_regles.md`.
 
 ---
 
-## V5 — La flotte
+## V5. La flotte
 
 *Prérequis : V3. Effort : 2 à 3 semaines.*
 
@@ -156,19 +174,24 @@ visionnage. Détail en section 7 de `conception/format_regles.md`.
 - Règle des 48 heures entre deux créations sur le même téléphone.
 - File d'approvisionnement, pour maintenir un stock de comptes chauds en permanence.
 - Contrôle de budget par compte et global, avec coupure.
+- Contraintes de décorrélation de flotte, déjà déclarées dans le fichier de règles mais pas appliquées.
+  Elles supposent un registre partagé entre comptes. Le registre partagé des cibles d'abonnement en fait
+  partie : il garantit qu'aucun compte frère ne suit la même personne.
 - Incidents : classification, recyclage d'un compte perdu, pas de tentative de résolution automatique.
 - Relevé des statistiques et commande d'état unique, celle du rapport du matin.
 
 ---
 
-## V6 — Hors périmètre V1 : publication, texte généré, régime permanent
+## V6. Hors périmètre V1 : publication, texte généré, régime permanent
 
 *Prérequis : V5, et déblocage du périmètre par le client. Effort : 4 à 5 semaines.*
 
-Ce bloc est **hors périmètre V1**. Il est listé pour mémoire, parce que les interfaces sont déjà
-définies en V1 et que l'activer consiste à substituer des implémentations, pas à réécrire.
+Ce bloc est **hors périmètre V1**. Il est listé pour mémoire, parce que les interfaces sont
+spécifiées dès V1. Elles restent à écrire dans le code, au titre du travail restant de V1. Une fois
+écrites, l'activer consiste à substituer des implémentations, pas à réécrire.
 
-- Bibliothèque de médias, registre de dérivation, appel éventuel au spoofeur du client.
+- Bibliothèque de sources faites main, moulinette ffmpeg fournie par Baptiste, registre de dérivation
+  qui enregistre routage et paramètres.
 - Publication des posts, stories, carrousels et reels, en déléguant à la RPA GeeLark.
 - Stories à la une au jour 8, qui redevient possible une fois les stories publiées.
 - Lecture des Insights.
@@ -183,7 +206,7 @@ définies en V1 et que l'activer consiste à substituer des implémentations, pa
 
 ---
 
-## V7 — Industrialisation
+## V7. Industrialisation
 
 *Prérequis : décision sur la nature de l'outil. Effort : à chiffrer une fois la décision prise.*
 

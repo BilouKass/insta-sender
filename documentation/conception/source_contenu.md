@@ -1,8 +1,11 @@
 # La source du contenu
 
-Mis à jour le 2026-09-11 après précision de Baptiste : **aucune reprise de contenu tiers**, et le client
-dispose déjà d'outils de spoof qui modifient légèrement ses vidéos (miroir, grain, et d'autres
-transformations dont le détail nous est inconnu).
+Mis à jour le 2026-09-15 après retour du client. Le contenu est **fait main** par le client et sa
+modèle, puis passe dans une **moulinette** : une librairie construite sur ffmpeg, fournie par Baptiste,
+qui traite l'image pour que chaque exemplaire publié soit différent des autres.
+
+La publication reste hors du périmètre V1. Ce document fixe ce qui se branchera le jour où elle sera
+activée, pour que rien ne soit à reprendre.
 
 ---
 
@@ -10,114 +13,156 @@ transformations dont le détail nous est inconnu).
 
 | Point | État |
 |---|---|
-| Origine des médias | Contenu produit par le client et sa modèle, exclusivement |
-| Reprise de contenu d'autres comptes | **Exclue.** Plus aucune exposition au droit d'auteur |
+| Origine des médias | Contenu fait main par le client et sa modèle, exclusivement |
+| Reprise de contenu d'autres comptes | **Exclue.** Aucune exposition au droit d'auteur |
 | Un même média sur plusieurs comptes | **Oui**, c'est le mode de fonctionnement prévu |
-| Fabrication des variantes | Le client possède déjà un outil de spoof |
+| Fabrication des variantes | **La moulinette**, librairie ffmpeg fournie par Baptiste, appelée par notre pipeline. Tranché le 2026-09-15 |
+| Outil de spoof du client évoqué le 2026-09-11 | N'est plus le point d'intégration. La transformation passe par la moulinette |
 
-La branche la plus risquée du projet disparaît. Ce qui reste est une question d'intégration, plus une
-question de conception.
+La question ouverte depuis le 2026-09-11 était de savoir si notre logiciel appellerait l'outil du client
+ou consommerait des variantes déjà fabriquées. Elle disparaît : l'outil est une librairie à nous, donc
+pilotable par programme par construction. Le questionnaire sur l'outil du client, section 9.6 bis de
+`questions_associe.md`, n'a plus d'objet.
 
 ---
 
-## 2. L'interface, qui ne bouge pas
+## 2. La chaîne, de bout en bout
 
-Le pipeline de publication ne demande jamais d'où vient un média. Il demande un média prêt à publier,
-pour un compte donné, à un jour donné.
-
+```mermaid
+flowchart LR
+    A[Source faite main] --> B[Bibliothèque de sources]
+    B --> C{Choix de la source<br/>pour ce compte, ce jour}
+    R[(Registre de dérivation)] --> C
+    C --> D[Tirage des paramètres<br/>Aleatoire dérivé du compte]
+    D --> E[Moulinette ffmpeg]
+    E --> F[Variante prête]
+    F --> G[Publicateur]
+    G --> R
 ```
-interface SourceContenu
-    proposer(compte, jour, type_attendu) -> MediaPret | None
-    marquer_publie(media, compte, resultat)
+
+1. Le client dépose ses sources faites main dans la bibliothèque.
+2. Pour un compte et un jour donnés, on choisit une source que ce compte n'a jamais publiée et
+   qu'aucun compte voisin ne publie le même jour. C'est le registre qui le sait.
+3. On tire les paramètres de transformation **dans notre code**, avec un générateur dérivé de la graine
+   du compte et de l'identifiant de la source. Deux comptes obtiennent donc deux jeux de paramètres
+   différents, et le même compte retrouve toujours le même.
+4. La moulinette applique ces paramètres et produit la variante.
+5. Le publicateur la publie. En V1, ce rôle reviendra à `PublicateurInactif`, qui journalisera sans
+   rien émettre. Il est spécifié, pas encore écrit.
+6. Le registre enregistre la source, le compte, le jour, les paramètres et le résultat.
+
+Le tirage des paramètres reste chez nous pour une raison de principe. Le projet n'a qu'une source
+d'aléatoire, injectée et reproductible. Une librairie qui tirerait ses propres valeurs au hasard
+créerait une seconde source, invisible des tests et impossible à rejouer.
+
+---
+
+## 3. Les interfaces
+
+Le pipeline de publication ne demande jamais d'où vient un média ni comment il a été transformé. Il
+demande un média prêt, pour un compte et un jour.
+
+Ces interfaces sont spécifiées ici et dans `specifications.md`. Elles ne sont pas encore écrites dans le
+code.
+
+```python
+class SourceContenu(Protocol):
+    def proposer(
+        self, compte: Compte, jour: int, type_attendu: TypeMedia
+    ) -> MediaPret | None: ...
+    def marquer_publie(
+        self, media: MediaPret, compte: Compte, resultat: ResultatPublication
+    ) -> None: ...
+
+
+class Moulinette(Protocol):
+    """Transforme une source en variante. Implementee par la librairie ffmpeg de Baptiste."""
+
+    def transformer(
+        self, source: Path, parametres: ParametresVariante, destination: Path
+    ) -> VariantePreparee: ...
 ```
 
-Conséquence inchangée : cette décision ne bloque ni V1, ni V2, ni la structure de V3. On écrit
-l'interface, une implémentation qui lit un dossier, et on branche le reste ensuite.
+L'implémentation de `SourceContenu` composera les deux : elle lira la bibliothèque, consultera le
+registre, tirera les paramètres, appellera la moulinette et renverra le média prêt. Ni le publicateur ni le
+programme J0 à J11 ne savent qu'une moulinette existe.
 
 ---
 
-## 3. Le spoofeur du client : trois façons de s'en servir
+## 4. Ce que notre pipeline attend de la moulinette
 
-C'est la seule vraie question qui reste, et la réponse dépend de ce qu'est réellement leur outil.
+Un contrat court. Chaque ligne évite un problème précis le jour de l'intégration.
 
-**En amont, à la main.** Le client lance son spoofeur, produit N variantes d'une vidéo source, les dépose
-dans la bibliothèque en indiquant de quel source elles viennent. Notre logiciel ne fait que consommer.
-Coût d'intégration nul, disponible immédiatement. Mais le problème de volume revient : quelqu'un doit
-fabriquer 450 variantes à l'avance pour warmer cinquante comptes, et anticiper la demande.
+**Des paramètres imposés en entrée.** La moulinette ne tire rien au hasard. Si elle sait tirer ses
+propres valeurs, elle doit aussi accepter qu'on les lui donne. C'est ce qui rend une variante
+reproductible et testable.
 
-**Appelé par notre pipeline.** Nous invoquons leur outil au moment où une variante est nécessaire.
-On produit exactement ce qu'il faut, quand il le faut, et on enregistre les paramètres utilisés.
-C'est la bonne cible, à condition que l'outil soit pilotable autrement qu'à la souris.
+**Le même résultat pour la même entrée.** Même source et mêmes paramètres donnent la même variante.
+Une variante perdue se régénère alors au lieu d'être stockée. Si l'identité à l'octet près est voulue,
+pour comparer des empreintes dans les tests, il faut le demander explicitement à ffmpeg, qui ne la
+garantit pas par défaut.
 
-**Notre propre chaîne ffmpeg.** Contrôle total, mais cela refait un outil qu'ils possèdent déjà et en
-qui ils ont confiance, avec des réglages qu'ils ont validés à l'usage. À ne faire que si leur outil est
-inutilisable par programme.
+**Le retour des paramètres réellement appliqués.** Une valeur peut être bornée ou arrondie par la
+librairie. Le registre doit enregistrer ce qui a été fait, pas ce qui a été demandé.
 
-**Recommandation** : démarrer sur la première, qui coûte zéro et débloque tout, en écrivant l'interface
-de façon que la deuxième se substitue sans rien casser. La troisième reste un plan de secours.
+**Aucun fichier à moitié écrit.** Écriture dans un fichier temporaire, puis renommage. Une erreur lève
+une exception typée et ne laisse rien dans la bibliothèque.
 
-### Ce qu'il faut apprendre sur leur outil
+**Pas d'état global, pas de réseau.** La moulinette tourne sur la machine d'orchestration, jamais sur le
+téléphone. Son temps de traitement fixe l'avance avec laquelle les variantes doivent être préparées.
 
-Court questionnaire, à poser au client ou à constater en le regardant s'en servir dix minutes.
-
-- Comment s'appelle-t-il, ou est-il fait maison ?
-- S'utilise-t-il uniquement à la souris, ou existe-t-il une ligne de commande ?
-- Peut-il produire plusieurs variantes d'une même vidéo en une seule fois, et combien ?
-- Deux passages sur la même vidéo donnent-ils deux résultats différents, ou toujours le même ?
-- Produit-il un fichier récapitulatif indiquant quelle variante vient de quelle source ?
-- Traite-t-il aussi les images, ou seulement les vidéos ?
-- Touche-t-il à la piste audio ?
-- Réécrit-il les métadonnées du fichier, et avec quel modèle de téléphone ?
-- Tourne-t-il sur la machine du client, et y a-t-il un coût par fichier ?
-
-Les trois premières décident à elles seules entre les options une et deux.
+**Les formats de sortie d'Instagram.** Vertical 9:16 pour les reels et les stories, 4:5 ou carré pour
+les publications du fil.
 
 ---
 
-## 4. Le registre de dérivation reste à nous, quoi qu'il arrive
+## 5. Le registre de dérivation reste à nous
 
-Point important, et contre-intuitif : même si le client fabrique toutes les variantes lui-même, le
-registre de dérivation est un module de notre logiciel.
+Point contre-intuitif du 2026-09-11, toujours vrai : même avec une librairie fournie, le registre est un
+module de notre logiciel, parce qu'il dépend de l'état du parc et qu'aucune librairie ne le connaît.
 
-Son rôle n'est pas d'enregistrer la transformation, c'est d'enregistrer **le routage**. Pour chaque
-variante : de quelle source elle vient, sur quel compte elle est partie, quel jour, et ce qu'elle a fait
-comme chiffres.
+Il enregistrera **le routage et les paramètres**. Pour chaque variante : de quelle source elle
+vient, sur quel compte elle est partie, quel jour, avec quels paramètres, et ce qu'elle a fait comme
+chiffres. Les paramètres ne coûtaient rien à ajouter puisque nous les tirons nous-mêmes.
 
-Il sert trois choses qu'aucun spoofeur ne peut faire, parce qu'elles dépendent de l'état du parc.
+Il sert trois choses.
 
 Garantir qu'un compte ne reçoit jamais deux variantes de la même source.
 
 Garantir que deux comptes voisins ne publient pas deux variantes de la même source le même jour. C'est
-la protection la plus utile et elle est invisible côté spoofeur, qui ne connaît pas le calendrier.
+la protection la plus utile, et elle est invisible côté moulinette, qui ne connaît pas le calendrier.
 
-Mesurer si l'intensité du spoof influence la portée, en comparant des comptes traités différemment. Sans
-ce registre, le réglage du curseur reste une opinion.
+Mesurer si l'intensité de la transformation influence la portée, en comparant des comptes traités
+différemment. Sans les paramètres enregistrés, le réglage reste une opinion.
 
 ---
 
-## 5. Ce que le spoof ne règle pas
+## 6. Ce que la transformation ne règle pas
 
 À nommer une fois pour que personne ne soit surpris plus tard.
 
-Un spoofeur défait la détection de doublon **au niveau du fichier** : empreinte visuelle, empreinte
-audio, métadonnées. C'est ce pour quoi il est fait et il le fait bien.
+Une transformation de l'image agit **au niveau du fichier**. Elle ne défait pas le rapprochement **au
+niveau de l'entité**. Si vingt comptes publient le visage de la même personne, ce visage est
+l'invariant, et aucun traitement d'image ne le change. C'est inhérent à la stratégie, pas un défaut de
+la librairie : le modèle économique du client est précisément une modèle déclinée sur beaucoup de
+comptes.
 
-Il ne défait pas le rapprochement **au niveau de l'entité**. Si vingt comptes publient le visage de la
-même personne, ce visage est l'invariant, et aucun miroir ni grain ne le change. C'est inhérent à la
-stratégie, pas un défaut de l'outil : le modèle économique du client est précisément une modèle déclinée
-sur beaucoup de comptes.
+Le seul levier disponible est l'espacement, dans le temps et entre les comptes : ne pas publier deux
+variantes de la même source le même jour, ne pas faire démarrer les comptes en même temps, varier quel
+compte reçoit quelle source. C'est exactement le travail du registre.
 
-Il n'y a donc rien à corriger, mais il y a quelque chose à piloter. Le seul levier disponible est
-l'espacement, dans le temps et entre les comptes : ne pas publier deux variantes de la même source le
-même jour, ne pas faire démarrer les comptes en même temps, varier quel compte reçoit quelle source.
-C'est exactement le travail du registre de dérivation, et cela renforce l'argument de la section
-précédente.
+Un indicateur à surveiller dès la première publication. Depuis le 2026-04-30, Instagram retire
+l'éligibilité aux recommandations aux comptes dont la plupart des publications des trente derniers jours
+ne sont pas considérées comme originales, et l'affiche dans l'écran **Account Status** du compte
+(billet officiel « Rewarding original creators on Instagram », creators.instagram.com). C'est un état
+lisible par la perception, compte par compte, et il a sa place dans le rapport du matin à côté du
+« statut au vert » que demande déjà le client.
 
 ---
 
-## 6. Le choix du contenu, si le logiciel décide seul
+## 7. Le choix du contenu, si le logiciel décide seul
 
-Inchangé par rapport à la version précédente, et toujours ouvert.
+Inchangé, et toujours ouvert.
 
 Le client a déjà décrit la logique sans la nommer : des reels d'essai, puis davantage de reels si le
 compte performe, et on ne garde que les comptes gagnants. C'est un problème d'exploration et
@@ -136,12 +181,32 @@ Et sous une dizaine de comptes, le mécanisme apprend trop lentement pour battre
 
 ---
 
-## 7. Progression retenue
+## 8. Progression retenue
 
-La bibliothèque lit un dossier dès V3, alimentée par les variantes que le client produit avec son outil.
-L'appel automatique du spoofeur se substitue ensuite, si l'outil est pilotable. La sélection pilotée par
-les performances arrive en dernier, quand le parc est assez grand pour qu'elle apprenne quelque chose.
+V1 : les interfaces `SourceContenu` et `Moulinette` sont spécifiées dans ce document et dans
+`specifications.md`. `Publicateur` et `PublicateurInactif` le sont dans `specifications.md`. Aucune
+n'est encore écrite dans le code. `PublicateurInactif` est l'implémentation prévue pour V1 : il
+journalisera ce qui aurait été publié, sans rien émettre. Les écrire fait partie du travail restant de
+V1.
 
-Ce qu'il reste à décider maintenant, et seulement cela : est-ce que les statistiques pilotent le choix du
-contenu. La réponse entre dans le schéma de données, puisqu'elle impose de relier chaque média publié à
-ses performances et de remonter la lecture fiable des Insights de V6 à V3.
+Quand la publication sera activée, en V6 dans la feuille de route : bibliothèque de sources lue dans un
+dossier, moulinette appelée à la demande, registre avec paramètres. La sélection pilotée par les
+performances arrive en dernier, quand le parc est assez grand pour qu'elle apprenne quelque chose.
+
+---
+
+## 9. À préciser au moment de brancher la librairie
+
+Ces points relèvent de la librairie fournie par Baptiste. Ils ne bloquent rien avant l'activation de la
+publication.
+
+- Sa forme : module Python, commande en ligne, ou suite de filtres ffmpeg à composer.
+- Les paramètres qu'elle expose, et leurs plages au-delà desquelles la qualité se dégrade visiblement.
+- Si elle tire ses valeurs elle-même, et si elle accepte des valeurs imposées.
+- Si elle traite aussi les photos et les carrousels, ou seulement la vidéo.
+- Si elle touche la piste audio. Le client ajoute la musique des publications dans Instagram, au moment
+  de publier.
+- Son temps de traitement par minute de vidéo, sur la machine visée.
+
+Et une question qui reste au client : est-ce que les statistiques pilotent le choix du contenu. Voir la
+section 7.

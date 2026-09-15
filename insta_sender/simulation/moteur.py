@@ -9,32 +9,54 @@ Ce que le moteur garantit, et qui est verifiable par les tests :
 
 - une action dont la capacite n'est pas debloquee n'est JAMAIS emise, meme si sa
   probabilite est non nulle ailleurs dans le fichier ;
-- une action dont le quota est sature n'est pas emise non plus ;
+- une action dont le quota est atteint n'est pas emise non plus, ni une action
+  dont le delai minimal depuis la precedente n'est pas ecoule ;
 - chaque decision est journalisee avec sa raison, ce qui permet de lire une
   session comme un recit et non comme une liste d'appels.
 
-Le journal distingue quatre raisons de ne pas agir. Cette distinction est ce qui
+Le journal distingue cinq raisons de ne pas agir. Cette distinction est ce qui
 permet de comprendre pourquoi un compte n'a rien fait : capacite non debloquee,
-garde fausse, tirage defavorable, ou quota atteint.
+garde fausse, quota atteint, delai non ecoule, ou tirage defavorable.
+
+Pour derouler un compte sur plusieurs jours, passer par `simuler_compte`, dans
+`insta_sender.simulation.parcours`.
 """
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Any
 
 from insta_sender.comportement.aleatoire import Aleatoire
-from insta_sender.comportement.distributions import Loi
-from insta_sender.scenario.modeles import ModeleBase, Reference
-from insta_sender.scenario.plan_journee import SessionPlanifiee, resoudre_loi
+from insta_sender.scenario.modeles import ModeleBase, Reference, expression
+from insta_sender.scenario.plan_journee import SessionPlanifiee
 from insta_sender.scenario.programme import JourEffectif
-from insta_sender.scenario.schema import Activite, Noeud, ReglesWarmup
+from insta_sender.scenario.schema import (
+    Activite,
+    Noeud,
+    ReglesWarmup,
+    resoudre_loi,
+    resoudre_modele,
+)
 
 # Duree d'une action sans duree declaree : un appui, un retour en arriere.
 _DUREE_ACTION_MIN_S = 0.7
 _DUREE_ACTION_MAX_S = 2.1
 _PROFONDEUR_MAX = 12
+_MINUTES_PAR_JOUR = 1440
+
+# Ce que le compte a FAIT du contenu affiche. Remis a zero a chaque nouveau
+# contenu, sinon un profil ouvert sur un reel rendrait le suivant plus aimable.
+# A ne pas confondre avec la perception, qui dit ce que le contenu EST.
+_ETAT_PAR_CONTENU: dict[str, bool] = {
+    "video_bouclee": False,
+    "profil_ouvert": False,
+    "contenu_aime": False,
+    "stories_a_la_une_vues": False,
+    "posts_recents_vus": False,
+}
 
 
 class Issue(StrEnum):
@@ -43,8 +65,9 @@ class Issue(StrEnum):
     FAITE = "faite"
     SANS_CAPACITE = "capacite non debloquee"
     GARDE_FAUSSE = "garde fausse"
-    TIRAGE_DEFAVORABLE = "tirage defavorable"
     QUOTA_SATURE = "quota sature"
+    DELAI_NON_ECOULE = "delai non ecoule"
+    TIRAGE_DEFAVORABLE = "tirage defavorable"
 
 
 @dataclass(frozen=True)
@@ -64,43 +87,128 @@ class Evenement:
 
 
 @dataclass
-class CompteurQuotas:
-    """Suit la consommation des quotas actifs du jour.
+class HistoriqueQuotas:
+    """Memoire des quotas et des delais d'un compte, d'un jour sur l'autre.
 
-    Le plafond est TIRE une fois par fenetre et non fixe, parce qu'un plafond
-    toujours identique est un motif reconnaissable. Il est memorise pour que
-    toutes les sessions de la journee partagent le meme.
+    Un quota sur plusieurs jours ne peut pas vivre dans un compteur recree chaque
+    matin : il repartirait de zero tous les jours, et "trois notes par semaine"
+    deviendrait silencieusement "trois notes par jour". Cet objet appartient au
+    COMPTE, pas a la journee, et se passe a chaque `CompteurQuotas` du compte.
+
+    Il porte aussi l'aleatoire des plafonds de fenetre. Tire avec l'aleatoire du
+    jour, le plafond d'une semaine dependait du premier jour qui le demandait : un
+    simple affichage des plafonds suffisait a changer le comportement simule.
+
+    Il retient enfin, pour chaque action soumise a un delai minimal, l'instant
+    avant lequel elle ne peut pas se reproduire. Le client demande d'espacer les
+    abonnements, et la session suivante ne doit pas l'oublier.
+    """
+
+    alea: Aleatoire
+    horodatages: dict[str, list[float]] = field(default_factory=dict)
+    """Pour chaque quota, l'instant de chaque consommation, en minutes depuis le jour 0."""
+    plafonds: dict[tuple[str, int], int] = field(default_factory=dict)
+    """Plafond tire, par quota et par tranche de fenetre."""
+    reprises: dict[str, float] = field(default_factory=dict)
+    """Pour chaque action a delai, l'instant avant lequel elle reste bloquee."""
+
+
+@dataclass
+class CompteurQuotas:
+    """Decide si un quota, ou un delai, autorise encore une action.
+
+    La fenetre d'un quota se compte de deux facons, selon l'unite declaree.
+
+    En jours et en semaines, elle compte des JOURS DU PROTOCOLE : "1d" est la
+    journee du compte, "1w" les sept derniers jours, aujourd'hui compris. C'est le
+    sens des consignes du client, "1 a 3 abonnements par jour".
+
+    En heures et en minutes, elle compte du TEMPS : "24h" bloque jusqu'a vingt-quatre
+    heures apres la derniere consommation, meme a cheval sur deux jours. C'est ce
+    qu'il faut pour une note, qui vit exactement 24 heures.
+
+    Le plafond est TIRE et non fixe, parce qu'un plafond toujours identique est un
+    motif reconnaissable. Une fenetre "1d" le tire une fois par journee. Toute autre
+    fenetre le tire une fois par tranche de sa longueur, avec l'aleatoire du compte.
+
+    Sans `historique`, rien ne survit a la journee : suffisant pour un quota
+    quotidien, faux pour les autres. `simuler_compte` le passe toujours.
     """
 
     regles: ReglesWarmup
     alea: Aleatoire
+    jour: int = 0
+    historique: HistoriqueQuotas | None = None
     plafonds: dict[str, int] = field(default_factory=dict)
+    """Plafonds des fenetres d'un jour, tires pour cette journee."""
     consommes: dict[str, int] = field(default_factory=dict)
+    """Consommations de la journee, pour les bilans. Les decisions lisent la fenetre."""
+    _memoire: HistoriqueQuotas = field(init=False, repr=False)
 
-    def plafond(self, nom: str) -> int:
-        """Plafond du quota, tire au premier appel puis memorise."""
-        if nom not in self.plafonds:
-            declaration = self.regles.quotas[nom].maximum
-            if isinstance(declaration, int):
-                self.plafonds[nom] = declaration
-            else:
-                loi = resoudre_loi(self.regles, declaration)
-                self.plafonds[nom] = max(0, loi.tirer_entier(self.alea.derive(f"quota:{nom}")))
-        return self.plafonds[nom]
+    def __post_init__(self) -> None:
+        self._memoire = self.historique or HistoriqueQuotas(self.alea)
 
-    def restant(self, nom: str) -> int:
+    def _instant(self, minute: float) -> float:
+        return self.jour * _MINUTES_PAR_JOUR + minute
+
+    def _tirer_plafond(self, nom: str, alea: Aleatoire) -> int:
+        declaration = self.regles.quotas[nom].maximum
+        if isinstance(declaration, int):
+            return declaration
+        return max(0, resoudre_loi(self.regles, declaration).tirer_entier(alea))
+
+    def plafond(self, nom: str, minute: float = 0.0) -> int:
+        """Plafond du quota pour la fenetre qui contient l'instant donne."""
+        quota = self.regles.quotas[nom]
+        jours = quota.en_jours()
+        if jours == 1:
+            if nom not in self.plafonds:
+                alea = self.alea.derive(f"quota:{nom}")
+                self.plafonds[nom] = self._tirer_plafond(nom, alea)
+            return self.plafonds[nom]
+        if jours is not None:
+            tranche = self.jour // jours
+        else:
+            tranche = int(self._instant(minute) // quota.duree_minutes())
+        cle = (nom, tranche)
+        if cle not in self._memoire.plafonds:
+            alea = self._memoire.alea.derive(f"quota:{nom}:{tranche}")
+            self._memoire.plafonds[cle] = self._tirer_plafond(nom, alea)
+        return self._memoire.plafonds[cle]
+
+    def consommes_sur_fenetre(self, nom: str, minute: float = 0.0) -> int:
+        """Consommations comptees sur la fenetre glissante qui se termine a cet instant."""
+        quota = self.regles.quotas[nom]
+        instants = self._memoire.horodatages.get(nom, [])
+        jours = quota.en_jours()
+        if jours is not None:
+            premier = self.jour - jours
+            return sum(1 for t in instants if premier < t // _MINUTES_PAR_JOUR <= self.jour)
+        fin = self._instant(minute)
+        return sum(1 for t in instants if fin - quota.duree_minutes() < t <= fin)
+
+    def restant(self, nom: str, minute: float = 0.0) -> int:
         """Nombre d'actions encore autorisees sur la fenetre."""
         if nom not in self.regles.quotas:
             return 0
-        return max(0, self.plafond(nom) - self.consommes.get(nom, 0))
+        return max(0, self.plafond(nom, minute) - self.consommes_sur_fenetre(nom, minute))
 
-    def sature(self, nom: str) -> bool:
+    def sature(self, nom: str, minute: float = 0.0) -> bool:
         """Vrai si le quota est atteint."""
-        return self.restant(nom) <= 0
+        return self.restant(nom, minute) <= 0
 
-    def consommer(self, nom: str) -> None:
-        """Incremente la consommation du quota."""
+    def consommer(self, nom: str, minute: float = 0.0) -> None:
+        """Enregistre une consommation a l'instant donne."""
         self.consommes[nom] = self.consommes.get(nom, 0) + 1
+        self._memoire.horodatages.setdefault(nom, []).append(self._instant(minute))
+
+    def delai_ecoule(self, action: str, minute: float = 0.0) -> bool:
+        """Vrai si l'action peut se reproduire a cet instant."""
+        return self._instant(minute) >= self._memoire.reprises.get(action, -math.inf)
+
+    def imposer_delai(self, action: str, minute: float, delai_min: float) -> None:
+        """Bloque l'action pendant `delai_min` minutes a partir de cet instant."""
+        self._memoire.reprises[action] = self._instant(minute) + delai_min
 
 
 class PerceptionSimulee:
@@ -123,9 +231,6 @@ class PerceptionSimulee:
             "engagement_visible_eleve": alea.bernoulli(0.18),
             "story_de_femme": alea.bernoulli(0.55),
             "deja_abonne": alea.bernoulli(0.06),
-            "video_bouclee": False,
-            "stories_a_la_une_vues": False,
-            "posts_recents_vus": False,
         }
 
 
@@ -138,7 +243,6 @@ class MoteurSession:
         jour: JourEffectif,
         alea: Aleatoire,
         quotas: CompteurQuotas,
-        contexte_compte: dict[str, Any],
         perception: PerceptionSimulee | None = None,
     ) -> None:
         self.regles = regles
@@ -146,20 +250,12 @@ class MoteurSession:
         self.alea = alea
         self.quotas = quotas
         self.perception = perception or PerceptionSimulee()
-        self.contexte: dict[str, Any] = dict(contexte_compte)
-        self.contexte.update(
-            {
-                "jour_protocole": jour.jour,
-                "orientation": jour.orientation,
-                "memoire_taille": 0,
-                "precedent_temps_visionnage_s": 0.0,
-                "nb_likes_session": 0,
-                "nb_abonnements_session": 0,
-                "nb_elements_vus": 0,
-                "nb_partages_session": 0,
-                "nb_reactions_story_session": 0,
-            }
-        )
+        self.contexte: dict[str, Any] = {
+            "jour_protocole": jour.jour,
+            "orientation": jour.orientation,
+            "memoire_taille": 0,
+            "precedent_temps_visionnage_s": 0.0,
+        }
         self.memoire_vitesse: dict[str, str] = {}
         self.journal: list[Evenement] = []
         self._minute = 0.0
@@ -170,37 +266,51 @@ class MoteurSession:
 
     def _fonctions(self) -> dict[str, Any]:
         return {
-            "quota_restant": self.quotas.restant,
-            "quota_sature": self.quotas.sature,
+            "quota_restant": lambda nom: self.quotas.restant(nom, self._minute),
+            "quota_sature": lambda nom: self.quotas.sature(nom, self._minute),
             "capacite_active": self.jour.autorise,
             "heure": lambda: self._minute / 60.0,
         }
 
     # -- deroulement --------------------------------------------------------
 
-    def derouler(self, session: SessionPlanifiee, plan_journee_nom: str) -> list[Evenement]:
+    def derouler(self, session: SessionPlanifiee) -> list[Evenement]:
         """Deroule une session planifiee et renvoie son journal.
 
-        Les activites s'enchainent selon la chaine de Markov du plan de journee,
-        jusqu'a epuisement du temps ou du nombre maximal d'activites.
+        Les activites s'enchainent selon la chaine de Markov du plan de journee du
+        jour, jusqu'a epuisement du temps planifie.
+
+        Raises:
+            ValueError: si le jour n'a pas de plan de journee, un jour de repos par
+                exemple.
         """
-        plan = self.regles.plans_journee[plan_journee_nom]
+        if self.jour.plan_journee is None:
+            raise ValueError(f"jour {self.jour.jour} : aucun plan de journee a derouler")
+        plan = self.regles.plans_journee[self.jour.plan_journee]
         self._minute = session.debut_minutes
         self._fin = session.fin_minutes
-        self.contexte["index_session"] = session.index
         self.contexte["creneau_horaire"] = session.creneau
-        self.contexte["duree_cible_session_s"] = session.duree_minutes * 60
 
         alea_plan = self.alea.derive("enchainement")
         etats = list(plan.enchainement.etat_initial)
         courant = alea_plan.choisir(etats, [plan.enchainement.etat_initial[e] for e in etats])
 
-        for rang in range(plan.enchainement.max_activites):
+        # La session dure le temps PLANIFIE : on enchaine les activites tant qu'il
+        # en reste. S'arreter apres un petit nombre fixe d'activites faisait finir
+        # des sessions plusieurs minutes avant l'heure, et des journees reellement
+        # passees sous les quinze minutes du client. `max_activites` n'est plus
+        # qu'un garde-fou contre une chaine d'activites qui ne consommerait rien.
+        for _ in range(plan.enchainement.max_activites):
             if self._minute >= self._fin:
                 break
+            # La memoire du retour arriere est celle de la SURFACE, pas de la
+            # session. En arrivant sur l'onglet Reels, le contenu precedent n'est
+            # pas un reel du dessus : c'est une photo du fil, ou rien du tout.
+            self.contexte["memoire_taille"] = 0
+            self.contexte["precedent_temps_visionnage_s"] = 0.0
             self._executer_activite(self.regles.activites[courant], courant)
             transitions = plan.enchainement.transitions.get(courant)
-            if not transitions or rang + 1 >= plan.enchainement.max_activites:
+            if not transitions:
                 break
             suivants = list(transitions)
             courant = alea_plan.choisir(suivants, [transitions[s] for s in suivants])
@@ -209,8 +319,6 @@ class MoteurSession:
 
     def _executer_activite(self, activite: Activite, nom: str, profondeur: int = 0) -> None:
         precedente, self._activite = self._activite, nom
-        self.contexte["activite_courante"] = nom
-        self.contexte["ecran_courant"] = activite.ecran
         for noeud in activite.entree:
             self._executer(noeud, profondeur)
         if activite.corps is not None:
@@ -231,20 +339,28 @@ class MoteurSession:
             return
 
         # 2. La garde.
-        if noeud.si is not None:
-            from insta_sender.scenario.modeles import expression
-
-            if not expression(noeud.si).evaluer(self.contexte, self._fonctions()):
-                self._noter(libelle, Issue.GARDE_FAUSSE, profondeur, noeud.si)
-                return
+        if noeud.si is not None and not expression(noeud.si).evaluer(
+            self.contexte, self._fonctions()
+        ):
+            self._noter(libelle, Issue.GARDE_FAUSSE, profondeur, noeud.si)
+            return
 
         # 3. Le quota.
         for quota in noeud.quotas:
-            if self.quotas.sature(quota):
+            if self.quotas.sature(quota, self._minute):
                 self._noter(libelle, Issue.QUOTA_SATURE, profondeur, quota)
                 return
 
-        # 4. La probabilite.
+        # 4. Le delai depuis la derniere fois que l'action a eu lieu.
+        if (
+            noeud.delai_depuis_precedent_min is not None
+            and noeud.action is not None
+            and not self.quotas.delai_ecoule(noeud.action, self._minute)
+        ):
+            self._noter(libelle, Issue.DELAI_NON_ECOULE, profondeur, noeud.action)
+            return
+
+        # 5. La probabilite.
         if noeud.probabilite is not None:
             probabilite = self._resoudre_probabilite(noeud.probabilite)
             if not self.alea.derive("tirages").bernoulli(probabilite):
@@ -253,7 +369,7 @@ class MoteurSession:
                 )
                 return
 
-        # 5. La forme du noeud.
+        # 6. La forme du noeud.
         if noeud.sequence is not None:
             for enfant in noeud.sequence:
                 self._executer(enfant, profondeur)
@@ -277,8 +393,6 @@ class MoteurSession:
 
     def _choisir_branche(self, noeud: Noeud, profondeur: int) -> None:
         assert noeud.choix_pondere is not None
-        from insta_sender.scenario.modeles import expression
-
         eligibles = [
             branche
             for branche in noeud.choix_pondere.branches
@@ -297,7 +411,7 @@ class MoteurSession:
             self._executer(enfant, profondeur)
 
     def _emettre(self, noeud: Noeud, profondeur: int) -> None:
-        """Emet une action : consomme du temps, met a jour contexte et quotas."""
+        """Emet une action : consomme du temps, met a jour contexte, quotas et delais."""
         assert noeud.action is not None
         alea_durees = self.alea.derive("durees")
 
@@ -350,7 +464,14 @@ class MoteurSession:
             if noeud.consomme_du_temps:
                 self._minute += tirage / 60.0
             for quota in noeud.quotas:
-                self.quotas.consommer(quota)
+                self.quotas.consommer(quota, self._minute)
+
+        # Le delai minimal est tire a chaque emission et court a partir de cet
+        # instant : l'ecart entre deux abonnements n'est jamais deux fois le meme.
+        if noeud.delai_depuis_precedent_min is not None:
+            loi = resoudre_loi(self.regles, noeud.delai_depuis_precedent_min)
+            delai = loi.tirer(self.alea.derive("delais"))
+            self.quotas.imposer_delai(noeud.action, self._minute, delai)
 
         self._mettre_a_jour_contexte(noeud, sum(tirages))
 
@@ -375,35 +496,23 @@ class MoteurSession:
             self.contexte["ratio_visionnage"] = vu / longueur
         if noeud.memoriser:
             self.contexte["memoire_taille"] = int(self.contexte.get("memoire_taille", 0)) + 1
-            self.contexte["precedent_temps_visionnage_s"] = float(
-                self.contexte.get("temps_visionnage_s", 0) or 0
-            )
+            self.contexte["precedent_temps_visionnage_s"] = vu
             self.contexte["temps_visionnage_s"] = 0.0
             self.contexte["ratio_visionnage"] = 0.0
-            self.contexte["nb_elements_vus"] = int(self.contexte.get("nb_elements_vus", 0)) + 1
-            # Nouveau contenu affiche : la perception repart de zero.
+            # Nouveau contenu affiche : ce qu'on en a fait et ce qu'on en percoit
+            # repartent de zero.
+            self.contexte.update(_ETAT_PAR_CONTENU)
             self.contexte.update(
                 self.perception.nouveau_contenu(
                     self.alea.derive("perception"), self.jour.orientation
                 )
             )
 
-        compteurs = {
-            "aimer_contenu": "nb_likes_session",
-            "suivre_compte": "nb_abonnements_session",
-            "partager_reel": "nb_partages_session",
-            "reagir_story": "nb_reactions_story_session",
-        }
-        if noeud.action in compteurs:
-            cle = compteurs[noeud.action]
-            self.contexte[cle] = int(self.contexte.get(cle, 0)) + 1
-
     def _resoudre_probabilite(self, probabilite: Any) -> float:
         if isinstance(probabilite, int | float):
             return float(probabilite)
         if isinstance(probabilite, Reference):
-            _, _, nom = probabilite.ref.partition(".")
-            modele = self.regles.modeles_probabilite[nom]
+            modele = resoudre_modele(self.regles, probabilite)
             return modele.evaluer(self.contexte, self._fonctions())
         if isinstance(probabilite, ModeleBase):
             return probabilite.evaluer(self.contexte, self._fonctions())
@@ -452,8 +561,3 @@ class MoteurSession:
                 temps_consomme=temps_consomme,
             )
         )
-
-
-def resoudre_loi_publique(regles: ReglesWarmup, valeur: Any) -> Loi:
-    """Reexport pratique pour les outils : resout une loi ou un renvoi."""
-    return resoudre_loi(regles, valeur)

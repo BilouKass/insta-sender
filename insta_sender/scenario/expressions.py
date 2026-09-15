@@ -1,11 +1,11 @@
 """Mini-langage des gardes du fichier de regles.
 
-Porte depuis le prototype `conception/regles/expressions.py`, avec le registre de
-variables etendu au protocole client.
+Porte depuis le prototype de conception, voir `conception/portage_prototype.md`, avec
+un registre de variables limite a ce que le moteur alimente vraiment.
 
 Objectif : permettre d'ecrire des gardes lisibles par un non-developpeur
 
-    "temps_visionnage_s >= 15 et bio_lue et non deja_abonne"
+    "temps_visionnage_s >= 3 et (ratio_visionnage >= 0.5 ou temps_visionnage_s >= 10)"
 
 sans jamais exposer un `eval` Python complet.
 
@@ -28,61 +28,35 @@ from __future__ import annotations
 
 import ast
 import re
-from collections.abc import Callable, Iterable
+from collections.abc import Callable
 from typing import Any
 
+# Toute variable du registre est ALIMENTEE par le moteur ou par la perception
+# simulee. Une variable declaree mais jamais alimentee vaudrait 0 en silence : une
+# garde qui la cite passerait le chargement puis ne se declencherait jamais. Pour
+# en ajouter une, l'alimenter d'abord.
 VARIABLES_CONNUES: set[str] = {
-    # --- temporel ---
-    "heure_locale",
-    "creneau_horaire",
-    "jour_semaine",
-    # --- programme, ajoute pour le protocole client ---
+    # --- programme et creneau ---
     "jour_protocole",
     "orientation",
-    "age_compte_jours",
-    # --- session et activite ---
-    "duree_session_s",
-    "duree_cible_session_s",
-    "duree_activite_s",
-    "duree_cible_activite_s",
-    "index_session",
-    "nb_activites_faites",
-    "activite_courante",
-    "ecran_courant",
-    # --- element courant ---
-    "temps_visionnage_s",
+    "creneau_horaire",
+    # --- contenu affiche, ce qu'il est ---
     "duree_contenu_s",
-    "ratio_visionnage",
-    "duree_action_s",
-    "a_fait_replay",
-    "video_bouclee",
     "contenu_dans_niche",
     "engagement_visible_eleve",
     "story_de_femme",
-    # --- exploration ---
-    "profil_ouvert",
-    "bio_lue",
-    "a_scrolle_grille",
     "deja_abonne",
-    "commentaires_ouverts",
+    # --- contenu affiche, ce que le compte en a fait ---
+    "temps_visionnage_s",
+    "ratio_visionnage",
+    "video_bouclee",
+    "profil_ouvert",
+    "contenu_aime",
     "stories_a_la_une_vues",
     "posts_recents_vus",
-    "abonnements_consultes",
-    # --- memoire de session, contexte plat alimente par le moteur ---
+    # --- memoire de la surface courante ---
     "memoire_taille",
     "precedent_temps_visionnage_s",
-    "precedent_type",
-    # --- compte ---
-    "nb_abonnements_compte",
-    "nb_abonnes_compte",
-    "profil_compte",
-    "variante",
-    # --- compteurs de session ---
-    "nb_likes_session",
-    "nb_abonnements_session",
-    "nb_elements_vus",
-    "nb_partages_session",
-    "nb_reactions_story_session",
 }
 
 FONCTIONS_CONNUES: set[str] = {
@@ -145,18 +119,15 @@ class ErreurExpression(ValueError):
 class ExpressionCompilee:
     """Expression validee, prete a etre evaluee sur un contexte plat."""
 
-    __slots__ = ("_code", "fonctions", "source", "variables")
+    __slots__ = ("_code", "source", "variables")
 
-    def __init__(
-        self, source: str, variables: set[str], fonctions: set[str], code: Any
-    ) -> None:
+    def __init__(self, source: str, variables: set[str], code: Any) -> None:
         self.source = source
         self.variables = variables
-        self.fonctions = fonctions
         self._code = code
 
     def evaluer(
-        self, contexte: dict[str, Any], fonctions: dict[str, Callable] | None = None
+        self, contexte: dict[str, Any], fonctions: dict[str, Callable[..., Any]] | None = None
     ) -> Any:
         """Evalue l'expression sur un contexte plat.
 
@@ -176,16 +147,13 @@ class ExpressionCompilee:
         return f"ExpressionCompilee({self.source!r})"
 
 
-def compiler_expression(
-    source: str, variables_connues: Iterable[str] | None = None
-) -> ExpressionCompilee:
+def compiler_expression(source: str) -> ExpressionCompilee:
     """Traduit, valide et compile une expression du fichier de regles.
 
     Leve `ErreurExpression` si la syntaxe, un noeud, une variable ou une fonction
     n'est pas autorise. Appelee pendant la validation du fichier, donc une faute
     de frappe est detectee avant le premier geste.
     """
-    connues = set(variables_connues) if variables_connues is not None else VARIABLES_CONNUES
     traduite = source
     for motif, remplacement in _MOTS_CLES_FR.items():
         traduite = re.sub(motif, remplacement, traduite)
@@ -196,7 +164,6 @@ def compiler_expression(
         raise ErreurExpression(f"syntaxe invalide dans {source!r} : {err}") from err
 
     variables: set[str] = set()
-    fonctions: set[str] = set()
 
     for noeud in ast.walk(arbre):
         if not isinstance(noeud, _NOEUDS_AUTORISES):
@@ -206,15 +173,14 @@ def compiler_expression(
         if isinstance(noeud, ast.Call):
             if not isinstance(noeud.func, ast.Name) or noeud.func.id not in FONCTIONS_CONNUES:
                 raise ErreurExpression(f"appel de fonction non autorise dans {source!r}")
-            fonctions.add(noeud.func.id)
         elif isinstance(noeud, ast.Name):
             if noeud.id in FONCTIONS_CONNUES or noeud.id in {"True", "False"}:
                 continue
-            if noeud.id not in connues:
+            if noeud.id not in VARIABLES_CONNUES:
                 raise ErreurExpression(
                     f"variable inconnue {noeud.id!r} dans {source!r} "
                     f"(voir VARIABLES_CONNUES dans expressions.py)"
                 )
             variables.add(noeud.id)
 
-    return ExpressionCompilee(source, variables, fonctions, compile(arbre, "<regles>", "eval"))
+    return ExpressionCompilee(source, variables, compile(arbre, "<regles>", "eval"))

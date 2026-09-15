@@ -10,7 +10,7 @@ version_schema: "2.0"
 
 meta:
   nom: warmup_client_modele_us
-  version: 2026.09.12
+  version: 2026.09.15
   description: >-
     Protocole prescriptif J0 a J11. Audience americaine anglophone, interface en
     anglais, sessions courtes reparties sur la journee aux heures de pointe.
@@ -26,6 +26,11 @@ interdictions:
   - mentionner_plateforme_externe
   - demarcher_en_message
   - conversation_longue_en_message
+  # Deduites de la consigne "ne jamais commenter", verifiees le 2026-09-15 :
+  - commenter_note_autrui             # les notes acceptent des commentaires depuis 2026
+  - republier_avec_texte              # le texte d'un repost se lit sur le contenu d'autrui
+  # Incoherence technique, pas consigne client :
+  - partager_localisation             # GPS du telephone contre proxy americain
 
 # ---------------------------------------------------------------------------
 # Creneaux, en heure LOCALE DU COMPTE. Heures de forte frequentation aux USA.
@@ -43,15 +48,12 @@ chronotypes:
   standard:
     description: reparti sur la journee, pic le soir
     poids_creneaux: {matin: 0.22, midi: 0.24, apres_midi: 0.18, soir: 0.36}
-    biais_vitesse: 0
   couche_tard:
     description: peu le matin, beaucoup le soir
     poids_creneaux: {matin: 0.10, midi: 0.20, apres_midi: 0.20, soir: 0.50}
-    biais_vitesse: -1
   matinal:
     description: actif tot, leve le pied le soir
     poids_creneaux: {matin: 0.38, midi: 0.26, apres_midi: 0.18, soir: 0.18}
-    biais_vitesse: 1
 
 # ---------------------------------------------------------------------------
 # Lois nommees et reutilisables
@@ -185,9 +187,27 @@ distributions:
     min: 0.3
     max: 20
 
-  profondeur_retour_arriere:
+  # Coup d'oeil a la boite de messages. Un compte neuf n'y a presque rien, on
+  # regarde la rangee de notes en haut et on repart.
+  duree_coup_oeil_messages_s:
+    type: lognormale
+    mu: 1.5                    # mediane 4.5 s
+    sigma: 0.5
+    min: 1.0
+    max: 30
+
+  # Client : musique choisie dans les suggestions d'Instagram. On en ecoute
+  # quelques extraits avant d'en retenir un, jamais le premier systematiquement.
+  nb_extraits_ecoutes:
     type: categorielle
-    valeurs: {1: 0.86, 2: 0.11, 3: 0.03}
+    valeurs: {1: 0.28, 2: 0.32, 3: 0.22, 4: 0.12, 5: 0.06}
+
+  duree_ecoute_extrait_s:
+    type: lognormale
+    mu: 1.3                    # mediane 3.7 s
+    sigma: 0.55
+    min: 0.8
+    max: 20
 
   pause_courte_s:
     type: lognormale
@@ -221,33 +241,53 @@ distributions:
 # ---------------------------------------------------------------------------
 modeles_probabilite:
 
-  # Client : "liker peu de videos, cela doit rester une mecanique rare".
+  # Revu le 2026-09-15 avec le client : le like n'est plus "rare", il vise
+  # 20 a 30 % des reels regardes une fois le warmup installe. La premiere
+  # redaction en aimait 2 a 3 %.
+  #
   # Vocabulaire : un CONTENU est soit une publication carree (photo, carrousel,
   # video), soit un reel vertical. Les deux se rencontrent dans le fil, les
   # reels ont en plus leur onglet. Les deux peuvent etre aimes, d'ou le nom
   # d'action `aimer_contenu` et non `aimer_publication`.
+  #
+  # Ce modele ne s'applique qu'aux contenus qui passent la garde "pas passe
+  # trop vite", ecrite sur chaque noeud d'engagement : un contenu survole n'est
+  # JAMAIS aime, quelle que soit la probabilite.
   p_aimer_contenu:
     description: >-
-      Le like suit l'INTERET, pas la duree brute. Un reel de 6 s regarde en
-      entier en dit plus qu'un reel de 60 s abandonne au tiers, alors que le
-      second dure dix fois plus longtemps. Le predicteur principal est donc le
-      ratio vu, renforce par le revisionnage. La duree absolue ne garde qu'un
-      poids marginal.
+      Le like suit l'INTERET. Trois signaux le portent, dans cet ordre de
+      poids : le profil de l'auteur a ete ouvert, le contenu a ete regarde
+      longtemps par rapport a sa longueur, et il a ete regarde longtemps tout
+      court. Un reel de 6 s vu trois fois en dit plus qu'un reel de 60 s
+      abandonne au tiers, mais un reel de 40 s vu jusqu'au bout reste plus
+      aimable qu'un reel de 8 s vu jusqu'au bout.
     type: logistique
-    ordonnee_origine: -5.6
+    ordonnee_origine: -2.25
     variables:
-      ratio_visionnage: 1.35
-      video_bouclee: 0.85
-      temps_visionnage_s: 0.012
+      profil_ouvert: 1.10              # on a ete voir qui c'est : interet declare
+      ratio_visionnage: 0.80           # part vue, depasse 1 au revisionnage
+      temps_visionnage_s: 0.022        # regarder longtemps, en absolu
+      video_bouclee: 0.36
+      contenu_dans_niche: 0.35         # le compte aime ce qui le niche
     modulateurs:
       - type: paliers
         par: jour_protocole
         paliers:
           - {jusqua: 3, facteur: 0.0}     # aucun like avant le jour 3
-          - {jusqua: 5, facteur: 0.4}
-          - {jusqua: 8, facteur: 0.7}
+          - {jusqua: 5, facteur: 0.45}    # J3 et J4 : montee
+          - {jusqua: 8, facteur: 0.75}    # J5 a J7
         sinon: 1.0
-    borne: {min: 0.0, max: 0.11}
+    borne: {min: 0.0, max: 0.85}
+
+  # L'enregistrement est prive et rare. Il suit l'interet deja manifeste :
+  # on enregistre ce qu'on vient d'aimer, ou ce dont on est alle voir l'auteur.
+  p_sauvegarder_contenu:
+    type: cas
+    cas:
+      - {si: "contenu_aime et profil_ouvert", valeur: 0.18}
+      - {si: "contenu_aime", valeur: 0.07}
+      - {si: "profil_ouvert", valeur: 0.05}
+    sinon: 0.004
 
   # Client : "souvent quand une video a pas mal de stat aller regarder le profil".
   p_visiter_profil:
@@ -288,11 +328,29 @@ modeles_probabilite:
         valeur: 0.30
     sinon: 0.0
 
-  # Client : "1 a 2 reels grand max, cela de temps en temps et pas chaque jour".
-  p_partager_reel:
+  # REPUBLIER, c'est le bouton Repost : le contenu rejoint l'onglet Reposts du
+  # profil du compte et peut apparaitre chez ses abonnes. C'est le SEUL partage
+  # retenu : l'envoi en message a ete retire le 2026-09-15. Le repost porte donc
+  # la consigne du client, "partager 1 a 2 reels grand max, de temps en temps et
+  # pas chaque jour" : le quota tient la rarete, la probabilite porte le biais
+  # d'interet. On republie ce qu'on a aime, ou dont on est alle voir l'auteur.
+  # Toujours SANS texte : voir `republier_avec_texte` dans les interdictions. Le
+  # bouton manque sur un contenu prive, sur un repost, ou quand l'auteur a
+  # desactive les reposts : l'executeur doit le tolerer sans erreur.
+  p_republier_contenu:
+    type: cas
+    cas:
+      - {si: "contenu_aime et profil_ouvert", valeur: 0.07}
+      - {si: "contenu_aime", valeur: 0.02}
+      - {si: "profil_ouvert", valeur: 0.015}
+    sinon: 0.0
+
+  # Client : "une note Instagram a poster rarement, avec une musique". Tiree a
+  # chaque passage dans la boite de messages, ou vivent les notes. Le quota sur
+  # 24 heures et le quota hebdomadaire tiennent la rarete.
+  p_publier_note:
     type: constante
-    valeur: 0.035
-    borne: {min: 0.0, max: 0.05}
+    valeur: 0.40
 
   # Client : "repondre a des stories de filles seulement, rare et occasionnel".
   p_reagir_story:
@@ -307,13 +365,17 @@ modeles_probabilite:
     valeur: 0.004
 
   # Client : "remonter sur une video deja vue, par exemple un element scrolle trop vite".
+  # Seulement apres un VRAI zapping, jamais au hasard. C'est ce qui garantit que
+  # le reel retrouve n'a pu etre ni aime ni enregistre, puisque la garde "pas
+  # passe trop vite" l'interdisait : le moteur ne garde pas la memoire de chaque
+  # reel, et pouvait sinon aimer deux fois le meme.
   p_retour_arriere:
     description: le regret de zapping
     type: cas
     cas:
       - {si: "precedent_temps_visionnage_s < 1.2", valeur: 0.13}
       - {si: "precedent_temps_visionnage_s < 2.5", valeur: 0.05}
-    sinon: 0.004
+    sinon: 0.0
 
   # DERIVE DU MELANGE DE FORMATS DANS LE FIL.
   # Instagram ne classe pas par format : "Instagram ranks every post by how each
@@ -356,17 +418,14 @@ modeles_probabilite:
       - {jusqua: 9, valeur: 0.09}
     sinon: 0.08
 
-  p_ouvrir_recherche:
-    type: paliers
-    variable: jour_protocole
-    paliers:
-      - {jusqua: 3, valeur: 0.10}
-    sinon: 0.30
-
 # ---------------------------------------------------------------------------
 # Contraintes de variabilite : les "jamais la meme chose" du client
 # ---------------------------------------------------------------------------
 contraintes:
+  # Seule la contrainte sur minutes_par_jour est appliquee, par le plan de
+  # journee. Les trois autres de non_repetition sont declarees et validees, pas
+  # appliquees : travail restant de V1. decorrelation_flotte vise V5 et suppose
+  # un registre partage entre comptes.
   non_repetition:
     # Client : "jamais 15min, re 15min, re 15min".
     # Fenetre a 3 et non 4 : mesure a 25 % de relachements a 4 jours.
@@ -385,6 +444,8 @@ contraintes:
 # ---------------------------------------------------------------------------
 # Politique de selection des gestes. Aucune cinematique ici.
 # ---------------------------------------------------------------------------
+# Declaree pour les versions suivantes. Seule categorie_vitesse est lue en V1,
+# par le moteur, pour etiqueter les gestes du journal.
 gestes:
   source: base_gestes
   cles_de_filtrage: [type_geste, heure_locale, activite, categorie_vitesse]
@@ -417,34 +478,44 @@ gestes:
 # ---------------------------------------------------------------------------
 quotas:
   follows_jour:
-    compteur: abonnement
     fenetre: "1d"
     maximum: {ref: distributions.follows_par_jour}
-    a_saturation: ignorer_action
 
+  # Filet de securite, pas regulateur : la probabilite fait le volume. Le
+  # plafond est cale au-dessus des journees ordinaires pour ne couper que les
+  # journees exceptionnelles. Un plafond qui mord tous les jours transformerait
+  # "20 a 30 % des reels" en "N likes puis plus rien", ce qui est un motif.
   likes_jour:
-    compteur: like
     fenetre: "1d"
-    maximum: {type: categorielle, valeurs: {3: 0.25, 4: 0.30, 5: 0.28, 6: 0.17}}
-    a_saturation: ignorer_action
+    maximum: {type: normale_tronquee, moyenne: 26, ecart_type: 4, min: 21, max: 34}
+
+  sauvegardes_jour:
+    fenetre: "1d"
+    maximum: {type: categorielle, valeurs: {2: 0.20, 3: 0.35, 4: 0.30, 5: 0.15}}
 
   likes_commentaire_semaine:
-    compteur: like_commentaire
     fenetre: "1w"
     maximum: {type: categorielle, valeurs: {0: 0.35, 1: 0.25, 2: 0.25, 3: 0.15}}
-    a_saturation: ignorer_action
 
-  partages_jour:
-    compteur: partage
+  reposts_jour:
     fenetre: "1d"
-    maximum: {type: categorielle, valeurs: {0: 0.55, 1: 0.32, 2: 0.13}}
-    a_saturation: ignorer_action
+    maximum: {type: categorielle, valeurs: {0: 0.62, 1: 0.30, 2: 0.08}}
+
+  # Une note vit 24 heures et une nouvelle remplace l'ancienne. La fenetre se
+  # compte donc en HEURES et non en jours : une note du soir bloque encore le
+  # lendemain matin. Et plus de trois sur sept jours glissants ne serait plus
+  # "rarement".
+  notes_24h:
+    fenetre: "24h"
+    maximum: 1
+
+  notes_semaine:
+    fenetre: "1w"
+    maximum: {type: categorielle, valeurs: {1: 0.35, 2: 0.45, 3: 0.20}}
 
   reactions_story_jour:
-    compteur: reaction_story
     fenetre: "1d"
     maximum: {type: categorielle, valeurs: {0: 0.45, 1: 0.35, 2: 0.20}}
-    a_saturation: ignorer_action
 
 # ---------------------------------------------------------------------------
 # Arbres de comportement
@@ -468,7 +539,7 @@ activites:
           consomme_du_temps: false
           memoriser: reel
 
-        # COMMENT le reel est regarde. Cinq comportements exclusifs, et non
+        # COMMENT le reel est regarde. Six branches exclusives, et non
         # une duree tiree dans le vide suivie d'un nombre de boucles. Les
         # branches de revisionnage sont gardees par la longueur du reel :
         # un reel long n'est presque jamais revu.
@@ -564,19 +635,36 @@ activites:
         iteration:
           sequence:
             - sous_activite: visionner_reel
-            - action: aimer_contenu
-              requiert_capacite: aimer_contenu
-              probabilite: {ref: modeles_probabilite.p_aimer_contenu}
-              quotas: [likes_jour]
+            # L'ORDRE PORTE LE BIAIS D'INTERET. On ouvre le profil de ce qui
+            # intrigue, on revient sur le reel, et c'est la qu'on aime,
+            # enregistre ou republie. Chaque etape lit les precedentes.
             - sous_activite: explorer_profil
               requiert_capacite: visiter_profil
               probabilite: {ref: modeles_probabilite.p_visiter_profil}
-            - action: partager_reel
-              requiert_capacite: partager_reel
-              probabilite: {ref: modeles_probabilite.p_partager_reel}
-              quotas: [partages_jour]
+            # "Pas passe trop vite" : au moins 3 s dessus, et soit la moitie du
+            # reel, soit 10 s. Les 3 s sont le seuil qu'Instagram documente comme
+            # signal NEGATIF de visionnage (fiche Reels Chaining, 2025-11-11).
+            # Meme garde sur toutes les actions d'interet.
+            - action: aimer_contenu
+              requiert_capacite: aimer_contenu
+              si: "temps_visionnage_s >= 3 et (ratio_visionnage >= 0.5 ou temps_visionnage_s >= 10)"
+              probabilite: {ref: modeles_probabilite.p_aimer_contenu}
+              quotas: [likes_jour]
+              effets: {contenu_aime: true}
+            - action: sauvegarder_contenu
+              requiert_capacite: sauvegarder_contenu
+              si: "temps_visionnage_s >= 3 et (ratio_visionnage >= 0.5 ou temps_visionnage_s >= 10)"
+              probabilite: {ref: modeles_probabilite.p_sauvegarder_contenu}
+              quotas: [sauvegardes_jour]
+            - action: republier_contenu
+              requiert_capacite: republier_contenu
+              si: "temps_visionnage_s >= 3 et (ratio_visionnage >= 0.5 ou temps_visionnage_s >= 10)"
+              probabilite: {ref: modeles_probabilite.p_republier_contenu}
+              quotas: [reposts_jour]
+            # Il faut un reel AVANT celui-ci sur la surface : le premier compte
+            # est le sien, pose des son chargement.
             - sous_activite: retour_arriere
-              si: "memoire_taille >= 1"
+              si: "memoire_taille >= 2"
               probabilite: {ref: modeles_probabilite.p_retour_arriere}
             - action: scroller_reel_suivant
               geste: {type_geste: swipe_vertical_haut}
@@ -596,7 +684,9 @@ activites:
     description: client, "aller regarder le profil, ses stories a la une, ses posts recents"
     ecran: profil
     entree:
-      - {action: ouvrir_profil_auteur, requiert_capacite: visiter_profil}
+      - action: ouvrir_profil_auteur
+        requiert_capacite: visiter_profil
+        effets: {profil_ouvert: true}
     corps:
       sequence:
         - action: regarder_stories_a_la_une
@@ -618,8 +708,12 @@ activites:
           requiert_capacite: aimer_commentaire
           probabilite: {ref: modeles_probabilite.p_aimer_commentaire}
           quotas: [likes_commentaire_semaine]
+        # Suivre un compte deja suivi le desabonnerait : c'est le meme bouton.
+        # Client : "espacer aussi le moment ou le bot s'abonne aux gens". Le
+        # delai est tire a chaque abonnement et vaut aussi d'une session a l'autre.
         - action: suivre_compte
           requiert_capacite: suivre_compte
+          si: "non deja_abonne"
           probabilite: {ref: modeles_probabilite.p_suivre_apres_profil}
           quotas: [follows_jour]
           delai_depuis_precedent_min: {ref: distributions.delai_entre_follows_min}
@@ -627,26 +721,42 @@ activites:
       - {action: revenir_en_arriere}
 
   retour_arriere:
-    description: client, "remonter sur une video deja vue, scrollee trop vite"
+    description: >-
+      Client, "remonter sur une video deja vue, scrollee trop vite". On ne remonte
+      que d'UN reel : celui qu'on vient de zapper, le seul dont on sait qu'il a ete
+      passe trop vite. Remonter plus loin tomberait sur des reels deja regardes,
+      voire deja aimes, que le moteur ne sait pas reconnaitre.
     ecran: reels
     corps:
       sequence:
         - action: scroller_reel_precedent
           geste: {type_geste: swipe_vertical_bas, categorie_vitesse: rapide}
-          repetitions: {ref: distributions.profondeur_retour_arriere}
+        # `memoriser` remet le temps de visionnage a zero. Sans lui, le temps
+        # passe sur le reel qu'on quitte s'ajoutait a celui qu'on retrouve, et
+        # le ratio vu du reel revu etait gonfle d'autant.
         - action: charger_reel
           duree: {ref: distributions.duree_contenu_s}
           variable_sortie: duree_contenu_s
           consomme_du_temps: false
+          memoriser: reel
         - action: regarder_reel
           duree: {ref: distributions.fraction_fin_nette}
           duree_fraction_de: duree_contenu_s
           variable_cumul: temps_visionnage_s
         - action: aimer_contenu
           requiert_capacite: aimer_contenu
+          si: "temps_visionnage_s >= 3 et (ratio_visionnage >= 0.5 ou temps_visionnage_s >= 10)"
           probabilite: {ref: modeles_probabilite.p_aimer_contenu}
           quotas: [likes_jour]
-    reprendre_ou_on_en_etait: true
+          effets: {contenu_aime: true}
+    # Pour repartir, on repasse d'abord sur le reel qu'on venait de quitter, deja
+    # vu. C'est le balayage suivant de defiler_reels qui atteint un reel neuf.
+    # La memoire est remise a zero : le reel suivant ne peut pas declencher un
+    # nouveau retour, qui viserait le reel repasse, deja regarde et peut-etre aime.
+    sortie:
+      - action: repasser_reel_deja_vu
+        geste: {type_geste: swipe_vertical_haut, categorie_vitesse: rapide}
+        effets: {memoire_taille: 0}
 
   recherche_thematique:
     description: client, "aller dans la barre de recherche et ecrire #infirmiere"
@@ -733,16 +843,72 @@ activites:
                         duree_fraction_de: duree_contenu_s
                         variable_cumul: temps_visionnage_s
 
-            - action: aimer_contenu
-              requiert_capacite: aimer_contenu
-              probabilite: {ref: modeles_probabilite.p_aimer_contenu}
-              quotas: [likes_jour]
             - sous_activite: explorer_profil
               requiert_capacite: visiter_profil
               probabilite: {ref: modeles_probabilite.p_visiter_profil}
+            - action: aimer_contenu
+              requiert_capacite: aimer_contenu
+              si: "temps_visionnage_s >= 3 et (ratio_visionnage >= 0.5 ou temps_visionnage_s >= 10)"
+              probabilite: {ref: modeles_probabilite.p_aimer_contenu}
+              quotas: [likes_jour]
+              effets: {contenu_aime: true}
+            - action: sauvegarder_contenu
+              requiert_capacite: sauvegarder_contenu
+              si: "temps_visionnage_s >= 3 et (ratio_visionnage >= 0.5 ou temps_visionnage_s >= 10)"
+              probabilite: {ref: modeles_probabilite.p_sauvegarder_contenu}
+              quotas: [sauvegardes_jour]
+            # Instagram permet le repost des reels ET des publications du fil.
+            - action: republier_contenu
+              requiert_capacite: republier_contenu
+              si: "temps_visionnage_s >= 3 et (ratio_visionnage >= 0.5 ou temps_visionnage_s >= 10)"
+              probabilite: {ref: modeles_probabilite.p_republier_contenu}
+              quotas: [reposts_jour]
             - action: scroller_fil_suivant
               geste: {type_geste: swipe_vertical_haut}
               pause_apres: {ref: distributions.pause_courte_s}
+
+  consulter_messages:
+    description: >-
+      La boite de messages. Un compte neuf n'y a presque aucune conversation,
+      mais un humain l'ouvre quand meme, et c'est la que vivent les notes : la
+      rangee de bulles en haut de l'ecran, dont la sienne.
+    ecran: messages
+    entree:
+      - {action: aller_onglet_messages, requiert_capacite: naviguer_messages}
+    corps:
+      sequence:
+        - action: parcourir_notes
+          duree: {ref: distributions.duree_coup_oeil_messages_s}
+        - sous_activite: publier_note
+          requiert_capacite: publier_note
+          probabilite: {ref: modeles_probabilite.p_publier_note}
+          quotas: [notes_24h, notes_semaine]
+    sortie:
+      - {action: quitter_messages}
+
+  publier_note:
+    description: >-
+      Client : "une note Instagram a poster rarement, avec une musique dans les
+      recommandations". Note MUSICALE et sans texte : la musique est prise dans
+      les suggestions d'Instagram, jamais recherchee par titre. Sans texte parce
+      qu'un texte suppose de la generation, hors perimetre V1. DEUX POINTS A
+      VALIDER SUR TELEPHONE, aucune source ne les garantit : qu'Instagram accepte
+      une note musicale au champ texte vide, et le nom de la liste de musiques
+      suggerees. Une note ne se montre qu'aux abonnes reciproques ou aux amis
+      proches : pour un compte neuf, elle n'a presque aucun public.
+    ecran: creation_note
+    entree:
+      - {action: ouvrir_creation_note}
+    corps:
+      sequence:
+        - action: ouvrir_selecteur_musique
+        - action: ecouter_extrait_suggere
+          repetitions: {ref: distributions.nb_extraits_ecoutes}
+          duree: {ref: distributions.duree_ecoute_extrait_s}
+        - action: choisir_musique_suggeree
+        - action: partager_note
+          requiert_capacite: publier_note
+          quotas: [notes_24h, notes_semaine]
 
 # ---------------------------------------------------------------------------
 # Plans de journee : le budget quotidien decoupe en sessions
@@ -757,18 +923,23 @@ plans_journee:
     creneaux_autorises: [matin, midi, apres_midi, soir]
     enchainement:
       type: markov
-      max_activites: 4
+      max_activites: 60        # garde-fou : la session dure le temps planifie
+      # La boite de messages reste un detour bref : on y passe, on n'y reste pas,
+      # et on n'y revient jamais deux fois de suite.
       etat_initial:
-        parcourir_reels: 0.55
-        parcourir_fil: 0.30
-        recherche_thematique: 0.15
+        parcourir_reels: 0.53
+        parcourir_fil: 0.29
+        recherche_thematique: 0.14
+        consulter_messages: 0.04
       transitions:
         parcourir_reels:
-          {parcourir_reels: 0.45, parcourir_fil: 0.30, recherche_thematique: 0.25}
+          {parcourir_reels: 0.42, parcourir_fil: 0.29, recherche_thematique: 0.23, consulter_messages: 0.06}
         parcourir_fil:
-          {parcourir_reels: 0.52, parcourir_fil: 0.28, recherche_thematique: 0.20}
+          {parcourir_reels: 0.49, parcourir_fil: 0.26, recherche_thematique: 0.19, consulter_messages: 0.06}
         recherche_thematique:
-          {parcourir_reels: 0.66, parcourir_fil: 0.24, recherche_thematique: 0.10}
+          {parcourir_reels: 0.63, parcourir_fil: 0.22, recherche_thematique: 0.09, consulter_messages: 0.06}
+        consulter_messages:
+          {parcourir_reels: 0.60, parcourir_fil: 0.30, recherche_thematique: 0.10}
 
   decouverte:
     description: jours 1 et 2, consommation seule, sans recherche de niche
@@ -780,19 +951,11 @@ plans_journee:
     creneaux_autorises: [matin, midi, apres_midi, soir]
     enchainement:
       type: markov
-      max_activites: 3
+      max_activites: 60        # garde-fou : la session dure le temps planifie
       etat_initial: {parcourir_reels: 0.60, parcourir_fil: 0.40}
       transitions:
         parcourir_reels: {parcourir_reels: 0.50, parcourir_fil: 0.50}
         parcourir_fil: {parcourir_reels: 0.60, parcourir_fil: 0.40}
-
-plans_session:
-  ordinaire:
-    nom: ordinaire
-    demarrage:
-      - {action: ouvrir_application, consomme_du_temps: true}
-    cloture:
-      - {action: fermer_application, consomme_du_temps: false}
 
 # ---------------------------------------------------------------------------
 # LE PROGRAMME. Traduction directe du protocole client J0 a J11.
@@ -806,6 +969,7 @@ programme:
     repos: true
     actions_uniques: [enregistrer_compte]
     interdits_explicites: [definir_photo_profil, suivre_compte]
+    # Declaree, pas appliquee en V1 : affichee par le demonstrateur seulement.
     contrainte_telephone: {delai_min_depuis_derniere_creation_h: 48}
 
   - jour: 1
@@ -813,7 +977,6 @@ programme:
       Consommation seule. Aucun follow, aucun like, aucune reaction.
       Action unique du jour : pseudo et nom d'utilisateur.
     plan_journee: decouverte
-    plan_session: ordinaire
     orientation: audience_generaliste
     capacites: [naviguer_fil, naviguer_reels, rechercher_theme_general]
     actions_uniques: [definir_pseudo, definir_nom_utilisateur]
@@ -826,7 +989,8 @@ programme:
   - jour: 3
     description: >-
       Debut du nichage. Recherche de hashtags et de profils connus, visites de
-      profils, 1 a 3 abonnements, likes rares. Premiere publication.
+      profils, 1 a 3 abonnements, premiers likes et enregistrements. Premiere
+      publication.
     herite_de: 2
     plan_journee: standard
     orientation: niche_modele
@@ -839,14 +1003,17 @@ programme:
       - consulter_abonnements
       - suivre_compte
       - aimer_contenu
-    quotas_actifs: [follows_jour, likes_jour]
+      - sauvegarder_contenu
+      - naviguer_messages
+    quotas_actifs: [follows_jour, likes_jour, sauvegardes_jour]
+    # Declarees, pas executees en V1 : aucun publicateur n'est encore ecrit.
     publications: [post_du_jour, story_modele, story_lifestyle]
 
   - jour: 4
-    description: identique au jour 3, plus le partage de reels
+    description: identique au jour 3, plus le repost et les notes musicales
     herite_de: 3
-    capacites_ajoutees: [partager_reel]
-    quotas_actifs_ajoutes: [partages_jour]
+    capacites_ajoutees: [republier_contenu, publier_note]
+    quotas_actifs_ajoutes: [reposts_jour, notes_24h, notes_semaine]
 
   - jour: 5
     description: identique au jour 4, plus les reactions aux stories
@@ -884,7 +1051,10 @@ programme:
 # ---------------------------------------------------------------------------
 maintien:
   herite_de: 11
-  capacites_retirees: [partager_reel, reagir_story]
+  # Client : "grandement baisser voire arreter : partager reels, commenter
+  # stories". Le repost est le partage retenu, il s'arrete donc ici.
+  capacites_retirees: [republier_contenu, reagir_story]
+  # Declare pour les versions suivantes, non lu en V1.
   publications_par_jour:
     avant_1000_abonnes: [carrousel, reel]
     apres_1000_abonnes: [reel_test, reel, reel]
@@ -894,11 +1064,13 @@ maintien:
 # ---------------------------------------------------------------------------
 profils:
   prudent:
-    description: montee plus lente, un seul abonnement par jour
+    description: montee plus lente, un a deux abonnements par jour, likes environ divises par deux
     surcharges:
       distributions.follows_par_jour.valeurs: {1: 0.70, 2: 0.30}
-      modeles_probabilite.p_aimer_contenu.borne.max: 0.07
+      modeles_probabilite.p_aimer_contenu.ordonnee_origine: -3.45
 
+# Declarees pour les versions suivantes : aucun bras n'est tire a l'ouverture de
+# session. charger_regles(variante=...) applique un bras nomme.
 variantes:
   actives: false
   bras: []

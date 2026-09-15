@@ -20,10 +20,16 @@ from typing import Annotated, Any, Literal
 
 from pydantic import ConfigDict, Field, model_validator
 
+from insta_sender.comportement.contraintes import (
+    ContrainteDisjonction,
+    ContrainteEcartMin,
+    ContrainteProfilDifferent,
+)
 from insta_sender.comportement.distributions import Dirichlet, Loi
 from insta_sender.scenario.modeles import (
     Base,
     CategorielleConditionnelle,
+    ModeleBase,
     ModeleProbabilite,
     Probabilite,
     Reference,
@@ -48,10 +54,8 @@ class Meta(Base):
 
     nom: str
     version: str
-    auteur: str | None = None
     description: str | None = None
     langue_interface: str = "en"
-    graine_par_defaut: int | None = None
 
 
 # ---------------------------------------------------------------------------
@@ -69,11 +73,10 @@ class Creneau(Base):
 
 
 class Chronotype(Base):
-    """Personnalite horaire d'un compte : quand il est actif, et a quel rythme."""
+    """Personnalite horaire d'un compte : a quels moments de la journee il est actif."""
 
     description: str | None = None
     poids_creneaux: dict[str, float]
-    biais_vitesse: int = Field(ge=-2, le=2, default=0)
 
 
 # ---------------------------------------------------------------------------
@@ -81,40 +84,20 @@ class Chronotype(Base):
 # ---------------------------------------------------------------------------
 
 
-class ContrainteEcartMinDecl(Base):
-    """Declaration : la valeur doit differer d'au moins N des K dernieres."""
-
-    cle: str
-    mode: Literal["ecart_min"]
-    fenetre_jours: int = Field(gt=0)
-    ecart_min: float = Field(gt=0)
-
-
-class ContrainteProfilDecl(Base):
-    """Declaration : la repartition ne doit pas reproduire celle des K derniers jours."""
-
-    cle: str
-    mode: Literal["profil_different"]
-    fenetre_jours: int = Field(gt=0)
-    ecart_min: float = Field(gt=0, default=0.35)
-
-
-class ContrainteDisjointeDecl(Base):
-    """Declaration : l'ensemble tire ne croise aucun ensemble des comptes freres."""
-
-    cle: str
-    mode: Literal["disjoint"]
-    fenetre_jours: int = Field(gt=0)
-
-
+# Les classes declarees sont celles de la couche comportement, qui appliquent la
+# contrainte. Les redeclarer ici dupliquait chaque champ et chaque borne.
 ContrainteDecl = Annotated[
-    ContrainteEcartMinDecl | ContrainteProfilDecl | ContrainteDisjointeDecl,
+    ContrainteEcartMin | ContrainteProfilDifferent | ContrainteDisjonction,
     Field(discriminator="mode"),
 ]
 
 
 class Contraintes(Base):
-    """Les deux familles : dans le temps pour un compte, entre comptes du parc."""
+    """Les deux familles : dans le temps pour un compte, entre comptes du parc.
+
+    Seule la non-repetition du budget de minutes est appliquee, par `plan_journee`.
+    Le reste est declare et valide, pas applique.
+    """
 
     non_repetition: list[ContrainteDecl] = Field(default_factory=list)
     decorrelation_flotte: list[ContrainteDecl] = Field(default_factory=list)
@@ -158,21 +141,32 @@ class Quota(Base):
     Deux ajouts par rapport au prototype, tous deux exiges par le protocole client.
 
     La fenetre accepte les jours et les semaines, parce que "deux a trois likes de
-    commentaire par semaine grand maximum" ne s'ecrit pas en heures.
+    commentaire par semaine grand maximum" ne s'ecrit pas en heures. Elle accepte
+    aussi les heures, qui se comptent a la minute pres : une note vit 24 heures,
+    pas une journee calendaire.
 
     Le maximum peut etre tire dans une loi plutot que fixe. Un plafond toujours
     identique est un motif reconnaissable ; un plafond tire ne l'est pas.
+
+    Une action dont le quota est atteint n'est pas emise, et le journal dit pourquoi.
     """
 
-    compteur: str
-    fenetre: str = Field(pattern=r"^\d+(m|h|d|w)$")
+    fenetre: str = Field(pattern=r"^[1-9]\d*(m|h|d|w)$")
     maximum: int | LoiOuRef
-    a_saturation: Literal["ignorer_action", "desactiver_action", "terminer_session", "ralentir"]
 
     def duree_minutes(self) -> int:
         """Convertit la fenetre declaree en minutes."""
         nombre, unite = int(self.fenetre[:-1]), self.fenetre[-1]
         return nombre * {"m": 1, "h": 60, "d": 1440, "w": 10080}[unite]
+
+    def en_jours(self) -> int | None:
+        """Longueur en jours du protocole, ou None si la fenetre se compte en temps.
+
+        "1d" et "1w" comptent des journees du compte. "24h" et "90m" comptent des
+        minutes, meme a cheval sur deux jours.
+        """
+        nombre, unite = int(self.fenetre[:-1]), self.fenetre[-1]
+        return {"d": nombre, "w": 7 * nombre}.get(unite)
 
 
 # ---------------------------------------------------------------------------
@@ -217,7 +211,6 @@ class Noeud(Base):
     variable_sortie: str | None = None
     effets: dict[str, Any] = Field(default_factory=dict)
     memoriser: str | None = None
-    parametres: dict[str, Any] = Field(default_factory=dict)
     enchainer: list[Noeud] = Field(default_factory=list)
     consomme_du_temps: bool = True
 
@@ -241,17 +234,10 @@ class Noeud(Base):
 
 
 class Boucle(Base):
-    """Repetition bornee, avec condition d'arret optionnelle."""
+    """Repetition dont le nombre d'iterations est tire dans une loi."""
 
     nb_iterations: LoiOuRef
-    condition_arret: str | None = None
     iteration: Noeud
-
-    @model_validator(mode="after")
-    def _condition_compilable(self) -> Boucle:
-        if self.condition_arret is not None:
-            expression(self.condition_arret)
-        return self
 
 
 class Branche(Base):
@@ -288,14 +274,13 @@ class Activite(Base):
     entree: list[Noeud] = Field(default_factory=list)
     corps: Noeud | None = None
     sortie: list[Noeud] = Field(default_factory=list)
-    reprendre_ou_on_en_etait: bool = False
 
 
 Noeud.model_rebuild()
 
 
 # ---------------------------------------------------------------------------
-# 6. Plan de journee et plan de session
+# 6. Plan de journee
 # ---------------------------------------------------------------------------
 
 
@@ -326,15 +311,6 @@ class PlanJournee(Base):
     enchainement: EnchainementMarkov
 
 
-class PlanSession(Base):
-    """Ce qui se passe a l'interieur d'une session."""
-
-    nom: str
-    description: str | None = None
-    demarrage: list[Noeud] = Field(default_factory=list)
-    cloture: list[Noeud] = Field(default_factory=list)
-
-
 # ---------------------------------------------------------------------------
 # 7. Le programme, calendrier J0 a J11
 # ---------------------------------------------------------------------------
@@ -361,7 +337,6 @@ class JourProgramme(Base):
     herite_de: int | None = None
     repos: bool = False
     plan_journee: str | None = None
-    plan_session: str | None = None
     orientation: str | None = None
 
     capacites: list[str] | None = None
@@ -370,6 +345,7 @@ class JourProgramme(Base):
 
     actions_uniques: list[str] = Field(default_factory=list)
     interdits_explicites: list[str] = Field(default_factory=list)
+    """Actions a ne pas faire ce jour-la. Le chargeur refuse qu'elles y soient debloquees."""
 
     quotas_actifs: list[str] | None = None
     quotas_actifs_ajoutes: list[str] = Field(default_factory=list)
@@ -400,12 +376,15 @@ class Profil(Base):
 
     description: str | None = None
     herite_de: str | None = None
-    chronotype: str | None = None
     surcharges: dict[str, Any] = Field(default_factory=dict)
 
 
 class BrasVariante(Base):
-    """Un bras d'un test A/B, tire a l'ouverture de session et journalise."""
+    """Un bras d'un test A/B.
+
+    Declare pour les versions suivantes : rien ne le tire encore a l'ouverture de
+    session. `charger_regles(variante=...)` applique un bras nomme.
+    """
 
     nom: str
     poids: float = Field(ge=0)
@@ -441,8 +420,24 @@ class ReglesWarmup(Base):
     quotas: dict[str, Quota]
     activites: dict[str, Activite]
     plans_journee: dict[str, PlanJournee]
-    plans_session: dict[str, PlanSession] = Field(default_factory=dict)
     programme: list[JourProgramme] = Field(min_length=1)
     maintien: Maintien | None = None
     profils: dict[str, Profil] = Field(default_factory=dict)
     variantes: Variantes = Variantes()
+
+
+# ---------------------------------------------------------------------------
+# 10. Resolution des renvois
+# ---------------------------------------------------------------------------
+
+
+def resoudre_loi(regles: ReglesWarmup, valeur: LoiOuRef) -> Loi:
+    """Resout une loi ecrite sur place, ou un renvoi vers `distributions`."""
+    if isinstance(valeur, Reference):
+        return regles.distributions[valeur.ref.partition(".")[2]]
+    return valeur
+
+
+def resoudre_modele(regles: ReglesWarmup, renvoi: Reference) -> ModeleBase:
+    """Resout un renvoi vers `modeles_probabilite`."""
+    return regles.modeles_probabilite[renvoi.ref.partition(".")[2]]

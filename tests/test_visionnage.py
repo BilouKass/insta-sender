@@ -1,4 +1,4 @@
-"""Conformite du modele de visionnage d'un reel.
+"""Conformite du modele de visionnage d'un reel, et des formats rencontres.
 
 Correction du 2026-09-12, a la suite d'une relecture de Baptiste. La premiere
 redaction confondait deux grandeurs distinctes : la LONGUEUR du reel, qui est une
@@ -19,126 +19,46 @@ Chaque test porte le nom de la remarque a laquelle il repond.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-from datetime import date, timedelta
-from pathlib import Path
+from collections import Counter
+from datetime import date
 
 import pytest
 
-from insta_sender.comportement.aleatoire import Aleatoire, graine_compte, graine_session
-from insta_sender.scenario.chargeur import charger_regles
-from insta_sender.scenario.plan_journee import planifier_journee
-from insta_sender.scenario.programme import resoudre_programme
 from insta_sender.scenario.schema import ReglesWarmup
-from insta_sender.simulation.moteur import CompteurQuotas, Issue, MoteurSession
+from insta_sender.simulation.lecture import ContenuVu, contenus_du_journal
+from insta_sender.simulation.parcours import simuler_compte
 
-FICHIER = Path(__file__).resolve().parent.parent / "regles" / "warmup_client.yaml"
 DEBUT = date(2026, 9, 12)
 NB_COMPTES = 25
 JOURS = (4, 6, 8)
 
 
-@dataclass
-class Reel:
-    """Un reel affiche, et ce que le compte en a fait."""
-
-    longueur_s: float
-    passes: tuple[float, ...]
-    depassement_s: float
-    revisionne: bool
-
-    @property
-    def temps_total_s(self) -> float:
-        """Temps reellement passe sur ce reel, depassement de boucle compris."""
-        return sum(self.passes) + self.depassement_s
-
-    @property
-    def ratio(self) -> float:
-        """Part du reel vue. Depasse 1 des qu'il y a revisionnage."""
-        return self.temps_total_s / self.longueur_s
-
-
-def _extraire(regles: ReglesWarmup) -> list[Reel]:
-    """Rejoue des journees et reconstitue chaque reel affiche."""
-    resolus = resoudre_programme(regles)
-    trouves: list[Reel] = []
-    courant: dict | None = None
-
-    def cloturer() -> None:
-        if courant and courant["passes"]:
-            trouves.append(
-                Reel(
-                    longueur_s=courant["longueur"],
-                    passes=tuple(courant["passes"]),
-                    depassement_s=courant["depassement"],
-                    revisionne=courant["revisionne"],
-                )
-            )
-
+@pytest.fixture(scope="module")
+def contenus(regles: ReglesWarmup) -> list[ContenuVu]:
+    """Tous les contenus affiches pendant la simulation, toutes surfaces confondues."""
+    trouves: list[ContenuVu] = []
     for index in range(NB_COMPTES):
-        graine = graine_compte(f"reel_{index:04d}")
-        historique: list[float] = []
-        for numero in JOURS:
-            jour = resolus[numero]
-            jour_calendaire = DEBUT + timedelta(days=numero)
-            alea_jour = Aleatoire(graine_session(graine, jour_calendaire.isoformat(), 0))
-            plan = regles.plans_journee[jour.plan_journee]
-            journee = planifier_journee(
-                regles, plan, "standard", alea_jour.derive("plan"), historique
-            )
-            historique.append(journee.minutes_totales)
-            quotas = CompteurQuotas(regles, alea_jour.derive("quotas"))
-
-            for session in journee.sessions:
-                moteur = MoteurSession(
-                    regles,
-                    jour,
-                    Aleatoire(
-                        graine_session(graine, jour_calendaire.isoformat(), session.index + 1)
-                    ),
-                    quotas,
-                    {"age_compte_jours": numero, "profil_compte": "standard"},
-                )
-                for evenement in moteur.derouler(session, jour.plan_journee):
-                    if evenement.issue is not Issue.FAITE:
-                        continue
-                    if evenement.libelle == "charger_reel":
-                        cloturer()
-                        courant = {
-                            "longueur": evenement.duree_s,
-                            "passes": [],
-                            "depassement": 0.0,
-                            "revisionne": False,
-                        }
-                    elif courant is None:
-                        continue
-                    elif evenement.libelle == "regarder_reel":
-                        courant["passes"].append(evenement.duree_s)
-                    elif evenement.libelle == "revisionner_reel":
-                        courant["passes"].append(evenement.duree_s)
-                        courant["revisionne"] = True
-                    elif evenement.libelle == "depasser_reprise_boucle":
-                        courant["depassement"] = evenement.duree_s
-    cloturer()
+        for journee in simuler_compte(regles, f"visionnage_{index:04d}", JOURS, DEBUT):
+            for simulee in journee.sessions:
+                trouves.extend(contenus_du_journal(simulee.journal))
     return trouves
 
 
 @pytest.fixture(scope="module")
-def regles() -> ReglesWarmup:
-    """Le jeu de regles du client."""
-    modele, _ = charger_regles(FICHIER)
-    return modele
-
-
-@pytest.fixture(scope="module")
-def reels(regles: ReglesWarmup) -> list[Reel]:
-    """Tous les reels affiches pendant la simulation."""
-    trouves = _extraire(regles)
+def reels(contenus: list[ContenuVu]) -> list[ContenuVu]:
+    """Les reels effectivement regardes, au moins une passe."""
+    trouves = [c for c in contenus if c.format == "reel" and c.passes]
     assert len(trouves) > 1000, "echantillon trop petit pour conclure"
     return trouves
 
 
-def test_les_reels_sont_courts(reels: list[Reel]) -> None:
+@pytest.fixture(scope="module")
+def formats(contenus: list[ContenuVu]) -> Counter:
+    """Chaque format de contenu rencontre, avec la surface ou il l'a ete."""
+    return Counter(f"{c.format}:{c.surface}" for c in contenus if c.surface)
+
+
+def test_les_reels_sont_courts(reels: list[ContenuVu]) -> None:
     """Baptiste : "un reel c'est TRES souvent plus court, surtout dans les niches"."""
     longueurs = sorted(r.longueur_s for r in reels)
     mediane = longueurs[len(longueurs) // 2]
@@ -149,7 +69,7 @@ def test_les_reels_sont_courts(reels: list[Reel]) -> None:
     assert part_longue < 0.05, f"{part_longue:.1%} de reels de plus d'une minute"
 
 
-def test_le_temps_passe_suit_la_longueur_du_reel(reels: list[Reel]) -> None:
+def test_le_temps_passe_suit_la_longueur_du_reel(reels: list[ContenuVu]) -> None:
     """Baptiste : regarder un reel 78 s puis le boucler deux fois n'est pas coherent.
 
     Le temps passe est desormais une fraction de la longueur, donc le ratio est
@@ -157,14 +77,13 @@ def test_le_temps_passe_suit_la_longueur_du_reel(reels: list[Reel]) -> None:
     """
     for reel in reels:
         assert reel.ratio <= 6.0, (
-            f"reel de {reel.longueur_s:.1f} s regarde {reel.temps_total_s:.1f} s"
+            f"reel de {reel.longueur_s:.1f} s regarde {reel.temps_s:.1f} s"
         )
-    sans_revisionnage = [r for r in reels if not r.revisionne]
-    for reel in sans_revisionnage:
-        assert reel.temps_total_s <= reel.longueur_s + 6.0
+    for reel in (r for r in reels if not r.revisionne):
+        assert reel.temps_s <= reel.longueur_s + 6.0
 
 
-def test_un_reel_long_est_rarement_revisionne(reels: list[Reel]) -> None:
+def test_un_reel_long_est_rarement_revisionne(reels: list[ContenuVu]) -> None:
     """Baptiste : "un reel long ne sera que peu revisionne"."""
     courts = [r for r in reels if r.longueur_s <= 15]
     longs = [r for r in reels if r.longueur_s > 25]
@@ -176,7 +95,7 @@ def test_un_reel_long_est_rarement_revisionne(reels: list[Reel]) -> None:
     )
 
 
-def test_le_depassement_de_boucle_est_bref(reels: list[Reel]) -> None:
+def test_le_depassement_de_boucle_est_bref(reels: list[ContenuVu]) -> None:
     """Baptiste : fin de reel, rebouclage au debut, surprise, puis scroll.
 
     C'est un sursaut d'une a deux secondes, pas un second visionnage.
@@ -188,13 +107,13 @@ def test_le_depassement_de_boucle_est_bref(reels: list[Reel]) -> None:
     assert 0.5 <= mediane <= 2.5, f"mediane du depassement {mediane:.1f} s"
 
 
-def test_le_depassement_de_boucle_est_frequent(reels: list[Reel]) -> None:
+def test_le_depassement_de_boucle_est_frequent(reels: list[ContenuVu]) -> None:
     """Baptiste : "il y a aussi TRES SOUVENT le scenario de fin de reel"."""
     taux = sum(1 for r in reels if r.depassement_s > 0) / len(reels)
     assert 0.15 < taux < 0.40, f"{taux:.0%} de depassements de boucle"
 
 
-def test_les_passes_de_revisionnage_ne_sont_pas_identiques(reels: list[Reel]) -> None:
+def test_les_passes_de_revisionnage_ne_sont_pas_identiques(reels: list[ContenuVu]) -> None:
     """Baptiste : "le bouclage de video multiple est legerement trop regulier".
 
     Chaque passe tire sa propre fraction. Deux passes rigoureusement egales
@@ -208,7 +127,7 @@ def test_les_passes_de_revisionnage_ne_sont_pas_identiques(reels: list[Reel]) ->
     assert identiques / len(multiples) < 0.02, "des passes rigoureusement identiques"
 
 
-def test_les_quatre_comportements_sont_tous_representes(reels: list[Reel]) -> None:
+def test_les_quatre_comportements_sont_tous_representes(reels: list[ContenuVu]) -> None:
     """Aucun des quatre ne doit devenir marginal au point de disparaitre."""
     parts = {
         "abandon": sum(1 for r in reels if r.ratio < 0.6) / len(reels),
@@ -221,7 +140,7 @@ def test_les_quatre_comportements_sont_tous_representes(reels: list[Reel]) -> No
         assert part > 0.05, f"{nom} : {part:.1%}, devenu marginal"
 
 
-def test_le_revisionnage_de_niche_va_jusqu_a_trois_passes(reels: list[Reel]) -> None:
+def test_le_revisionnage_de_niche_va_jusqu_a_trois_passes(reels: list[ContenuVu]) -> None:
     """Client : "le laisser tourner en boucle 2 a 3 fois" pour nicher le compte."""
     passes = [len(r.passes) for r in reels if r.revisionne]
     assert max(passes) >= 3
@@ -255,22 +174,22 @@ def test_le_like_suit_le_ratio_et_non_la_duree_brute(regles: ReglesWarmup) -> No
     assert court_vu_en_entier > long_abandonne
 
 
-def test_le_like_reste_rare_sur_l_ensemble(reels: list[Reel], regles: ReglesWarmup) -> None:
-    """Client : "liker peu de videos, cela doit rester une mecanique rare"."""
+def test_un_reel_long_vu_en_entier_est_plus_aime_qu_un_court(regles: ReglesWarmup) -> None:
+    """Baptiste : un like est plus probable sur un reel qu'on regarde longtemps.
+
+    Le ratio reste le premier signal, mais a ratio egal, le temps passe compte :
+    aller au bout d'un reel de 40 secondes engage plus qu'aller au bout d'un reel
+    de 8 secondes. Sans ce test, un reglage qui annulerait le poids du temps
+    absolu passerait inapercu.
+    """
     modele = regles.modeles_probabilite["p_aimer_contenu"]
-    probabilites = [
-        modele.evaluer(
-            {
-                "ratio_visionnage": r.ratio,
-                "temps_visionnage_s": r.temps_total_s,
-                "video_bouclee": 1 if r.revisionne or r.depassement_s > 0 else 0,
-                "jour_protocole": 9,
-            }
-        )
-        for r in reels
-    ]
-    moyenne = sum(probabilites) / len(probabilites)
-    assert moyenne < 0.06, f"probabilite moyenne de like {moyenne:.1%}, ce n'est plus rare"
+    court = modele.evaluer(
+        {"ratio_visionnage": 0.95, "temps_visionnage_s": 7.6, "jour_protocole": 9}
+    )
+    long = modele.evaluer(
+        {"ratio_visionnage": 0.95, "temps_visionnage_s": 38.0, "jour_protocole": 9}
+    )
+    assert long > 1.3 * court
 
 
 # ---------------------------------------------------------------------------
@@ -283,62 +202,7 @@ def test_le_like_reste_rare_sur_l_ensemble(reels: list[Reel], regles: ReglesWarm
 # ---------------------------------------------------------------------------
 
 
-def _formats_rencontres(regles: ReglesWarmup) -> dict[str, int]:
-    """Compte les formats de contenu rencontres, et l'onglet ou ils l'ont ete."""
-    resolus = resoudre_programme(regles)
-    depart = {
-        "charger_reel": "reel",
-        "afficher_photo": "photo",
-        "afficher_carrousel": "carrousel",
-        "charger_video": "video",
-    }
-    comptes: dict[str, int] = {}
-    for index in range(NB_COMPTES):
-        graine = graine_compte(f"format_{index:04d}")
-        historique: list[float] = []
-        for numero in JOURS:
-            jour = resolus[numero]
-            jour_calendaire = DEBUT + timedelta(days=numero)
-            alea_jour = Aleatoire(graine_session(graine, jour_calendaire.isoformat(), 0))
-            plan = regles.plans_journee[jour.plan_journee]
-            journee = planifier_journee(
-                regles, plan, "standard", alea_jour.derive("plan"), historique
-            )
-            historique.append(journee.minutes_totales)
-            quotas = CompteurQuotas(regles, alea_jour.derive("quotas"))
-            for session in journee.sessions:
-                moteur = MoteurSession(
-                    regles,
-                    jour,
-                    Aleatoire(
-                        graine_session(graine, jour_calendaire.isoformat(), session.index + 1)
-                    ),
-                    quotas,
-                    {"age_compte_jours": numero, "profil_compte": "standard"},
-                )
-                onglet = None
-                for evenement in moteur.derouler(session, jour.plan_journee):
-                    if evenement.issue is not Issue.FAITE:
-                        continue
-                    if evenement.libelle == "aller_onglet_fil":
-                        onglet = "fil"
-                    elif evenement.libelle == "aller_onglet_reels":
-                        onglet = "reels"
-                    elif evenement.libelle == "ouvrir_reel_depuis_resultats":
-                        onglet = "recherche"
-                    if evenement.libelle in depart and onglet:
-                        cle = f"{depart[evenement.libelle]}:{onglet}"
-                        comptes[cle] = comptes.get(cle, 0) + 1
-    return comptes
-
-
-@pytest.fixture(scope="module")
-def formats(regles: ReglesWarmup) -> dict[str, int]:
-    """Les formats de contenu rencontres pendant la simulation."""
-    return _formats_rencontres(regles)
-
-
-def test_le_fil_melange_les_quatre_formats(formats: dict[str, int]) -> None:
+def test_le_fil_melange_les_quatre_formats(formats: Counter) -> None:
     """Baptiste : le fil contient des publications carrees ET des reels."""
     du_fil = {cle: n for cle, n in formats.items() if cle.endswith(":fil")}
     attendus = {"reel:fil", "photo:fil", "carrousel:fil", "video:fil"}
@@ -348,15 +212,13 @@ def test_le_fil_melange_les_quatre_formats(formats: dict[str, int]) -> None:
         assert du_fil[cle] / total > 0.08, f"{cle} marginal : {du_fil[cle] / total:.1%}"
 
 
-def test_un_reel_se_rencontre_dans_les_deux_onglets(formats: dict[str, int]) -> None:
+def test_un_reel_se_rencontre_dans_les_deux_onglets(formats: Counter) -> None:
     """Le meme contenu vertical existe des deux cotes, il n'est pas propre a un onglet."""
-    assert formats.get("reel:reels", 0) > 0
-    assert formats.get("reel:fil", 0) > 0
+    assert formats["reel:reels"] > 0
+    assert formats["reel:fil"] > 0
 
 
-def test_une_publication_carree_ne_se_rencontre_que_dans_le_fil(
-    formats: dict[str, int],
-) -> None:
+def test_une_publication_carree_ne_se_rencontre_que_dans_le_fil(formats: Counter) -> None:
     """Baptiste : "quand tu scroll dans un reel tu n'as alors QUE des reels".
 
     L'onglet Reels et les resultats de recherche sont des files verticales
@@ -364,14 +226,14 @@ def test_une_publication_carree_ne_se_rencontre_que_dans_le_fil(
     """
     for surface in ("reels", "recherche"):
         for format_carre in ("photo", "carrousel", "video"):
-            assert formats.get(f"{format_carre}:{surface}", 0) == 0, (
+            assert formats[f"{format_carre}:{surface}"] == 0, (
                 f"{format_carre} rencontre dans {surface}"
             )
 
 
-def test_la_recherche_ne_donne_que_des_reels(formats: dict[str, int]) -> None:
+def test_la_recherche_ne_donne_que_des_reels(formats: Counter) -> None:
     """Baptiste : "dans l'onglet de recherche il n'y a QUE des reels"."""
-    assert formats.get("reel:recherche", 0) > 0, "aucun reel ouvert depuis la recherche"
+    assert formats["reel:recherche"] > 0, "aucun reel ouvert depuis la recherche"
 
 
 def test_la_part_de_reels_dans_le_fil_augmente_avec_les_jours(

@@ -1,8 +1,9 @@
 """Conformite du fichier de regles au protocole ecrit par le client.
 
 Ce fichier est le contrat. Chaque test porte le nom d'une phrase de
-`documentation/reponde_client.md` et verifie qu'elle est tenue par simulation,
-sans aucun telephone et sans aucun cout.
+`documentation/reponde_client.md`, ou d'une decision prise ensuite avec le client,
+et verifie qu'elle est tenue par simulation, sans aucun telephone et sans aucun
+cout.
 
 C'est le niveau de validation qui manque a la plupart des projets de ce type :
 un fichier de regles qui CHARGE n'est pas un fichier qui DIT CE QU'ON VEUT.
@@ -18,25 +19,32 @@ from __future__ import annotations
 import statistics as st
 from collections import Counter
 from dataclasses import dataclass
-from datetime import date, timedelta
-from pathlib import Path
+from datetime import date
+from itertools import pairwise
 
 import pytest
 
-from insta_sender.comportement.aleatoire import Aleatoire, graine_compte, graine_session
-from insta_sender.scenario.chargeur import charger_regles
+from insta_sender.comportement.aleatoire import Aleatoire, graine_compte
 from insta_sender.scenario.plan_journee import planifier_journee
-from insta_sender.scenario.programme import resoudre_programme
 from insta_sender.scenario.schema import ReglesWarmup
-from insta_sender.simulation.moteur import CompteurQuotas, Issue, MoteurSession
-
-FICHIER = Path(__file__).resolve().parent.parent / "regles" / "warmup_client.yaml"
+from insta_sender.simulation.lecture import ContenuVu, contenus_du_journal
+from insta_sender.simulation.moteur import Issue
+from insta_sender.simulation.parcours import simuler_compte
 
 NB_COMPTES = 40
-PREMIER_JOUR = 1
-DERNIER_JOUR = 11
+JOURS = range(1, 12)
 DEBUT = date(2026, 9, 12)
 CHRONOTYPES = ("standard", "couche_tard", "matinal")
+_MINUTES_PAR_JOUR = 1440
+
+# Toutes les etapes d'une note, de l'ouverture de l'editeur au partage.
+_PARCOURS_NOTE = (
+    "ouvrir_creation_note",
+    "ouvrir_selecteur_musique",
+    "ecouter_extrait_suggere",
+    "choisir_musique_suggeree",
+    "partager_note",
+)
 
 
 @dataclass
@@ -46,68 +54,120 @@ class JourSimule:
     compte: str
     jour: int
     minutes: float
+    """Budget planifie."""
+    minutes_passees: float
+    """Temps reellement couvert par les sessions."""
     nb_sessions: int
     durees_sessions: tuple[float, ...]
     actions: Counter
-    publications: tuple[str, ...]
+    saturations: Counter
+    contenus_par_session: tuple[tuple[ContenuVu, ...], ...]
+    instants_notes: tuple[float, ...]
+    """Minutes depuis le jour 0, pour mesurer l'ecart entre deux notes."""
+    notes_sans_musique: int
+    instants_abonnements: tuple[float, ...]
+    """Minutes depuis le jour 0 de chaque abonnement, pour mesurer leur espacement."""
+
+    @property
+    def contenus(self) -> list[ContenuVu]:
+        """Les contenus de toutes les sessions de la journee."""
+        return [contenu for session in self.contenus_par_session for contenu in session]
 
 
 def _simuler_tout(regles: ReglesWarmup) -> list[JourSimule]:
-    """Deroule NB_COMPTES comptes du jour 1 au jour 11."""
-    resolus = resoudre_programme(regles)
+    """Deroule NB_COMPTES comptes du jour 1 au jour 11 et mesure chaque journee."""
     resultats: list[JourSimule] = []
-
     for index in range(NB_COMPTES):
         identifiant = f"compte_us_{index:04d}"
-        graine = graine_compte(identifiant)
         chronotype = CHRONOTYPES[index % len(CHRONOTYPES)]
-        historique: list[float] = []
-
-        for numero in range(PREMIER_JOUR, DERNIER_JOUR + 1):
-            jour = resolus[numero]
-            jour_calendaire = DEBUT + timedelta(days=numero)
-            alea_jour = Aleatoire(graine_session(graine, jour_calendaire.isoformat(), 0))
-            plan = regles.plans_journee[jour.plan_journee]
-            journee = planifier_journee(
-                regles, plan, chronotype, alea_jour.derive("plan"), historique
-            )
-            historique.append(journee.minutes_totales)
-
-            quotas = CompteurQuotas(regles, alea_jour.derive("quotas"))
+        for journee in simuler_compte(regles, identifiant, JOURS, DEBUT, chronotype):
+            assert journee.plan is not None
             actions: Counter = Counter()
-            for session in journee.sessions:
-                moteur = MoteurSession(
-                    regles,
-                    jour,
-                    Aleatoire(
-                        graine_session(graine, jour_calendaire.isoformat(), session.index + 1)
-                    ),
-                    quotas,
-                    {"age_compte_jours": numero, "profil_compte": chronotype},
-                )
-                for evenement in moteur.derouler(session, jour.plan_journee):
-                    if evenement.issue is Issue.FAITE:
-                        actions[evenement.libelle] += 1
+            saturations: Counter = Counter()
+            instants_notes: list[float] = []
+            instants_abonnements: list[float] = []
+            notes_sans_musique = 0
+            musique_choisie = False
+            minutes_passees = 0.0
+
+            for simulee in journee.sessions:
+                fin = simulee.session.debut_minutes
+                for evenement in simulee.journal:
+                    if evenement.issue is Issue.QUOTA_SATURE:
+                        saturations[evenement.libelle] += 1
+                    if evenement.issue is not Issue.FAITE:
+                        continue
+                    actions[evenement.libelle] += 1
+                    if evenement.temps_consomme:
+                        fin = max(fin, evenement.minute + evenement.duree_s / 60)
+                    if evenement.libelle == "ouvrir_creation_note":
+                        musique_choisie = False
+                    elif evenement.libelle == "choisir_musique_suggeree":
+                        musique_choisie = True
+                    elif evenement.libelle == "partager_note":
+                        instants_notes.append(
+                            journee.jour.jour * _MINUTES_PAR_JOUR + evenement.minute
+                        )
+                        notes_sans_musique += not musique_choisie
+                    elif evenement.libelle == "suivre_compte":
+                        instants_abonnements.append(
+                            journee.jour.jour * _MINUTES_PAR_JOUR + evenement.minute
+                        )
+                fin = min(fin, simulee.session.fin_minutes)
+                minutes_passees += fin - simulee.session.debut_minutes
 
             resultats.append(
                 JourSimule(
                     compte=identifiant,
-                    jour=numero,
-                    minutes=journee.minutes_totales,
+                    jour=journee.jour.jour,
+                    minutes=journee.plan.minutes_totales,
+                    minutes_passees=minutes_passees,
                     nb_sessions=len(journee.sessions),
-                    durees_sessions=tuple(s.duree_minutes for s in journee.sessions),
+                    durees_sessions=tuple(s.duree_minutes for s in journee.plan.sessions),
                     actions=actions,
-                    publications=jour.publications,
+                    saturations=saturations,
+                    contenus_par_session=tuple(
+                        tuple(contenus_du_journal(s.journal)) for s in journee.sessions
+                    ),
+                    instants_notes=tuple(instants_notes),
+                    notes_sans_musique=notes_sans_musique,
+                    instants_abonnements=tuple(instants_abonnements),
                 )
             )
     return resultats
 
 
-@pytest.fixture(scope="module")
-def regles() -> ReglesWarmup:
-    """Le jeu de regles du client."""
-    modele, _ = charger_regles(FICHIER)
-    return modele
+def _reels(journees: list[JourSimule], jours: range | tuple[int, ...]) -> list[ContenuVu]:
+    """Les reels regardes sur les jours demandes, sans les reels revus apres un retour."""
+    return [
+        contenu
+        for journee in journees
+        if journee.jour in jours
+        for contenu in journee.contenus
+        if contenu.format == "reel" and not contenu.retour
+    ]
+
+
+def _taux(contenus: list[ContenuVu], champ: str) -> float:
+    """Part des contenus pour lesquels le champ est vrai."""
+    assert contenus, "aucun contenu dans la selection"
+    return sum(getattr(c, champ) for c in contenus) / len(contenus)
+
+
+def _par_compte(journees: list[JourSimule], action: str) -> dict[str, list[int]]:
+    """Pour chaque compte, le jour de chaque occurrence de l'action."""
+    jours: dict[str, list[int]] = {}
+    for journee in journees:
+        jours.setdefault(journee.compte, []).extend([journee.jour] * journee.actions[action])
+    return jours
+
+
+def _max_sur_sept_jours(jours: list[int]) -> int:
+    """Le plus grand nombre d'occurrences sur une fenetre glissante de sept jours."""
+    return max(
+        (sum(1 for jour in jours if fin - 7 < jour <= fin) for fin in JOURS),
+        default=0,
+    )
 
 
 @pytest.fixture(scope="module")
@@ -121,10 +181,13 @@ def journees(regles: ReglesWarmup) -> list[JourSimule]:
 # ---------------------------------------------------------------------------
 
 
-def test_aucun_commentaire_jamais(journees: list[JourSimule]) -> None:
-    """Client : "Aussi ne jamais mettre de commentaire"."""
+def test_aucune_action_interdite_jamais(
+    journees: list[JourSimule], regles: ReglesWarmup
+) -> None:
+    """Client : "Aussi ne jamais mettre de commentaire", et les interdictions derivees."""
     for journee in journees:
-        assert journee.actions["commenter_publication_autrui"] == 0
+        for action in regles.interdictions:
+            assert journee.actions[action] == 0, f"jour {journee.jour} : {action}"
 
 
 # ---------------------------------------------------------------------------
@@ -137,19 +200,26 @@ def test_aucun_engagement_les_deux_premiers_jours(journees: list[JourSimule]) ->
     interdites = (
         "suivre_compte",
         "aimer_contenu",
+        "sauvegarder_contenu",
         "aimer_commentaire",
-        "partager_reel",
+        "republier_contenu",
         "reagir_story",
+        *_PARCOURS_NOTE,
     )
     for journee in (j for j in journees if j.jour <= 2):
         for action in interdites:
             assert journee.actions[action] == 0, f"jour {journee.jour} : {action}"
 
 
-def test_aucun_partage_avant_le_jour_quatre(journees: list[JourSimule]) -> None:
-    """Client : le partage de reels apparait au jour 4."""
+def test_ni_repost_ni_note_avant_le_jour_quatre(journees: list[JourSimule]) -> None:
+    """Le repost et la note arrivent au jour 4.
+
+    Tout le parcours de la note est verifie, pas seulement le partage : un editeur
+    ouvert puis abandonne au jour 3 serait un geste anormal meme sans publication.
+    """
     for journee in (j for j in journees if j.jour <= 3):
-        assert journee.actions["partager_reel"] == 0
+        for action in ("republier_contenu", *_PARCOURS_NOTE):
+            assert journee.actions[action] == 0, f"jour {journee.jour} : {action}"
 
 
 def test_aucune_reaction_story_avant_le_jour_cinq(journees: list[JourSimule]) -> None:
@@ -161,8 +231,15 @@ def test_aucune_reaction_story_avant_le_jour_cinq(journees: list[JourSimule]) ->
 def test_l_engagement_demarre_bien_au_jour_trois(journees: list[JourSimule]) -> None:
     """Sans ce controle, une capacite pourrait etre debloquee sans jamais servir."""
     apres = [j for j in journees if j.jour >= 3]
-    assert sum(j.actions["suivre_compte"] for j in apres) > 0
-    assert sum(j.actions["aimer_contenu"] for j in apres) > 0
+    for action in ("suivre_compte", "aimer_contenu", "sauvegarder_contenu"):
+        assert sum(j.actions[action] for j in apres) > 0, f"{action} jamais emise"
+
+
+def test_les_capacites_du_jour_quatre_servent(journees: list[JourSimule]) -> None:
+    """Repost et note sont debloques au jour 4 : chacun doit etre emis."""
+    apres = [j for j in journees if j.jour >= 4]
+    for action in ("republier_contenu", "partager_note"):
+        assert sum(j.actions[action] for j in apres) > 0, f"{action} jamais emise"
 
 
 # ---------------------------------------------------------------------------
@@ -174,6 +251,19 @@ def test_entre_quinze_et_vingt_cinq_minutes(journees: list[JourSimule]) -> None:
     """Client : "chaque jour il faut faire entre 15 a 25 minutes de warm up"."""
     for journee in journees:
         assert 15.0 <= journee.minutes <= 25.0
+
+
+def test_le_temps_reellement_passe_suit_le_budget(journees: list[JourSimule]) -> None:
+    """Le budget planifie ne suffit pas : il faut que les sessions le remplissent.
+
+    Revue du 2026-09-15 : le moteur s'arretait apres quatre activites, ou trois les jours
+    de decouverte, meme s'il restait du temps, et des journees reelles tombaient sous les
+    quinze minutes.
+    """
+    ratios = [j.minutes_passees / j.minutes for j in journees]
+    assert st.mean(ratios) > 0.95, f"{st.mean(ratios):.0%} du budget reellement passe"
+    courtes = sum(1 for j in journees if j.minutes_passees < 14.0) / len(journees)
+    assert courtes < 0.03, f"{courtes:.1%} de journees reelles sous 14 minutes"
 
 
 def test_jamais_deux_fois_la_meme_duree(journees: list[JourSimule]) -> None:
@@ -202,6 +292,7 @@ def test_jamais_une_seule_session_par_jour(journees: list[JourSimule]) -> None:
 
 
 def test_trois_sessions_dans_la_majorite_des_cas(journees: list[JourSimule]) -> None:
+    """Client : "plutot en 3 fois"."""
     repartition = Counter(j.nb_sessions for j in journees)
     assert repartition[3] / len(journees) > 0.45
 
@@ -219,7 +310,7 @@ def test_les_sessions_sont_de_durees_inegales(journees: list[JourSimule]) -> Non
 
 
 # ---------------------------------------------------------------------------
-# Volumes d'actions
+# Abonnements
 # ---------------------------------------------------------------------------
 
 
@@ -237,53 +328,244 @@ def test_un_a_trois_abonnements_par_jour(journees: list[JourSimule]) -> None:
     assert zero < 0.30, f"{zero:.0%} de journees sans aucun abonnement"
 
 
-def test_le_like_reste_rare(journees: list[JourSimule]) -> None:
-    """Client : "liker peu de videos, cela doit rester une mecanique rare"."""
-    apres = [j for j in journees if j.jour >= 3]
-    likes = [j.actions["aimer_contenu"] for j in apres]
-    reels = [j.actions["regarder_reel"] for j in apres]
-    taux = sum(likes) / sum(reels)
-    assert taux < 0.06, f"{taux:.1%} des reels likes, ce n'est plus rare"
-    assert max(likes) <= 6
+def test_les_abonnements_sont_espaces(journees: list[JourSimule]) -> None:
+    """Client : "espacer aussi le moment ou le bot s'abonne aux gens".
 
-
-def test_au_plus_deux_partages_par_jour(journees: list[JourSimule]) -> None:
-    """Client : "Partager 1 a 2 reels grand max"."""
+    Revue du 2026-09-15 : le delai minimal etait declare dans le fichier de regles
+    mais ignore par le moteur, et deux abonnements pouvaient se suivre a la minute.
+    La loi du delai ne descend jamais sous 12 minutes.
+    """
+    par_compte: dict[str, list[float]] = {}
     for journee in journees:
-        assert journee.actions["partager_reel"] <= 2
+        par_compte.setdefault(journee.compte, []).extend(journee.instants_abonnements)
+    for compte, instants in par_compte.items():
+        instants.sort()
+        for avant, apres in pairwise(instants):
+            assert apres - avant >= 12.0, f"{compte} : abonnements a {apres - avant:.1f} min"
 
 
-def test_le_partage_reste_occasionnel(journees: list[JourSimule]) -> None:
-    """Client : "cela de temps en temps et pas chaque jour, ca doit rester rare"."""
+# ---------------------------------------------------------------------------
+# Le like
+#
+# Revu le 2026-09-15 avec le client. La consigne d'origine, "liker peu de
+# videos, cela doit rester une mecanique rare", produisait 2 a 3 % de reels
+# aimes. Nouvelle cible : 20 a 30 % une fois le warmup installe, avec trois
+# regles de forme donnees par Baptiste.
+# ---------------------------------------------------------------------------
+
+
+def test_vingt_a_trente_pourcent_des_reels_sont_aimes(journees: list[JourSimule]) -> None:
+    """Baptiste : "t'approcher de 20 a 30 % de reels likes serait coherent"."""
+    taux = _taux(_reels(journees, range(8, 12)), "aime")
+    assert 0.20 <= taux <= 0.30, f"{taux:.1%} des reels aimes du jour 8 au jour 11"
+
+
+def test_le_like_monte_en_charge_avant_de_plafonner(journees: list[JourSimule]) -> None:
+    """La montee commence au jour 3 : la cible de 20 a 30 % n'est atteinte qu'au jour 8."""
+    debut = _taux(_reels(journees, (3, 4)), "aime")
+    milieu = _taux(_reels(journees, (5, 6, 7)), "aime")
+    fin = _taux(_reels(journees, range(8, 12)), "aime")
+    assert 0.0 < debut < milieu < fin, f"{debut:.1%}, {milieu:.1%}, {fin:.1%}"
+    assert debut < 0.18, f"{debut:.1%} des reels aimes des le jour 3"
+
+
+def test_aucune_action_d_interet_sur_un_contenu_passe_tres_vite(
+    journees: list[JourSimule],
+) -> None:
+    """Baptiste : "pas de like sur un reel passe tres vite".
+
+    Etendu a l'enregistrement et au repost : on ne republie pas ce qu'on n'a pas
+    regarde. Le seuil de 3 s est celui qu'Instagram documente comme signal negatif
+    de visionnage. La presence de la garde sur chaque noeud est verifiee en plus,
+    structurellement, dans test_scenario.
+    """
+    for journee in journees:
+        for contenu in journee.contenus:
+            trop_vite = contenu.temps_s < 3.0 or (
+                contenu.temps_s < 10 and contenu.temps_s < 0.5 * contenu.longueur_s
+            )
+            if trop_vite:
+                assert not contenu.engage, f"jour {journee.jour} : {contenu}"
+
+
+def test_ouvrir_le_profil_rend_le_like_plus_probable(journees: list[JourSimule]) -> None:
+    """Baptiste : un like est plus probable sur un contenu dont on va verifier le profil."""
+    reels = _reels(journees, range(8, 12))
+    avec = _taux([c for c in reels if c.profil_ouvert], "aime")
+    sans = _taux([c for c in reels if not c.profil_ouvert], "aime")
+    assert avec > 1.5 * sans, f"profil ouvert {avec:.1%}, sinon {sans:.1%}"
+
+
+def test_un_reel_regarde_longtemps_est_plus_aime(journees: list[JourSimule]) -> None:
+    """Baptiste : un like est plus probable sur un reel qu'on regarde longtemps."""
+    reels = _reels(journees, range(8, 12))
+    tranches = ((3.0, 6.0), (6.0, 12.0), (12.0, 25.0), (25.0, float("inf")))
+    taux = [
+        _taux([c for c in reels if bas <= c.temps_s < haut], "aime") for bas, haut in tranches
+    ]
+    assert taux == sorted(taux), f"taux par tranche de temps : {taux}"
+    assert taux[-1] > 2 * taux[0]
+
+
+def test_le_plafond_de_likes_ne_mord_qu_exceptionnellement(
+    journees: list[JourSimule],
+) -> None:
+    """Le plafond est un filet. S'il mordait chaque jour, le volume deviendrait un motif."""
+    apres = [j for j in journees if j.jour >= 3]
+    assert max(j.actions["aimer_contenu"] for j in apres) <= 34
+    mordues = sum(1 for j in apres if j.saturations["aimer_contenu"] > 0)
+    assert mordues / len(apres) < 0.10, f"plafond atteint {mordues}/{len(apres)} jours"
+
+
+# ---------------------------------------------------------------------------
+# Le retour arriere
+# ---------------------------------------------------------------------------
+
+
+def test_le_retour_arriere_ne_revient_que_sur_le_reel_zappe(
+    journees: list[JourSimule],
+) -> None:
+    """Client : "remonter sur une video deja vue, scrollee trop vite".
+
+    Revue du 2026-09-15 : le retour se declenchait sur le premier reel d'une
+    surface, vers un reel inexistant, et remontait parfois de deux ou trois reels
+    deja aimes, que le moteur aimait une seconde fois. Le reel revu doit donc
+    exister, preceder immediatement le reel courant, avoir ete zappe, et n'avoir
+    recu aucune action d'interet. Un retour ne s'enchaine jamais sur un autre : il
+    viserait le reel repasse, deja regarde et peut-etre deja aime.
+    """
+    retours = 0
+    for journee in journees:
+        for contenus in journee.contenus_par_session:
+            for rang, contenu in enumerate(contenus):
+                if not contenu.retour:
+                    continue
+                retours += 1
+                assert rang >= 2, f"jour {journee.jour} : retour sans reel precedent"
+                zappe, courant = contenus[rang - 2], contenus[rang - 1]
+                assert zappe.format == courant.format == "reel"
+                assert not zappe.retour, f"jour {journee.jour} : retour en chaine"
+                assert not courant.retour, f"jour {journee.jour} : retour en chaine"
+                assert zappe.temps_s < 2.5, f"jour {journee.jour} : {zappe}"
+                assert not zappe.engage, f"jour {journee.jour} : {zappe}"
+    assert retours > 0, "aucun retour arriere simule"
+
+
+def test_le_retour_arriere_ne_remonte_que_d_un_reel(journees: list[JourSimule]) -> None:
+    """Un seul balayage vers le bas par retour. L'ecart tolere vient d'une session coupee."""
+    for journee in journees:
+        retours = sum(c.retour for c in journee.contenus)
+        balayages = journee.actions["scroller_reel_precedent"]
+        assert 0 <= balayages - retours <= journee.nb_sessions
+
+
+# ---------------------------------------------------------------------------
+# Enregistrement et repost : ils suivent l'interet
+# ---------------------------------------------------------------------------
+
+
+def test_l_enregistrement_suit_l_interet(journees: list[JourSimule]) -> None:
+    """Baptiste : on enregistre souvent un reel aime, OU dont on a regarde le profil.
+
+    Chacun des deux signaux est verifie seul : un test sur leur union laisserait
+    passer un reglage ou l'un des deux ne compte plus.
+    """
+    contenus = [c for j in journees if j.jour >= 3 for c in j.contenus]
+    neutres = _taux([c for c in contenus if not c.interesse], "sauvegarde")
+    aimes = _taux([c for c in contenus if c.aime and not c.profil_ouvert], "sauvegarde")
+    profils = _taux([c for c in contenus if c.profil_ouvert and not c.aime], "sauvegarde")
+    assert aimes > 3 * neutres, f"aime seul {aimes:.1%}, neutre {neutres:.1%}"
+    assert profils > 3 * neutres, f"profil seul {profils:.1%}, neutre {neutres:.1%}"
+    sauvegardes = [c for c in contenus if c.sauvegarde]
+    part = sum(c.interesse for c in sauvegardes) / len(sauvegardes)
+    assert part > 0.70, f"seulement {part:.0%} des enregistrements sur un contenu interessant"
+
+
+def test_l_enregistrement_reste_occasionnel(journees: list[JourSimule]) -> None:
+    """Un enregistrement est un geste rare : quelques-uns par jour, jamais une rafale."""
+    apres = [j.actions["sauvegarder_contenu"] for j in journees if j.jour >= 3]
+    assert max(apres) <= 5
+    assert 0.3 <= st.mean(apres) <= 3.0, f"moyenne {st.mean(apres):.2f} par jour"
+
+
+def test_le_repost_reste_rare(journees: list[JourSimule]) -> None:
+    """Client : "Partager 1 a 2 reels grand max, de temps en temps et pas chaque jour".
+
+    Le repost est le seul partage retenu depuis le 2026-09-15 : il porte la consigne.
+    """
     apres = [j for j in journees if j.jour >= 4]
-    avec_partage = sum(1 for j in apres if j.actions["partager_reel"] > 0)
-    assert avec_partage / len(apres) < 0.55
+    assert max(j.actions["republier_contenu"] for j in apres) <= 2
+    avec = sum(1 for j in apres if j.actions["republier_contenu"] > 0) / len(apres)
+    assert avec < 0.30, f"repost {avec:.0%} des jours"
+
+
+def test_le_repost_suit_l_interet(journees: list[JourSimule]) -> None:
+    """Baptiste : meme biais que l'enregistrement, on republie ce qui nous a interesse."""
+    republies = [c for j in journees if j.jour >= 4 for c in j.contenus if c.republie]
+    assert republies, "aucun repost simule"
+    part = sum(c.interesse for c in republies) / len(republies)
+    assert part > 0.90, f"{part:.0%} des reposts sur un contenu interessant"
+
+
+def test_le_repost_existe_dans_le_fil_comme_dans_l_onglet_reels(
+    journees: list[JourSimule],
+) -> None:
+    """Instagram permet le repost des reels et des publications du fil."""
+    surfaces = {c.surface for j in journees for c in j.contenus if c.republie}
+    assert "fil" in surfaces, f"surfaces des reposts : {surfaces}"
+    assert surfaces & {"reels", "recherche"}, f"surfaces des reposts : {surfaces}"
 
 
 def test_au_plus_trois_likes_de_commentaire_par_semaine(journees: list[JourSimule]) -> None:
     """Client : "2 a 3 fois par semaine grand maximum"."""
-    par_compte: dict[str, int] = {}
-    for journee in journees:
-        par_compte[journee.compte] = (
-            par_compte.get(journee.compte, 0) + journee.actions["aimer_commentaire"]
-        )
-    for compte, total in par_compte.items():
-        # 11 jours simules, soit environ une semaine et demie.
-        assert total <= 5, f"{compte} : {total} likes de commentaire sur 11 jours"
+    for compte, jours in _par_compte(journees, "aimer_commentaire").items():
+        assert _max_sur_sept_jours(jours) <= 3, f"{compte} : trop de likes de commentaire"
 
 
 # ---------------------------------------------------------------------------
-# Publications
+# Notes
 # ---------------------------------------------------------------------------
 
 
-def test_neuf_publications_prevues_entre_j3_et_j11(journees: list[JourSimule]) -> None:
-    """Recapitulatif du client : j3 a j11, un post par jour, total 9 posts."""
-    par_compte: dict[str, int] = {}
+def test_deux_notes_sont_espacees_d_au_moins_24_heures(journees: list[JourSimule]) -> None:
+    """Une note vit 24 heures : une seconde avant ce delai effacerait la premiere.
+
+    Revue du 2026-09-15 : un quota par jour calendaire laissait passer une note du
+    soir suivie d'une note le lendemain matin.
+    """
+    par_compte: dict[str, list[float]] = {}
     for journee in journees:
-        if "post_du_jour" in journee.publications:
-            par_compte[journee.compte] = par_compte.get(journee.compte, 0) + 1
-    assert set(par_compte.values()) == {9}
+        par_compte.setdefault(journee.compte, []).extend(journee.instants_notes)
+    for compte, instants in par_compte.items():
+        instants.sort()
+        for avant, apres in pairwise(instants):
+            assert apres - avant >= _MINUTES_PAR_JOUR, (
+                f"{compte} : notes a {apres - avant:.0f} min"
+            )
+
+
+def test_la_note_reste_rare(journees: list[JourSimule]) -> None:
+    """Client : "une note Instagram a poster rarement".
+
+    Au plus trois sur sept jours glissants, et une minorite de journees.
+    """
+    for compte, jours in _par_compte(journees, "partager_note").items():
+        assert _max_sur_sept_jours(jours) <= 3, f"{compte} : trop de notes en 7 jours"
+    apres = [j for j in journees if j.jour >= 4]
+    avec = sum(1 for j in apres if j.actions["partager_note"] > 0) / len(apres)
+    assert 0.02 < avec < 0.30, f"note publiee {avec:.0%} des jours"
+
+
+def test_une_note_porte_toujours_une_musique_suggeree(journees: list[JourSimule]) -> None:
+    """Client : note avec une musique prise dans les recommandations d'Instagram.
+
+    L'ordre est verifie dans le journal : la musique est choisie apres l'ouverture
+    de l'editeur et avant le partage. Comparer des totaux quotidiens ne l'aurait
+    pas vu.
+    """
+    assert sum(j.actions["partager_note"] for j in journees) > 0, "aucune note simulee"
+    for journee in journees:
+        assert journee.notes_sans_musique == 0, f"jour {journee.jour} : note sans musique"
 
 
 # ---------------------------------------------------------------------------
@@ -299,7 +581,12 @@ def test_deux_comptes_ne_vivent_pas_la_meme_journee(journees: list[JourSimule]) 
 
 
 def test_les_horaires_ne_sont_pas_tous_identiques(regles: ReglesWarmup) -> None:
-    """La decorrelation de flotte commence par des heures de demarrage distinctes."""
+    """Soixante comptes ne demarrent pas tous a la meme minute.
+
+    Mesure le hasard du placement, pas l'ecart de 25 minutes entre comptes que
+    declare `decorrelation_flotte` : cette contrainte de flotte n'est pas encore
+    appliquee, elle suppose un registre partage entre comptes.
+    """
     plan = regles.plans_journee["standard"]
     debuts = set()
     for index in range(60):

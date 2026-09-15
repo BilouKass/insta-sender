@@ -14,41 +14,67 @@ Ce que la sortie montre, et qu'il faut lire dans cet ordre :
 - son decoupage en deux a quatre sessions placees aux heures de forte
   frequentation, de durees inegales et d'au moins trois minutes ;
 - a l'interieur de chaque session, l'enchainement reel des activites et des
-  actions, avec la raison de chaque action NON faite ;
-- la montee en capacites : aucun like ni abonnement avant le jour 3, partage a
-  partir du jour 4, reactions aux stories a partir du jour 5.
+  actions, avec la raison des actions non faites faute de capacite ou de quota.
+  L'option --tout ajoute les gardes fausses, les delais non ecoules et les
+  tirages defavorables ;
+- la montee en capacites : aucun like, enregistrement ni abonnement avant le
+  jour 3 ; repost et note musicale a partir du jour 4 ; reactions aux stories a
+  partir du jour 5.
+
+La simulation passe par `simuler_compte`, la meme fonction que les tests : ce
+qu'on lit ici est exactement ce que les tests verifient.
 """
 
 from __future__ import annotations
 
 import argparse
-from datetime import date, timedelta
+from collections import Counter
+from collections.abc import Sequence
+from datetime import date
 from pathlib import Path
 
-from insta_sender.comportement.aleatoire import Aleatoire, graine_compte, graine_session
+from insta_sender.comportement.aleatoire import graine_compte
 from insta_sender.scenario.chargeur import charger_regles
-from insta_sender.scenario.plan_journee import planifier_journee
-from insta_sender.scenario.programme import (
-    JourEffectif,
-    resoudre_maintien,
-    resoudre_programme,
-)
+from insta_sender.scenario.programme import JourEffectif
 from insta_sender.scenario.schema import ReglesWarmup
-from insta_sender.simulation.moteur import (
-    CompteurQuotas,
-    Evenement,
-    Issue,
-    MoteurSession,
-)
+from insta_sender.simulation.moteur import Evenement, Issue
+from insta_sender.simulation.parcours import simuler_compte
 
 FICHIER_REGLES = Path(__file__).resolve().parent.parent / "regles" / "warmup_client.yaml"
 
 LARGEUR = 92
 _JOURS_FR = ["lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche"]
 
-# Issues affichees par defaut : celles qui apprennent quelque chose. Les tirages
-# defavorables sont trop nombreux pour etre lisibles sans l'option --tout.
+# Issues affichees par defaut : capacite non debloquee et quota atteint. Gardes
+# fausses, delais non ecoules et tirages defavorables attendent l'option --tout.
 _ISSUES_UTILES = {Issue.FAITE, Issue.SANS_CAPACITE, Issue.QUOTA_SATURE}
+
+_CAPACITES_ENGAGEANTES = {
+    "aimer_contenu",
+    "sauvegarder_contenu",
+    "suivre_compte",
+    "republier_contenu",
+    "publier_note",
+    "reagir_story",
+    "aimer_commentaire",
+}
+
+# Libelle du bilan, et action comptee pour l'etablir.
+_BILAN = {
+    "reels vus": "regarder_reel",
+    "photos vues": "regarder_photo",
+    "slides carrousel": "regarder_slide_carrousel",
+    "videos vues": "regarder_video",
+    "likes": "aimer_contenu",
+    "enregistrements": "sauvegarder_contenu",
+    "profils ouverts": "ouvrir_profil_auteur",
+    "abonnements": "suivre_compte",
+    "reposts": "republier_contenu",
+    "notes": "partager_note",
+    "reactions story": "reagir_story",
+    "likes de commentaire": "aimer_commentaire",
+    "retours arriere": "scroller_reel_precedent",
+}
 
 
 def horloge(minutes: float) -> str:
@@ -92,18 +118,7 @@ def afficher_entete_jour(
     print(f"   budget          : {minutes:.1f} min reparties en {nb_sessions} sessions")
     print(f"   actions uniques : {', '.join(jour.actions_uniques) or '(aucune)'}")
     print(f"   publications    : {', '.join(jour.publications) or '(aucune)'}")
-    engageantes = sorted(
-        c
-        for c in jour.capacites
-        if c
-        in {
-            "aimer_contenu",
-            "suivre_compte",
-            "partager_reel",
-            "reagir_story",
-            "aimer_commentaire",
-        }
-    )
+    engageantes = sorted(jour.capacites & _CAPACITES_ENGAGEANTES)
     print(
         f"   capacites       : {len(jour.capacites)} debloquees, "
         f"dont engageantes : {', '.join(engageantes) or 'aucune'}"
@@ -116,17 +131,16 @@ def afficher_session(
     creneau: str,
     horaire: str,
     duree: float,
-    journal: list[Evenement],
+    journal: Sequence[Evenement],
     tout: bool,
 ) -> None:
     """Imprime le deroule d'une session."""
     print()
     print(f"  SESSION {index + 1}/{total}   {creneau:<11} {horaire}   ({duree:.1f} min)")
 
-    affiches = [e for e in journal if tout or e.issue in _ISSUES_UTILES]
-    reportes: dict[tuple[str, str, Issue], int] = {}
+    reportes: Counter[tuple[str, str, Issue]] = Counter()
 
-    for evenement in affiches:
+    for evenement in (e for e in journal if tout or e.issue in _ISSUES_UTILES):
         marge = "  " * evenement.profondeur
         if evenement.issue is Issue.FAITE:
             if not evenement.temps_consomme:
@@ -140,11 +154,15 @@ def afficher_session(
                 f"    {horloge(evenement.minute)}  {evenement.activite:<20}"
                 f" {marge}{evenement.libelle:<26} {duree_txt}{detail}"
             )
-        elif evenement.issue is Issue.SANS_CAPACITE:
-            # Une capacite non debloquee se represente a chaque iteration de la
-            # boucle. On la reporte en fin de session plutot que de noyer le fil.
-            cle = (evenement.activite, evenement.libelle, evenement.issue)
-            reportes[cle] = reportes.get(cle, 0) + 1
+        elif evenement.issue in (Issue.SANS_CAPACITE, Issue.QUOTA_SATURE):
+            # Une capacite non debloquee, ou un quota atteint, se represente a
+            # chaque iteration de la boucle. Un plafond de repost a zero le jour
+            # meme en produisait une ligne par reel. On les reporte en fin de
+            # session, avec leur nombre, plutot que de noyer le fil.
+            libelle = evenement.libelle
+            if evenement.issue is Issue.QUOTA_SATURE:
+                libelle = f"{libelle} ({evenement.detail})"
+            reportes[(evenement.activite, libelle, evenement.issue)] += 1
         else:
             print(
                 f"    {horloge(evenement.minute)}  {evenement.activite:<20}"
@@ -155,27 +173,11 @@ def afficher_session(
     for (activite, libelle, issue), nombre in sorted(reportes.items()):
         print(f"    {'':8}  {activite:<20} {libelle:<26}   . {issue.value}, {nombre} fois")
 
-    faites = [e for e in journal if e.issue is Issue.FAITE]
-    compte = {}
-    for evenement in faites:
-        compte[evenement.libelle] = compte.get(evenement.libelle, 0) + 1
-    resume = {
-        "reels vus": compte.get("regarder_reel", 0),
-        "photos vues": compte.get("regarder_photo", 0),
-        "slides carrousel": compte.get("regarder_slide_carrousel", 0),
-        "likes": compte.get("aimer_contenu", 0),
-        "profils ouverts": compte.get("ouvrir_profil_auteur", 0),
-        "abonnements": compte.get("suivre_compte", 0),
-        "partages": compte.get("partager_reel", 0),
-        "reactions story": compte.get("reagir_story", 0),
-        "retours arriere": compte.get("scroller_reel_precedent", 0),
-    }
-    print(
-        "    "
-        + "-" * 4
-        + " bilan : "
-        + ", ".join(f"{valeur} {cle}" for cle, valeur in resume.items() if valeur)
+    faites = Counter(e.libelle for e in journal if e.issue is Issue.FAITE)
+    bilan = ", ".join(
+        f"{faites[action]} {nom}" for nom, action in _BILAN.items() if faites[action]
     )
+    print(f"    ---- bilan : {bilan}")
 
 
 def simuler(
@@ -187,104 +189,54 @@ def simuler(
     tout: bool,
 ) -> None:
     """Deroule les journees demandees pour un compte et imprime tout."""
-    resolus = resoudre_programme(regles)
-    maintien = resoudre_maintien(resolus, regles.maintien) if regles.maintien else None
-    graine = graine_compte(identifiant)
-
     titre(
-        f"COMPTE {identifiant}   chronotype {chronotype}   graine {graine}",
+        f"COMPTE {identifiant}   chronotype {chronotype}   graine {graine_compte(identifiant)}"
     )
     print(
         f" regles : {regles.meta.nom} v{regles.meta.version},"
         f" interface {regles.meta.langue_interface}"
     )
 
-    historique_minutes: list[float] = []
-    consommes_semaine: dict[str, int] = {}
-    totaux: dict[str, int] = {}
+    totaux: Counter[str] = Counter()
+    minutes_cumulees = 0.0
 
-    for numero in sorted(set(jours_voulus)):
-        jour = resolus.get(numero) or maintien
-        if jour is None:
-            continue
-        jour_calendaire = debut + timedelta(days=numero)
-        alea_jour = Aleatoire(graine_session(graine, jour_calendaire.isoformat(), 0))
-
-        if jour.repos or not jour.plan_journee:
-            afficher_entete_jour(jour, jour_calendaire, 0.0, 0)
+    for journee in simuler_compte(regles, identifiant, jours_voulus, debut, chronotype):
+        if journee.plan is None or journee.quotas is None:
+            afficher_entete_jour(journee.jour, journee.date, 0.0, 0)
             continue
 
-        plan = regles.plans_journee[jour.plan_journee]
-        journee = planifier_journee(
-            regles, plan, chronotype, alea_jour.derive("plan"), historique_minutes
-        )
-        historique_minutes.append(journee.minutes_totales)
-
+        minutes_cumulees += journee.plan.minutes_totales
         afficher_entete_jour(
-            jour, jour_calendaire, journee.minutes_totales, len(journee.sessions)
+            journee.jour, journee.date, journee.plan.minutes_totales, len(journee.sessions)
         )
-        if journee.contrainte_relachee:
+        if journee.plan.contrainte_relachee:
             print("   ATTENTION : contrainte de non-repetition relachee sur le budget")
-
-        quotas = CompteurQuotas(regles, alea_jour.derive("quotas"))
-        for nom, valeur in consommes_semaine.items():
-            if regles.quotas[nom].fenetre.endswith("w"):
-                quotas.consommes[nom] = valeur
-
-        actifs = sorted(jour.quotas_actifs)
+        if journee.plan.placement_relache:
+            print("   ATTENTION : ecart minimal entre sessions relache au placement")
+        actifs = sorted(journee.jour.quotas_actifs)
         if actifs:
-            print(
-                "   quotas du jour  : "
-                + ", ".join(f"{nom} <= {quotas.plafond(nom)}" for nom in actifs)
-            )
+            plafonds = ", ".join(f"{nom} <= {journee.quotas.plafond(nom)}" for nom in actifs)
+            print(f"   quotas du jour  : {plafonds}")
 
-        for session in journee.sessions:
-            moteur = MoteurSession(
-                regles=regles,
-                jour=jour,
-                alea=Aleatoire(
-                    graine_session(graine, jour_calendaire.isoformat(), session.index + 1)
-                ),
-                quotas=quotas,
-                contexte_compte={"age_compte_jours": numero, "profil_compte": chronotype},
-            )
-            journal = moteur.derouler(session, jour.plan_journee)
+        for simulee in journee.sessions:
+            session = simulee.session
             afficher_session(
                 session.index,
                 len(journee.sessions),
                 session.creneau,
                 session.horaire(),
                 session.duree_minutes,
-                journal,
+                simulee.journal,
                 tout,
             )
-            for evenement in journal:
-                if evenement.issue is Issue.FAITE:
-                    totaux[evenement.libelle] = totaux.get(evenement.libelle, 0) + 1
-
-        for nom, valeur in quotas.consommes.items():
-            if regles.quotas[nom].fenetre.endswith("w"):
-                consommes_semaine[nom] = valeur
+        totaux.update(e.libelle for e in journee.evenements() if e.issue is Issue.FAITE)
 
     print()
     titre("TOTAL SUR LA PERIODE", "=")
-    interessantes = [
-        "regarder_reel",
-        "regarder_photo",
-        "regarder_slide_carrousel",
-        "regarder_video",
-        "aimer_contenu",
-        "ouvrir_profil_auteur",
-        "suivre_compte",
-        "partager_reel",
-        "reagir_story",
-        "aimer_commentaire",
-        "scroller_reel_precedent",
-    ]
-    for action in interessantes:
-        if totaux.get(action):
+    for action in _BILAN.values():
+        if totaux[action]:
             print(f"   {action:<26} {totaux[action]:>5}")
-    print(f"   {'minutes cumulees':<26} {sum(historique_minutes):>5.0f}")
+    print(f"   {'minutes cumulees':<26} {minutes_cumulees:>5.0f}")
 
 
 def principal() -> None:
@@ -296,11 +248,16 @@ def principal() -> None:
     analyseur.add_argument("--jours", default="0,3,4", help="liste de jours, ex : 2,3,4")
     analyseur.add_argument("--debut", default="2026-09-12")
     analyseur.add_argument(
-        "--tout", action="store_true", help="afficher aussi les tirages defavorables"
+        "--tout",
+        action="store_true",
+        help=(
+            "afficher aussi les gardes fausses, les delais non ecoules"
+            " et les tirages defavorables"
+        ),
     )
     arguments = analyseur.parse_args()
 
-    regles, _ = charger_regles(FICHIER_REGLES, profil=arguments.profil)
+    regles = charger_regles(FICHIER_REGLES, profil=arguments.profil)
     simuler(
         regles=regles,
         identifiant=arguments.compte,

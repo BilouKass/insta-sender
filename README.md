@@ -159,7 +159,7 @@ dans le fil. Une **publication** est carrée : photo, carrousel ou vidéo. Les d
 La recherche n'est pas mono-format par construction, **elle le devient**. Instagram classe par
 engagement observé et non par format, donc un compte qui ne consomme que du reel voit ses surfaces
 converger vers le reel. Le mélange de formats est un **résultat** du warmup, pas un paramètre, et la
-composition du fil dérive de 46 % de reels au jour 3 à 65 % au jour 11.
+composition du fil dérive de 46 % de reels au jour 3 à 64 % au jour 11.
 
 Deuxième distinction, aussi structurante : la **longueur** d'un contenu est une propriété du contenu,
 le **temps passé** dessus est un comportement qui en est une fraction. Confondre les deux produisait un
@@ -167,10 +167,17 @@ reel de 8 secondes regardé 78 secondes. Quatre façons de regarder cohabitent d
 précoce, fin nette, dépassement de boucle quand le contenu repart au début et surprend, et revisionnage
 délibéré.
 
+Ce que le compte **fait** d'un contenu suit l'intérêt qu'il y a porté. Il ouvre le profil de ce qui
+l'intrigue, revient, puis aime, enregistre ou republie. Le profil ouvert comme le like rendent les
+actions suivantes plus probables. Il n'envoie jamais un contenu en message. Un contenu survolé n'est jamais aimé, enregistré ni republié. Au
+plein régime, 20 à 30 % des reels regardés sont aimés. Détail en section 4 bis de
+`documentation/conception/format_regles.md`.
+
 ## Sept principes techniques
 
-**1. Le fichier de règles contient tout ce qui varie.** Aucune constante de comportement dans le code
-Python. Le test de validité du format est simple : si une phrase du client ne peut pas s'exprimer dans le
+**1. Le fichier de règles contient tout ce qui varie.** Le code Python ne garde que deux séries de
+constantes de comportement. La première est la durée par défaut d'une action qui n'en déclare pas. La seconde regroupe
+les proportions de la perception simulée, provisoires. Le test de validité du format est simple : si une phrase du client ne peut pas s'exprimer dans le
 fichier, le format est incomplet.
 
 **2. Échouer au chargement, jamais sur un téléphone facturé.** Les validateurs vont au-delà du type :
@@ -205,9 +212,11 @@ graine parente et d'une étiquette.
 ```
 insta_sender/
   comportement/     aleatoire, lois, contraintes            [ecrit]
-  scenario/         schema, expressions, modeles,           [ecrit]
+  scenario/         schema, chargeur, expressions, modeles, [ecrit]
                     programme J0-J11, plan de journee
   simulation/       moteur d'execution hors ligne           [ecrit]
+                    parcours.py, un compte jour apres jour
+                    lecture.py, relecture du journal par contenu
   action/           catalogue metier                        [a venir]
   perception/       capteurs, selecteurs, classificateur    [a venir]
   geste/            trajectoires, pilotes                   [a venir]
@@ -218,7 +227,7 @@ insta_sender/
 
 regles/             warmup_client.yaml, le protocole J0-J11 encode
                     schema_regles.json, genere pour l'autocompletion
-tests/              dont test_architecture.py et test_conformite_protocole.py
+tests/              dont conftest.py, test_architecture.py et test_conformite_protocole.py
 outils/             sonde_appareil.sh, demonstration_journee.py
 documentation/      cadrage, decisions, conception, feuille de route
 ```
@@ -234,7 +243,7 @@ documentation/      cadrage, decisions, conception, feuille de route
 | Validation | pydantic v2 | unions discriminées et `extra="forbid"` |
 | YAML | ruamel.yaml | attache les numéros de ligne, donc « erreur ligne 47 » |
 | Statistiques | numpy | tirages vectorisés pour le simulateur |
-| Base | sqlite3, SQL écrit à la main | douze tables simples, un ORM n'apporterait rien |
+| Base | sqlite3, SQL écrit à la main | une quinzaine de tables simples, un ORM n'apporterait rien |
 | Concurrence | **synchrone, un processus par téléphone** | une session est séquentielle, asyncio contaminerait toute la pile pour zéro gain |
 | Pilotage | uiautomator2 + adbutils | Appium ajouterait un serveur Node pour rien |
 | Interface | typer | sortie JSON, pensée pour être pilotée par un agent |
@@ -250,29 +259,31 @@ limiteur de débit doit vivre en base, pas en mémoire d'un processus.
 
 ```bash
 uv sync
-uv run pytest                    # 136 tests
+uv run pytest                    # 163 tests
 uv run python outils/demonstration_journee.py --jours 0,3,4
 ```
 
 Le démonstrateur déroule des journées entières du protocole, session par session et action par action,
 sans téléphone et sans coût. Il affiche le budget du jour, son découpage en sessions placées aux heures
-de pointe, puis chaque action avec la raison de celles qui n'ont pas eu lieu : capacité non débloquée,
-garde fausse, tirage défavorable ou quota atteint.
+de pointe, puis chaque action faite. En fin de session, il résume avec leur nombre les actions
+bloquées par une capacité non débloquée ou un quota saturé. L'option `--tout` ajoute les gardes
+fausses, les délais non écoulés et les tirages défavorables. Il signale aussi une contrainte relâchée,
+sur le budget du jour ou sur le placement des sessions.
 
 ```bash
 uv run python outils/demonstration_journee.py --jours 2,3,4,5 --tout
 uv run python outils/demonstration_journee.py --compte compte_us_007 --profil prudent
 ```
 
-Ces démonstrations ne sont pas décoratives : elles ont déjà fait corriger trois réglages du fichier de
-règles, chacun documenté à l'endroit concerné.
+Ces démonstrations ne sont pas décoratives : elles ont déjà fait corriger quatre réglages du fichier de
+règles, détaillés en section 7 de `documentation/conception/format_regles.md`.
 
 Vérifications de qualité :
 
 ```bash
 uv run ruff format .
 uv run ruff check . --fix
-uv run mypy insta_sender/comportement
+uv run mypy                      # comportement et scenario, en strict
 ```
 
 ---
@@ -281,18 +292,23 @@ uv run mypy insta_sender/comportement
 
 | Version | Contenu | État |
 |---|---|---|
-| V1 | moteur de programme et simulateur, sans téléphone | **fait**, sauf ligne de commande et persistance |
+| V1 | moteur de programme et simulateur, sans téléphone | **fait**, sauf ligne de commande, persistance, contraintes de non-répétition autres que les minutes, interfaces de publication, simulateur à dix mille comptes et histogrammes |
 | V0 | client API, sonde, banc de latence | en attente du compte GeeLark |
 | V2 | perception et premier contact réel | à venir |
 | V3 | engagement complet | à venir |
 | V4 | gestes réels, corpus de dix donneurs | à venir |
 | V5 | flotte, budget, incidents | à venir |
-| V6 | publication, texte généré | **hors périmètre V1**, interfaces déjà définies |
+| V6 | publication, texte généré | **hors périmètre V1**, interfaces spécifiées |
 
-La publication est volontairement sortie du périmètre. Elle se réduit à une classe `PublicateurInactif`
-qui journalise ce qu'elle aurait publié : le programme continue de déclarer ses publications jour par
-jour, le simulateur continue de vérifier la propriété des neuf posts, et l'activer plus tard consiste à
-substituer une implémentation.
+La publication est volontairement sortie du périmètre. En V1, elle se réduira à une classe
+`PublicateurInactif` qui journalisera ce qu'elle aurait publié. Cette classe est spécifiée dans
+`documentation/conception/specifications.md`, comme `SourceContenu`, `Moulinette` et `Publicateur`.
+Aucune des quatre n'est encore écrite. Le programme déclare déjà ses publications jour par jour, et les tests vérifient la
+propriété des neuf posts. Activer la publication plus tard consistera à substituer une implémentation.
+
+Les contraintes de non-répétition sont déclarées et validées. Seule celle sur les minutes par jour est
+appliquée. Celles sur le nombre de sessions, les abonnements par jour et leur répartition par créneau
+restent à appliquer en V1.
 
 ---
 
@@ -308,9 +324,10 @@ substituer une implémentation.
 | `documentation/conception/format_regles.md` | les mécanismes du format et les réglages corrigés par la mesure |
 | `documentation/conception/gestes.md` | trajectoires, corpus, modèle de donneur, protocole d'enregistrement |
 | `documentation/conception/boucle_perception.md` | ce que le logiciel voit, et comment il reconnaît une niche |
-| `documentation/conception/source_contenu.md` | d'où viennent les médias, spoof, registre de dérivation |
+| `documentation/conception/source_contenu.md` | d'où viennent les médias, moulinette ffmpeg, registre de dérivation |
 | `documentation/conception/stack.md` | choix techniques et lexique du projet |
 | `documentation/conception/portage_prototype.md` | ce qui a été récupéré du prototype, et comment |
 | `documentation/plateforme_geelark.md` | faits vérifiés sur l'API, le root, l'ADB et les tarifs |
 | `documentation/questions_associe.md` | questionnaire de cadrage produit |
+| `documentation/questions_cadrage.md` | questions de cadrage et faits déjà établis par la recherche |
 | `documentation/reponde_client.md` | le protocole J0 à J11 tel que fourni par le client |

@@ -93,7 +93,7 @@ def test_derive_graine_stable_entre_executions() -> None:
     derivation a change, et toutes les personnalites de comptes existantes
     changeraient avec lui.
     """
-    assert derive_graine(0, "gestes") == derive_graine(0, "gestes")
+    assert derive_graine(0, "gestes") == 16178740557398957794
     assert derive_graine(0, "gestes") != derive_graine(0, "plan")
     assert derive_graine(1, "gestes") != derive_graine(0, "gestes")
 
@@ -139,11 +139,10 @@ def test_choisir_respecte_les_poids() -> None:
 
 
 def test_choisir_normalise_des_poids_non_normalises() -> None:
-    alea = Aleatoire(19)
-    comptes = {"a": 0, "b": 0}
-    for _ in range(20_000):
-        comptes[alea.choisir(["a", "b"], [8, 2])] += 1
-    assert 0.78 < comptes["a"] / 20_000 < 0.82
+    """Des poids 8 et 2 donnent exactement les memes choix que 0.8 et 0.2."""
+    normalises, bruts = Aleatoire(19), Aleatoire(19)
+    for _ in range(2_000):
+        assert normalises.choisir(["a", "b"], [0.8, 0.2]) == bruts.choisir(["a", "b"], [8, 2])
 
 
 def test_choisir_refuse_les_entrees_invalides() -> None:

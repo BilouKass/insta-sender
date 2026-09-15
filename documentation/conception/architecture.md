@@ -1,7 +1,7 @@
 # Architecture technique
 
 Document du COMMENT. Il suppose lues les réponses du client dans `reponde_client.md`.
-Langage : Python 3.11+. Nommage français sans accents dans les identifiants, accents dans la
+Langage : Python 3.12+. Nommage français sans accents dans les identifiants, accents dans la
 documentation. Constantes de protocole conservées en anglais (`ABS_MT_SLOT`, `SYN_REPORT`).
 
 ---
@@ -35,9 +35,9 @@ Six couches. **Une couche ne connaît jamais celle du dessous, elle connaît une
 Les flèches de dépendance vont toutes vers le bas et jamais l'inverse.
 
 ```
-  scenario        fichier de regles, protocole J0..J11, quotas, interdictions
-      |
-  comportement    distributions, modele hierarchique, placement des sessions,
+  scenario        fichier de regles, protocole J0..J11, plan de journee,
+      |           quotas, interdictions
+  comportement    aleatoire, distributions, modele hierarchique,
       |           contraintes de non repetition, decorrelation de flotte
       |
   action          catalogue d'actions metier (suivre, aimer, publier, repondre)
@@ -64,20 +64,23 @@ La cinématique devient testable unitairement, et changer de pilote ne touche pa
 
 ## 3. Arborescence
 
+Trois paquets sont écrits : `comportement`, `scenario` et `simulation`. Ils sont décrits tels qu'ils
+sont dans le code. Les autres sont à venir, et leur découpage reste une cible.
+
 ```
 insta_sender/
-  configuration/
+  configuration/                                                    [a venir]
     parametres.py            chargement .env + fichiers, aucun secret en dur
     journalisation.py        logs structures JSON, un evenement par action
 
-  transport/
+  transport/                                                        [a venir]
     client_geelark.py        API : auth, limiteur 200 req/min, appels par lot, webhooks
     appareil.py              interface Appareil : demarrer, arreter, shell, pousser, tirer
     appareil_geelark.py      implementation : start -> root -> adb -> glogin -> session -> stop
     session_adb.py           connexion, reconnexion, sante du lien
     agent_embarque/          code pousse sur le telephone (voir gestes.md)
 
-  geste/
+  geste/                                                            [a venir]
     trajectoire.py           structure de donnees d'un geste, invariants, serialisation
     pilote_tactile.py        interface : jouer(trajectoire)
     pilote_evdev.py          ecriture /dev/input, protocole multitouch type B
@@ -86,7 +89,7 @@ insta_sender/
     descripteur_peripherique.py  parse getevent -pl, expose les bornes ABS
     mise_a_echelle.py        pixels <-> unites digitizer, rotation
 
-  perception/
+  perception/                                                       [a venir]
     capteur_xml.py           dump de hierarchie, cout mesure, cache court
     capteur_image.py         flux video ou capture, comparaison de gabarits
     capteur_systeme.py       dumpsys, activite au premier plan
@@ -98,26 +101,29 @@ insta_sender/
     lecteur_statistiques.py  Insights : vues, likes, partages, statut du compte
     modeles_ecran/           un objet metier par ecran
 
-  comportement/
-    aleatoire.py             generateur unique injectable, graine par session
-    distributions.py         lois nommees : lognormale, negative binomiale, melange...
-    modeles_probabilite.py   constante, paliers, logistique, liste de cas, modulateurs
-    modele_hierarchique.py   global -> compte -> session -> action
-    placement_sessions.py    decoupage de la journee en 2 a 4 sessions, creneaux de pointe
-    non_repetition.py        rejet d'un tirage trop proche de l'historique
-    decorrelation_flotte.py  deux comptes ne font pas la meme chose au meme moment
+  comportement/                                                     [ecrit]
+    aleatoire.py             generateur unique injectable, graines de compte et de session,
+                             sous-flux nommes par sous-systeme
+    distributions.py         lois nommees : lognormale, negative binomiale, melange, dirichlet...
+    contraintes.py           rejet d'un tirage trop proche de l'historique (ecart_min,
+                             profil_different), disjonction entre comptes freres (disjoint)
+    modele_hierarchique.py   global -> compte -> session -> action               [a venir]
 
-  scenario/
-    schema_regles.py         modeles pydantic, unions discriminees, extra=forbid
-    chargeur_regles.py       lecture YAML, heritage de profils, validation semantique
-    expressions.py           mini langage de gardes, liste blanche AST, pas d'eval
-    programme.py             le calendrier J0..J11, heritage entre jours, actions uniques
-    capacites.py             ce qui est debloque quel jour
-    interdictions.py         liste noire absolue qu'aucune regle ne peut lever
-    quotas.py                fenetres glissantes jour / semaine / session
-    moteur_arbre.py          execution de l'arbre de comportement, memoire de session
+  scenario/                                                         [ecrit]
+    schema.py                modeles pydantic, unions discriminees, extra=forbid,
+                             resoudre_loi et resoudre_modele
+    chargeur.py              lecture YAML avec numeros de ligne, surcharges de profil et de
+                             variante, validation semantique dont les interdictions
+    expressions.py           mini langage de gardes, liste blanche AST, pas d'eval,
+                             registre limite aux variables alimentees
+    modeles.py               probabilites conditionnelles : constante, paliers, logistique,
+                             liste de cas, modulateurs, categorielle conditionnelle
+    programme.py             le calendrier J0..J11, heritage entre jours, actions uniques,
+                             capacites debloquees, interdits du jour, maintien
+    plan_journee.py          budget de minutes du jour sous non-repetition, 2 a 4 sessions,
+                             placement dans les creneaux de pointe
 
-  action/
+  action/                                                           [a venir]
     action.py                interface : precondition, executer, post_condition
     navigation/              aller au feed, aux reels, a la recherche, a un profil
     consommation/            regarder un reel, boucler une video, remonter en arriere
@@ -126,31 +132,64 @@ insta_sender/
     publication/             post, story, reel, carrousel
     messagerie/              repondre a un commentaire, repondre a un DM
 
-  contenu/
+  contenu/                                                          [a venir]
     bibliotheque.py          medias par modele, etat consomme ou non, rotation
     planificateur_posts.py   quoi publier quel jour, jamais deux fois le meme media
     generateur_texte.py      legendes et reponses, contraintes dures, aucun lien
 
-  orchestration/
+  orchestration/                                                    [a venir]
     planificateur.py         quel compte, quelle session, a quelle heure, sur quel telephone
     cycle_de_vie.py          demarrage, extinction, regle des 48 h entre creations
     budget.py                plafond de depense par compte et global, arret si depasse
     incidents.py             classification, quarantaine, recyclage d'un compte perdu
     executeur_session.py     deroule une session du debut a la fin
 
-  persistance/
+  persistance/                                                      [a venir]
     depot.py                 interface, une implementation SQLite
     schema.sql
     migrations/
 
-  interface/
+  interface/                                                        [a venir]
     cli.py                   commandes, sortie JSON, conçue pour etre pilotee par un agent
     rapport.py               etat de la flotte en une commande
 
-  simulation/
-    simulateur.py            echantillonne N sessions sans aucun telephone
-    rapport_simulation.py    histogrammes, quotas atteints, verification des regles
+  simulation/                                                       [ecrit]
+    moteur.py                MoteurSession : execution de l'arbre de comportement, perception
+                             simulee, quotas et delais du compte, journal des raisons
+    parcours.py              simuler_compte : la seule boucle jour, plan de journee, sessions
+    lecture.py               contenus_du_journal : rattache like, enregistrement et repost
+                             au contenu vu, avec sa surface
+    rapport_simulation.py    histogrammes, quotas atteints, verification des regles  [a venir]
+
+regles/
+  warmup_client.yaml         le protocole J0..J11 encode, seize sections
+  schema_regles.json         genere depuis le schema, pour l'autocompletion
+
+outils/
+  demonstration_journee.py   seul demonstrateur : journees, sessions, actions faites, raisons des actions non faites (toutes avec --tout)
+  sonde_appareil.sh          diagnostic d'un telephone : root, evdev, uiautomator, capteurs
+
+tests/
+  conftest.py                fichier de regles charge une fois pour toute la session de tests
+  test_architecture.py       regles de conception executables : aleatoire injecte, docstrings
+  test_*.py                  aleatoire, conformite_protocole, contraintes, distributions,
+                             scenario, visionnage
 ```
+
+Le code écrit s'écarte du découpage initial sur quelques points. Le placement des sessions vit dans
+`scenario/plan_journee.py`. Les capacités et les interdits du jour sont résolus par `programme.py`. Les
+interdictions absolues sont vérifiées au chargement par `chargeur.py`. Les quotas sont déclarés dans le
+schéma et comptés dans `simulation/moteur.py`, qui exécute aussi l'arbre de comportement.
+
+La simulation n'est pas une couche de la pile. Elle déroule le scénario sans téléphone : perception
+simulée, aucun geste envoyé. L'enchaînement jour, plan de journée, sessions n'existe qu'une fois, dans
+`simuler_compte`. Le démonstrateur et les tests de conformité et de visionnage passent tous par elle.
+
+Des contraintes déclarées dans la section `contraintes` du fichier de règles, seule celle sur
+`minutes_par_jour` est appliquée, par `plan_journee.py`. Celles sur `nb_sessions_jour`,
+`follows_par_jour` et `repartition_follows_par_creneau` sont déclarées et validées, pas appliquées.
+C'est un travail restant de V1. La décorrélation de flotte suppose un registre partagé entre comptes :
+elle est prévue pour V5.
 
 ---
 
@@ -166,8 +205,9 @@ plusieurs comptes.
 
 **`compte`** : identifiant Instagram, modèle, date de création, jour de protocole courant, état
 (`en_creation`, `en_warmup`, `actif`, `suspendu`, `perdu`), profil de règles appliqué, graine du compte.
-La **graine de compte** est tirée une fois et ne change jamais : c'est elle qui fixe la personnalité
-gestuelle et le chronotype. Sans elle, un compte redémarré devient quelqu'un d'autre.
+La **graine de compte** est tirée une fois et ne change jamais. Elle doit fixer la personnalité
+gestuelle et le chronotype. Sans elle, un compte redémarré devient quelqu'un d'autre. Dans la
+simulation actuelle, le chronotype est encore passé en paramètre à `simuler_compte`.
 
 **`telephone`** : identifiant GeeLark, région, version d'Android, proxy associé, date de dernière
 création de compte. Cette dernière colonne implémente la règle des 48 heures.
@@ -181,7 +221,10 @@ non. C'est la table qui alimente les quotas, la non-répétition et la future r�
 **`action_unique`** : compte, nom de l'action, date de réalisation. Rend les actions de jour idempotentes.
 Relancer J2 ne repasse pas le compte en pro une seconde fois.
 
-**`quota_consomme`** : compte, clé de quota, fenêtre, valeur. Mis à jour en transaction avec l'action.
+**`quota_consomme`** : compte, clé de quota, horodatage. Une ligne par consommation, parce que les
+fenêtres glissent. « 1d » et « 1w » comptent des jours du protocole, « 24h » compte du temps, même à
+cheval sur deux jours. Mis à jour en transaction avec l'action. Il faut aussi conserver l'instant avant
+lequel une action à délai peut se reproduire : le délai entre deux abonnements survit à la session.
 
 **`geste`** : identifiant, donneur, activité, heure d'enregistrement, durée, distance, catégorie de
 vitesse, trace complète en blob, paramètres ajustés. Voir `gestes.md`.
@@ -202,21 +245,23 @@ comptes qui pourraient se croiser.
 
 C'est le chemin critique du système. Chaque étape peut échouer et chaque échec a une politique.
 
-1. **Le planificateur élit** un couple compte et créneau. Il vérifie le budget, la décorrélation de
-   flotte et la disponibilité du téléphone.
+1. **Le planificateur élit** un couple compte et créneau. Il vérifie le budget et la disponibilité du
+   téléphone. À partir de V5, il vérifie aussi la décorrélation de flotte.
 2. **Démarrage du téléphone.** L'horloge de facturation démarre ici. Tout ce qui suit se paie.
 3. **Activation du root et de l'ADB**, attente, récupération des coordonnées, `adb connect`, `glogin`.
 4. **Contrôle de santé** : application au premier plan, compte connecté, langue attendue, pas d'écran de
    vérification en attente. Un échec ici déclenche une escalade, jamais une tentative de résolution.
 5. **Chargement du programme du jour** : capacités débloquées, actions uniques restantes, quotas
-   disponibles.
-6. **Tirage du plan de session** : minutes cibles sous contrainte de non-répétition, enchaînement
-   d'activités.
-7. **Exécution de l'arbre de comportement**, chaque action vérifiant sa post-condition.
+   disponibles, délais en cours.
+6. **Lecture de la session dans le plan de journée.** Le plan est tiré une fois par jour : budget de
+   minutes sous contrainte de non-répétition, découpé en sessions placées dans les créneaux. La session
+   y prend son créneau et sa durée.
+7. **Exécution de l'arbre de comportement.** Les activités s'enchaînent selon la chaîne de Markov du
+   plan de journée tant qu'il reste du temps. Chaque action vérifie sa post-condition.
 8. **Publication** si le jour en prévoit une, placée à un moment non déterministe de la session.
 9. **Relevé des statistiques** si le compte est en pro et si la fenêtre le prévoit.
 10. **Extinction du téléphone.** L'horloge s'arrête.
-11. **Écriture du journal**, mise à jour des quotas, avancement du jour de protocole.
+11. **Écriture du journal**, mise à jour des quotas et des délais, avancement du jour de protocole.
 
 Le point 2 et le point 10 encadrent tout ce qui coûte. Une attente inutile entre les deux est une
 dépense. C'est la raison pour laquelle le budget de perception est explicite : chaque action déclare le
@@ -302,7 +347,7 @@ insta compte creer --modele <id> --nombre 3
 insta session planifier --date 2026-09-12
 insta session executer --compte <id>
 insta regles valider chemin/vers/regles.yaml
-insta simuler --regles chemin.yaml --sessions 10000
+insta simuler --regles chemin.yaml --comptes <nombre> --jours <liste>
 insta media importer --modele <id> --dossier ./medias
 insta statistiques relever --compte <id>
 ```

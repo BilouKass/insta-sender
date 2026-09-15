@@ -21,6 +21,7 @@ du fichier de regles ne peut faire liker un compte au jour 1.
 
 from __future__ import annotations
 
+from collections import Counter
 from dataclasses import dataclass
 
 from insta_sender.scenario.schema import (
@@ -38,7 +39,6 @@ class JourEffectif:
     jour: int
     repos: bool
     plan_journee: str | None
-    plan_session: str | None
     orientation: str | None
     capacites: frozenset[str]
     actions_uniques: tuple[str, ...]
@@ -62,10 +62,8 @@ def resoudre_programme(regles: ReglesWarmup) -> dict[int, JourEffectif]:
     """
     declares = {jour.jour: jour for jour in regles.programme}
     if len(declares) != len(regles.programme):
-        vus: set[int] = set()
-        doublons = sorted(
-            {j.jour for j in regles.programme if j.jour in vus or vus.add(j.jour)}
-        )
+        occurrences = Counter(jour.jour for jour in regles.programme)
+        doublons = sorted(numero for numero, nombre in occurrences.items() if nombre > 1)
         raise ErreurRegles(f"jours declares plusieurs fois : {doublons}")
 
     resolus: dict[int, JourEffectif] = {}
@@ -109,7 +107,6 @@ def resoudre_programme(regles: ReglesWarmup) -> dict[int, JourEffectif]:
             repos=jour.repos,
             # Herite si non declare.
             plan_journee=jour.plan_journee or (parent.plan_journee if parent else None),
-            plan_session=jour.plan_session or (parent.plan_session if parent else None),
             orientation=jour.orientation or (parent.orientation if parent else None),
             capacites=frozenset(capacites),
             # JAMAIS heritees.
@@ -137,7 +134,6 @@ def resoudre_maintien(resolus: dict[int, JourEffectif], maintien: Maintien) -> J
         jour=maintien.herite_de + 1,
         repos=False,
         plan_journee=parent.plan_journee,
-        plan_session=parent.plan_session,
         orientation=parent.orientation,
         capacites=frozenset(capacites),
         actions_uniques=(),

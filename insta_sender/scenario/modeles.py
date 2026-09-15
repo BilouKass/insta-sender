@@ -102,8 +102,8 @@ class PalierFacteur(Base):
 class ModulateurPaliers(Base):
     """Multiplie la probabilite selon des seuils sur une variable numerique.
 
-    C'est la forme qui porte le bridage des comptes neufs : avant trois jours on
-    multiplie par 0.25, avant sept par 0.5, et ainsi de suite.
+    C'est la forme qui porte le bridage des comptes neufs. Pour le like : facteur
+    0 avant le jour 3, 0.45 aux jours 3 et 4, 0.75 du jour 5 au jour 7, 1 ensuite.
     """
 
     type: Literal["paliers"]

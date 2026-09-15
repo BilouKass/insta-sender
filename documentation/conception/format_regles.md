@@ -13,7 +13,7 @@ client ne peut pas s'y exprimer, le format est incomplet.
 
 ---
 
-## 1. Les dix-sept sections
+## 1. Les seize sections
 
 | Section | Rôle |
 |---|---|
@@ -29,11 +29,13 @@ client ne peut pas s'y exprimer, le format est incomplet.
 | `quotas` | garde-fous sur fenêtre glissante |
 | `activites` | arbres de comportement |
 | `plans_journee` | budget quotidien de minutes découpé en sessions |
-| `plans_session` | ce qui encadre une session |
 | `programme` | le calendrier J0 à J11 |
 | `maintien` | le régime permanent après le warmup |
 | `profils` | surcharges nommées par chemins pointés |
 | `variantes` | bras A/B pondérés |
+
+Il y en avait dix-sept jusqu'au 2026-09-15. La section `plans_session` a été supprimée : les actions
+`ouvrir_application` et `fermer_application` qu'elle déclarait n'étaient jamais exécutées.
 
 ---
 
@@ -84,6 +86,9 @@ signale que la contrainte a été relâchée. Un relâchement fréquent veut dir
 incompatible avec la loi, et il vaut mieux le voir dans les statistiques que tourner en rond sur un
 téléphone facturé à la minute.
 
+Aujourd'hui, le moteur n'applique que la contrainte sur les minutes par jour. Les autres sont déclarées
+et validées, pas appliquées : voir la section 8.
+
 ### 2.5 Le plan de journée
 
 Étage que le prototype n'avait pas. Le client raisonne en journées, pas en sessions isolées.
@@ -121,7 +126,7 @@ et c'est une fraction de la longueur. Les deux ne sont plus la même chose.
 Une action `charger_reel` pose la longueur dans le contexte sans consommer de temps, puis un
 `choix_pondere` tire l'un des comportements suivants.
 
-| Comportement | Ce qui se passe | Part mesurée |
+| Comportement | Ce qui se passe | Poids |
 |---|---|---|
 | abandon précoce | on zappe avant le tiers | 38 |
 | fin nette | on va au bout puis on scrolle | 26 |
@@ -132,6 +137,8 @@ Une action `charger_reel` pose la longueur dans le contexte sans consommer de te
 
 Les trois dernières branches sont **gardées par la longueur du contenu**, ce qui traduit
 structurellement « un reel long ne sera que peu revisionné » plutôt que par une probabilité basse.
+Un poids ne compte que si sa branche est éligible. La part de chaque comportement dépend donc de la
+longueur du reel.
 
 Deux ajouts au format ont été nécessaires.
 
@@ -173,13 +180,244 @@ Une **publication** est carrée : photo, carrousel ou vidéo. Les deux peuvent �
 | Résultats de recherche | uniquement des reels en pratique | `recherche_thematique` puis `defiler_reels` |
 | Fil d'accueil | photos, carrousels, vidéos carrées et reels | `parcourir_fil` |
 
-La façon de regarder un reel est une activité à part, `visionner_reel`, appelée depuis les deux
+La façon de regarder un reel est une activité à part, `visionner_reel`, appelée depuis les trois
 surfaces. Même format, même rebouclage, même dynamique : seul l'endroit où on le rencontre change.
 
 Le point important n'est pas structurel. La recherche n'est pas mono-format par construction, **elle le
 devient**, parce qu'Instagram classe par engagement observé et non par format. Le mélange qu'un compte
 rencontre est donc un résultat de son comportement. La composition du fil dérive en conséquence, de
-46 % de reels au jour 3 à 65 % au jour 11. Détail et sources en section 9 de `boucle_perception.md`.
+46 % de reels au jour 3 à 64 % au jour 11. Détail et sources en section 9 de `boucle_perception.md`.
+
+---
+
+## 4 bis. Ce que le compte fait d'un contenu
+
+Revu le 2026-09-15 avec le client. La première rédaction aimait 2 à 3 % des reels, conformément à la
+consigne « liker peu de vidéos ». La nouvelle cible est **20 à 30 % des reels regardés** une fois le
+warmup installé, avec trois règles de forme données par Baptiste : plus probable si on va voir le
+profil, plus probable si on regarde longtemps, jamais sur un reel passé très vite.
+
+### L'ordre porte le biais d'intérêt
+
+Après chaque contenu, les actions se déroulent dans cet ordre, et chacune voit les précédentes.
+
+1. Ouvrir le profil de l'auteur, qui pose `profil_ouvert`.
+2. Aimer, qui pose `contenu_aime`.
+3. Enregistrer.
+4. Republier.
+
+Ouvrir le profil avant d'aimer n'est pas un détail de rédaction. C'est ce qui permet d'écrire « un like
+est plus probable sur un contenu dont on va vérifier le profil » sans lire l'avenir : on ouvre le profil
+de ce qui intrigue, on revient sur le reel, et c'est là qu'on aime.
+
+Ces variables décrivent ce que le compte **a fait** du contenu. Le moteur les remet à zéro à chaque
+nouveau contenu affiché, séparément de la perception, qui décrit ce que le contenu **est**.
+
+### Aucune action d'intérêt sur un contenu survolé
+
+Garde écrite sur chaque nœud d'engagement :
+
+```yaml
+si: "temps_visionnage_s >= 3 et (ratio_visionnage >= 0.5 ou temps_visionnage_s >= 10)"
+```
+
+Au moins 3 secondes, et soit la moitié du contenu, soit 10 secondes. C'est une garde et non une
+probabilité basse : un contenu survolé n'est **jamais** aimé, enregistré ni republié. Les 3
+secondes ne sont pas arbitraires : c'est le seuil sous lequel Instagram compte un visionnage comme
+signal négatif, d'après sa fiche de classement Reels Chaining. Le seuil de 10 secondes laisse aimer un
+reel long quitté avant sa moitié, ce qu'un humain fait.
+
+### Le modèle du like
+
+Logistique à cinq variables, dans l'ordre des poids : profil ouvert, ratio vu, temps passé en absolu,
+rebouclage, appartenance à la niche. Montée en charge par paliers : rien avant J3, facteur 0,45 à J3 et
+J4, 0,75 de J5 à J7, puis plein régime. Borne à 0,85, parce qu'un compte qui aime systématiquement ce
+qu'il revisionne est aussi reconnaissable qu'un compte qui n'aime rien.
+
+Le temps absolu a gagné du poids. Le ratio reste le premier signal : un reel de 6 secondes vu trois
+fois vaut mieux qu'un reel de 60 secondes abandonné au tiers. Mais à ratio égal, aller au bout d'un
+reel de 40 secondes engage davantage qu'aller au bout d'un reel de 8.
+
+### Mesures sur 80 comptes
+
+| Jours | Reels aimés |
+|---|---|
+| J3 et J4 | 12 % |
+| J5 à J7 | 20 % |
+| J8 à J11 | 26 % |
+
+Le profil `prudent` en aime 13 % de J8 à J11, soit la moitié.
+
+| J8 à J11 | Taux de like |
+|---|---|
+| moins de 3 s passées dessus | 0 % |
+| 3 à 6 s | 14 % |
+| 6 à 12 s | 27 % |
+| 12 à 25 s | 40 % |
+| 25 à 60 s | 51 % |
+| plus de 60 s | 64 % |
+| profil de l'auteur ouvert | 52 % |
+| profil non ouvert | 24 % |
+| reel de plus de 25 s vu en entier | 43 % |
+| reel de 12 s ou moins vu en entier | 30 % |
+
+Au plein régime, 17 likes par jour en médiane, 22 au neuvième décile, 29 au plus. Le plafond quotidien,
+tiré entre 21 et 34, n'a mordu que 2 % des journées de J3 à J11. C'est un filet, pas un régulateur : un
+plafond qui mordrait chaque jour transformerait « un quart des reels » en « N likes puis plus rien », ce
+qui est un motif.
+
+### Enregistrer et republier
+
+Les deux suivent l'intérêt déjà manifesté, avec un modèle `cas` en quatre niveaux : aimé et profil
+ouvert, aimé seul, profil seul, rien.
+
+| J8 à J11, part des contenus | Enregistrés | Republiés |
+|---|---|---|
+| aimé et profil ouvert | 17 % | 2 % |
+| aimé seul | 7 % | 0,3 % |
+| profil seul | 3 % | 0,5 % |
+| ni l'un ni l'autre | 0,2 % | 0 % |
+
+**Republier**, c'est le bouton Repost : le contenu rejoint l'onglet des reposts du profil et peut
+apparaître chez les abonnés. C'est public, donc rare. C'est aussi le seul partage retenu. L'envoi d'un
+reel en message a été retiré le 2026-09-15, à la demande de Baptiste.
+
+Le repost reprend, par choix de Baptiste, la consigne que le client donnait pour l'envoi en message :
+partager 1 à 2 reels grand max, de temps en temps et pas chaque jour. Le quota `reposts_jour` tient la rareté. Son plafond est tiré dans
+`{0: 0.62, 1: 0.30, 2: 0.08}` : jamais plus de 2 par jour, et un plafond nul avec une probabilité de
+0,62. La probabilité
+porte le biais d'intérêt. Mesuré : un repost sur 9 à 21 % des journées.
+
+Le repost existe sur les trois surfaces : l'onglet Reels, les reels ouverts depuis la recherche, et le
+fil, où Instagram permet de republier les reels comme les publications. Il arrive à J4. Il est retiré
+au maintien, où le client demande de « grandement baisser voire arrêter » le partage.
+
+Deux faits vérifiés en ligne encadrent la mise en œuvre, détail en section 10 de
+`boucle_perception.md`. Un repost accepte un texte, qui se lit sur le contenu d'autrui : il est interdit
+par `republier_avec_texte`, au même titre que `commenter_note_autrui`. Et le bouton manque sur un
+contenu privé, sur un repost, ou quand l'auteur a désactivé les reposts : l'exécuteur doit tolérer
+cette absence sans erreur.
+
+L'enregistrement arrive à J3 avec le like. Il est privé, et Meta écrit qu'il aide le système à montrer
+des contenus similaires au compte qui enregistre : il niche. L'action s'appelle `sauvegarder_contenu`
+pour ne heurter ni `enregistrer_compte` ni l'enregistrement des gestes. Côté écran, une publication
+s'enregistre par le signet sous le contenu, un reel par le menu Options : même action pour les règles,
+deux parcours pour le pilote.
+
+### La note musicale
+
+À partir de J4, depuis la boîte de messages, où vivent les notes. La boîte devient une activité du plan
+de journée, un détour bref qu'on ne visite jamais deux fois de suite.
+
+Une note **sans texte**, avec une musique prise dans les suggestions d'Instagram : on écoute un à cinq
+extraits proposés avant d'en retenir un, jamais le premier systématiquement. Sans texte parce qu'un
+texte suppose de la génération, hors périmètre V1.
+
+Deux points ne sont garantis par aucune source et se vérifient sur téléphone : qu'Instagram accepte une
+note musicale au champ texte vide, et le nom de la liste de musiques suggérées. Et une note ne se montre
+qu'aux abonnés réciproques ou aux amis proches. Pour un compte neuf, elle n'a presque aucun public :
+elle vaut comme usage ordinaire de l'application, pas comme visibilité.
+
+Rareté tenue par deux quotas. Le premier, `notes_24h`, en autorise une seule sur une fenêtre de 24
+heures, comptée à la minute. Une note vit 24 heures, et une seconde effacerait la première. Deux notes
+sont donc toujours espacées d'au moins 24 heures. L'ancien quota, `notes_jour`, comptait la journée du
+compte : une note du soir suivie d'une note le lendemain matin passait. Le second, `notes_semaine`, en
+autorise une à trois sur sept jours glissants. Mesuré : une note sur 8 à 18 % des journées. Jamais plus
+de trois sur sept jours : `notes_semaine` le garantit, et `test_la_note_reste_rare` le vérifie.
+
+### Les quotas qui vivent plusieurs jours
+
+« Trois notes par semaine » ne peut pas vivre dans un compteur recréé chaque matin : il repartirait de
+zéro tous les jours. Le défaut existait déjà pour les likes de commentaire, sans se voir, parce que leur
+probabilité était trop basse pour atteindre le plafond.
+
+`HistoriqueQuotas` appartient au compte et se passe au compteur de chaque journée. Le comptage se fait
+sur une fenêtre **glissante**, et l'unité de la fenêtre fixe ce qu'on compte.
+
+| Unité | Ce qui est compté | Exemple |
+|---|---|---|
+| `d`, `w` | des jours du protocole | « 1d » est la journée du compte, « 1w » les sept derniers jours |
+| `h`, `m` | des minutes, même à cheval sur deux jours | « 24h » bloque jusqu'à 24 heures après la dernière note |
+
+Le schéma refuse une fenêtre nulle.
+
+Le plafond est tiré, pas fixe. Une fenêtre « 1d » le tire une fois par journée. Toute autre fenêtre le
+tire une fois par tranche de sa longueur : retiré chaque jour, il finirait par tomber sur sa valeur la
+plus haute. Ce tirage utilise l'aléatoire du **compte**, porté par `HistoriqueQuotas`. Avant, il
+utilisait l'aléatoire du premier jour qui demandait le plafond : le simple affichage des plafonds par le
+démonstrateur changeait la simulation.
+
+Une action dont le quota est atteint n'a pas lieu, et le journal dit pourquoi. C'est le seul
+comportement : les champs `compteur` et `a_saturation`, que rien ne lisait, sont supprimés.
+
+### Le retour arrière, seulement après un vrai zapping
+
+Le retour arrière remonte sur un reel passé trop vite. Corrigé le 2026-09-15. La revue contradictoire a
+confirmé trois défauts.
+
+Il se déclenchait sur le premier reel d'une surface, vers un reel qui n'existait pas : 13 % des premiers
+reels de session, contre 1,6 % des autres. Il remontait de 2 ou 3 reels déjà regardés, voire déjà
+aimés, et le moteur les aimait une seconde fois : 19 à 23 doubles likes sur 200 comptes. Et il pouvait
+se déclencher sans zapping, avec une probabilité résiduelle de 0,004.
+
+Le retour arrière tel qu'il est maintenant :
+
+| Règle | Mise en œuvre |
+|---|---|
+| seulement après un vrai zapping | `p_retour_arriere` vaut 0,13 si le reel précédent a été vu moins de 1,2 s, 0,05 sous 2,5 s, 0 sinon |
+| un seul reel | on ne remonte que sur le reel qu'on vient de zapper. La loi `profondeur_retour_arriere` est supprimée |
+| un reel avant le courant | garde `memoire_taille >= 2`, le reel courant comptant pour un |
+| mémoire de la surface | `memoire_taille` et `precedent_temps_visionnage_s` sont remis à zéro à chaque changement de surface, c'est-à-dire à chaque activité de la chaîne de Markov |
+| repartir | sortie `repasser_reel_deja_vu`, un balayage rapide vers le haut qui repasse sur le reel quitté et remet `memoire_taille` à zéro |
+
+Pourquoi un seul reel : c'est le seul dont on sait qu'il a été passé trop vite. Plus haut, on tombe sur
+des reels déjà regardés, voire déjà aimés, que le moteur ne sait pas reconnaître. Pourquoi une mémoire
+par surface : en arrivant sur l'onglet Reels, le contenu précédent n'est pas un reel du dessus. C'est
+une photo du fil, ou rien du tout.
+
+Pourquoi remettre la mémoire à zéro en repartant : le reel suivant ne peut pas déclencher un nouveau
+retour. Un retour ne s'enchaîne donc jamais sur un autre.
+
+La conséquence est une garantie. Le reel revu a toujours été zappé, donc la garde « pas passé trop
+vite » l'a protégé : il n'a pu être ni aimé ni enregistré. S'il est aimé au retour, c'est son premier
+like. Plus de double like possible.
+
+Le rechargement du reel porte toujours `memoriser`, qui remet le temps de visionnage à zéro. Sans lui,
+le temps passé sur le reel qu'on quitte s'ajoutait à celui du reel retrouvé, et le ratio vu était gonflé
+d'autant. Le champ `reprendre_ou_on_en_etait`, qui n'était lu nulle part, est supprimé.
+
+### La durée réelle des sessions
+
+Corrigé le 2026-09-15, défaut confirmé par la revue. Le moteur arrêtait une session après
+`max_activites` activités, 4, ou 3 les jours de découverte, même s'il restait du temps. Des journées
+réellement passées tombaient sous les 15 minutes du client : jusqu'à 14 % des journées de J5 à J7.
+
+La session enchaîne maintenant les activités tant qu'il reste du temps planifié. `max_activites` passe
+à 60. Ce n'est plus qu'un garde-fou contre une chaîne d'activités qui ne consommerait rien.
+
+Mesuré : 100 % du budget réellement passé, 0,1 % de journées réelles sous 15 minutes. Effet attendu :
+davantage de contenus par jour, 59 à 66 reels. La médiane mesurée est de 17 likes par jour de J8 à J11.
+Les taux ne bougent pas.
+
+### Les abonnements
+
+Le client demande d'« espacer aussi le moment où le bot s'abonne aux gens ». Le champ
+`delai_depuis_precedent_min` était déclaré sur `suivre_compte`, mais le moteur l'ignorait. Il est
+appliqué depuis le 2026-09-15.
+
+Après chaque abonnement, un délai est tiré dans `delai_entre_follows_min`, une log-normale de plancher 12
+minutes et de médiane 36 minutes. Il est tiré de nouveau à chaque abonnement, donc l'écart n'est pas
+fixe. L'action reste bloquée jusqu'à son terme, même d'une session à l'autre : l'échéance vit dans
+`HistoriqueQuotas`, qui appartient au compte.
+
+Le journal distingue désormais cinq raisons de ne pas agir : capacité non débloquée, garde fausse, quota
+saturé, délai non écoulé, tirage défavorable. « Délai non écoulé » est la cinquième, ajoutée avec le
+délai.
+
+On ne suit jamais un compte déjà suivi : garde `non deja_abonne` sur `suivre_compte`. Ce n'est pas un
+détail. Sur le téléphone, le même bouton désabonnerait.
+
+Mesuré de J3 à J11 : 1,29 abonnement par jour en moyenne, 3 au plus, 9 % de journées sans.
 
 ---
 
@@ -190,13 +428,15 @@ une clé mal orthographiée est une erreur et non un champ ignoré en silence.
 
 **Sémantique**, par `valider_semantique`. Références résolvables, sommes de poids égales à 1, créneaux
 et quotas cités existants, capacités jamais débloquées, héritages sans cycle, expressions compilables,
-et le contrôle des interdictions décrit plus haut. Les erreurs portent un **numéro de ligne YAML**,
-grâce à ruamel.
+et le contrôle des interdictions décrit plus haut. Le chargeur refuse aussi qu'une action citée dans
+`interdits_explicites` d'un jour soit débloquée ce même jour : la liste est une garantie, pas un
+commentaire. Les erreurs portent un **numéro de ligne YAML**, grâce à ruamel.
 
 **Conformité au protocole**, par simulation. C'est le niveau qui manque à la plupart des projets de ce
 type : un fichier qui **charge** n'est pas un fichier qui **dit ce qu'on veut**. Les fichiers
 `tests/test_conformite_protocole.py` et `tests/test_visionnage.py` transforment les phrases du client en
-propriétés vérifiées sur des milliers de journées simulées.
+propriétés vérifiées par simulation : 40 comptes du jour 1 au jour 11 pour la conformité, 25 comptes
+pour le visionnage.
 
 ---
 
@@ -209,6 +449,11 @@ Ce n'est pas du Python évalué. L'expression est traduite puis analysée par li
 syntaxiques. Les attributs sont interdits, le contexte est plat, et toute variable doit figurer dans le
 registre de `expressions.py`. Une faute de frappe échoue au chargement du fichier, pas au premier geste
 envoyé sur un téléphone payant.
+
+Le registre ne contient que les variables que le moteur alimente vraiment : 17 depuis le 2026-09-15.
+D'autres y figuraient sans que rien ne les alimente, `heure_locale` ou `duree_session_s` par exemple.
+Une garde qui les citait passait le chargement, puis valait faux à jamais, sans erreur. Elles sont
+retirées. Pour ajouter une variable, il faut d'abord l'alimenter.
 
 ---
 
@@ -254,11 +499,15 @@ journées à zéro, parce que la probabilité de suivre ignorait le quota restan
 Correction : la probabilité est conditionnée au quota restant. Plus il reste à faire, plus le compte
 saisit l'occasion, et le plafond reste le quota tiré.
 
+Mesuré de nouveau le 2026-09-15, avec le délai entre abonnements appliqué et les sessions qui durent le
+temps planifié : 1,29 par jour, 9 % de journées sans, 3 au plus. Voir la section 4 bis.
+
 ### Le temps de visionnage fuyait d'un contenu à l'autre
 
 Dans le fil, `variable_cumul` accumulait sans remise à zéro, donc au cinquième élément le « temps
 passé » était la somme de tous les précédents. Résultat : un carrousel était liké à 6,4 % contre 2,7 %
-pour un reel. Chaque contenu pose désormais sa durée de référence et remet les compteurs à zéro.
+pour un reel. Chaque contenu pose désormais sa durée de référence et remet les compteurs à zéro. Les taux ci-dessous
+ont été mesurés avant la révision du like du 2026-09-15, voir la section 4 bis.
 
 | Format | Part | Taux de like |
 |---|---|---|
@@ -277,8 +526,13 @@ signal d'intérêt qu'une photo n'a pas.
 ## 8. Ce qui reste à trancher
 
 **Les nombres du visionnage sont des estimations.** Longueur des reels, composition du fil, parts des
-quatre comportements. Aucune n'a été mesurée sur un vrai compte. Ce sont des distributions nommées, elles
+six comportements. Aucune n'a été mesurée sur un vrai compte. Ce sont des distributions nommées, elles
 se corrigent en quelques lignes.
+
+**La cible de 20 à 30 % de reels aimés est haute.** Aucune donnée par utilisateur n'est publiée pour
+Instagram. La seule trouvée porte sur TikTok : 347 personnes suivies en 2022 aimaient 6 à 18 % des
+vidéos vues, en hausse sur quatre mois. C'est un choix assumé avec le client, et il se règle en une
+ligne si les premiers comptes montrent le contraire.
 
 **La longueur du contenu doit être observable.** En simulation elle est tirée, ce qui suffit pour le
 démonstrateur client. En exécution réelle il faudra la mesurer, et la méthode retenue est décrite en
@@ -287,3 +541,13 @@ section 8 de `boucle_perception.md` : deux captures, la barre de progression, un
 **La contradiction français contre américain n'est pas levée.** Le protocole du jour 1 demande une
 audience française, la section 2 des réponses du client demande une audience américaine anglophone. Le
 champ `orientation` porte le choix mais ne peut pas porter les deux.
+
+**Trois contraintes de non-répétition sont déclarées mais pas appliquées.** Seule celle sur
+`minutes_par_jour` agit. Celles sur `nb_sessions_jour`, `follows_par_jour` et
+`repartition_follows_par_creneau` sont déclarées et validées, puis ignorées par le moteur. La dernière
+porte pourtant une phrase du client : « jamais 3 abonnements juste sur la session du matin ». C'est du
+travail restant de V1.
+
+**La décorrélation de flotte attend V5.** Les contraintes de `decorrelation_flotte` portent sur
+plusieurs comptes à la fois. Elles supposent un registre partagé entre comptes, qui n'existe pas encore.
+Elles sont déclarées, pas appliquées.

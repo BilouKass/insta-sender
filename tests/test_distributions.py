@@ -18,7 +18,6 @@ from insta_sender.comportement.distributions import (
     Melange,
     NegativeBinomiale,
     NormaleTronquee,
-    Uniforme,
 )
 
 ADAPTATEUR = TypeAdapter(Loi)
@@ -60,20 +59,6 @@ def test_uniforme_refuse_des_bornes_inversees() -> None:
         charger({"type": "uniforme", "bas": 10, "haut": 2})
 
 
-def test_normale_tronquee_du_protocole_client_est_valide() -> None:
-    """Les minutes quotidiennes : entre 15 et 25, moyenne 19.5."""
-    loi = charger(
-        {
-            "type": "normale_tronquee",
-            "moyenne": 19.5,
-            "ecart_type": 3.2,
-            "min": 15,
-            "max": 25,
-        }
-    )
-    assert isinstance(loi, NormaleTronquee)
-
-
 def test_normale_tronquee_refuse_des_bornes_improbables() -> None:
     """Bornes qui ne contiennent presque aucune masse : faute de frappe typique."""
     with pytest.raises(ValidationError, match="masse"):
@@ -98,6 +83,7 @@ def test_normale_tronquee_respecte_ses_bornes() -> None:
             "max": 25,
         }
     )
+    assert isinstance(loi, NormaleTronquee)
     alea = Aleatoire(1)
     tirages = [loi.tirer(alea) for _ in range(5_000)]
     assert all(15 <= valeur <= 25 for valeur in tirages)
@@ -120,11 +106,6 @@ def test_lognormale_refuse_un_plancher_negatif() -> None:
 # --------------------------------------------------------------------------
 
 
-def test_categorielle_valide() -> None:
-    loi = charger({"type": "categorielle", "valeurs": {1: 0.35, 2: 0.40, 3: 0.25}})
-    assert isinstance(loi, Categorielle)
-
-
 def test_categorielle_refuse_une_somme_fausse() -> None:
     """Une somme a 1.15, l'erreur exacte que le simulateur doit attraper."""
     with pytest.raises(ValidationError, match=r"1\.15"):
@@ -133,6 +114,7 @@ def test_categorielle_refuse_une_somme_fausse() -> None:
 
 def test_categorielle_ne_tire_que_ses_valeurs() -> None:
     loi = charger({"type": "categorielle", "valeurs": {1: 0.35, 2: 0.40, 3: 0.25}})
+    assert isinstance(loi, Categorielle)
     alea = Aleatoire(3)
     assert {loi.tirer(alea) for _ in range(2_000)} == {1.0, 2.0, 3.0}
 
@@ -144,8 +126,8 @@ def test_categorielle_respecte_ses_proportions() -> None:
     assert 0.33 < tirages.count(1.0) / len(tirages) < 0.37
 
 
-def test_melange_du_protocole_client() -> None:
-    """Duree de visionnage : zapping, visionnage normal, visionnage long."""
+def test_melange_tire_dans_ses_composantes() -> None:
+    """Un melange a trois composantes, sur le modele des trois formats de reels."""
     loi = charger(
         {
             "type": "melange",
@@ -273,13 +255,3 @@ def test_dirichlet_refuse_un_plancher_impossible() -> None:
 def test_dirichlet_refuse_un_plancher_negatif() -> None:
     with pytest.raises(ValueError, match="negative"):
         Dirichlet().tirer_parts(Aleatoire(14), 3, part_minimale=-0.1)
-
-
-def test_reproductibilite_des_lois() -> None:
-    """Meme graine, meme suite de tirages, quelle que soit la loi."""
-    definition = {"type": "uniforme", "bas": 0, "haut": 100}
-    loi = charger(definition)
-    assert isinstance(loi, Uniforme)
-    gauche = [loi.tirer(Aleatoire(50)) for _ in range(1)]
-    droite = [loi.tirer(Aleatoire(50)) for _ in range(1)]
-    assert gauche == droite

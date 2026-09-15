@@ -219,10 +219,6 @@ class Beta(LoiBase):
     def tirer(self, alea: Aleatoire) -> float:
         return float(alea.generateur.beta(self.alpha, self.beta)) * self.echelle
 
-    def moyenne(self) -> float:
-        """Esperance de la loi, alpha/(alpha+beta) fois l'echelle."""
-        return self.echelle * self.alpha / (self.alpha + self.beta)
-
 
 class Categorielle(LoiBase):
     """Loi discrete sur des valeurs numeriques ponderees.
@@ -264,9 +260,9 @@ class ComposanteMelange(BaseModel):
 class Melange(LoiBase):
     """Melange de lois. C'est ainsi qu'on modelise un comportement a plusieurs regimes.
 
-    Exemple : la duree de visionnage d'un reel se compose d'un zapping immediat,
-    d'un visionnage normal et d'un visionnage long. Une loi unique ne reproduit
-    pas cette forme a plusieurs bosses.
+    Exemple : la longueur d'un reel se compose d'un format court dominant, d'un
+    format moyen et d'un format long rare. Une loi unique ne reproduit pas cette
+    forme a plusieurs bosses.
     """
 
     type: Literal["melange"]

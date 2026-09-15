@@ -9,14 +9,19 @@ principe numero deux du projet.
 from __future__ import annotations
 
 import copy
+from collections import Counter
 from pathlib import Path
 
 import pytest
 from pydantic import ValidationError
-from ruamel.yaml import YAML
 
 from insta_sender.comportement.aleatoire import Aleatoire
-from insta_sender.scenario.chargeur import charger_regles, ligne_de, valider_semantique
+from insta_sender.scenario.chargeur import (
+    charger_regles,
+    ligne_de,
+    noeuds_de,
+    valider_semantique,
+)
 from insta_sender.scenario.expressions import ErreurExpression, compiler_expression
 from insta_sender.scenario.modeles import CategorielleConditionnelle
 from insta_sender.scenario.plan_journee import planifier_journee
@@ -24,22 +29,8 @@ from insta_sender.scenario.programme import (
     resoudre_maintien,
     resoudre_programme,
 )
-from insta_sender.scenario.schema import ErreurRegles, ReglesWarmup
-
-FICHIER = Path(__file__).resolve().parent.parent / "regles" / "warmup_client.yaml"
-
-
-@pytest.fixture(scope="module")
-def regles() -> ReglesWarmup:
-    """Le jeu de regles du client, charge et valide."""
-    modele, _ = charger_regles(FICHIER)
-    return modele
-
-
-@pytest.fixture(scope="module")
-def brut() -> dict:
-    """Le fichier de regles en dictionnaire brut, pour les tests negatifs."""
-    return YAML(typ="rt").load(FICHIER.read_text(encoding="utf-8"))
+from insta_sender.scenario.schema import ErreurRegles, Noeud, Quota, ReglesWarmup
+from insta_sender.simulation.moteur import CompteurQuotas, HistoriqueQuotas
 
 
 def _valider(donnees: dict) -> list[str]:
@@ -65,6 +56,18 @@ def test_les_interdictions_du_client_sont_declarees(regles: ReglesWarmup) -> Non
     assert "publier_lien_externe" in regles.interdictions
 
 
+def test_les_prises_de_parole_sur_le_contenu_d_autrui_sont_interdites(
+    regles: ReglesWarmup,
+) -> None:
+    """Client : "ne jamais mettre de commentaire".
+
+    Deux formes qu'Instagram a ajoutees depuis, et qui en sont : le commentaire
+    sur une note, et le texte attache a un repost.
+    """
+    assert "commenter_note_autrui" in regles.interdictions
+    assert "republier_avec_texte" in regles.interdictions
+
+
 # ---------------------------------------------------------------------------
 # Programme : l'heritage entre jours
 # ---------------------------------------------------------------------------
@@ -87,7 +90,9 @@ def test_aucun_engagement_avant_le_jour_trois(regles: ReglesWarmup) -> None:
         capacites = resolus[numero].capacites
         assert "suivre_compte" not in capacites
         assert "aimer_contenu" not in capacites
-        assert "partager_reel" not in capacites
+        assert "sauvegarder_contenu" not in capacites
+        assert "republier_contenu" not in capacites
+        assert "publier_note" not in capacites
         assert "reagir_story" not in capacites
 
 
@@ -95,10 +100,27 @@ def test_les_capacites_s_accumulent(regles: ReglesWarmup) -> None:
     """Le jour 5 possede tout ce que le jour 3 possedait, et davantage."""
     resolus = resoudre_programme(regles)
     assert resolus[3].capacites < resolus[5].capacites
-    assert "partager_reel" in resolus[4].capacites
-    assert "partager_reel" not in resolus[3].capacites
+    assert "republier_contenu" in resolus[4].capacites
+    assert "republier_contenu" not in resolus[3].capacites
     assert "reagir_story" in resolus[5].capacites
     assert "reagir_story" not in resolus[4].capacites
+
+
+def test_le_jour_quatre_debloque_repost_et_note(regles: ReglesWarmup) -> None:
+    """Client : partage de reels au jour 4. Le repost le porte, la note arrive avec lui."""
+    resolus = resoudre_programme(regles)
+    for capacite in ("republier_contenu", "publier_note"):
+        assert capacite in resolus[4].capacites, capacite
+        assert capacite not in resolus[3].capacites, capacite
+    assert "sauvegarder_contenu" in resolus[3].capacites
+    assert {"notes_24h", "notes_semaine", "reposts_jour"} <= resolus[4].quotas_actifs
+
+
+def test_une_note_ne_contient_pas_de_texte(regles: ReglesWarmup) -> None:
+    """V1 : note musicale seulement. Un texte suppose de la generation, hors perimetre."""
+    actions = {n.action for n in noeuds_de(regles.activites["publier_note"]) if n.action}
+    assert "choisir_musique_suggeree" in actions
+    assert not any("texte" in a or "saisir" in a or "ecrire" in a for a in actions)
 
 
 def test_les_actions_uniques_ne_sont_jamais_heritees(regles: ReglesWarmup) -> None:
@@ -148,9 +170,10 @@ def test_le_maintien_retire_les_capacites_annoncees(regles: ReglesWarmup) -> Non
     resolus = resoudre_programme(regles)
     assert regles.maintien is not None
     maintien = resoudre_maintien(resolus, regles.maintien)
-    assert "partager_reel" not in maintien.capacites
+    assert "republier_contenu" not in maintien.capacites
     assert "reagir_story" not in maintien.capacites
     assert "aimer_contenu" in maintien.capacites
+    assert "publier_note" in maintien.capacites
 
 
 # ---------------------------------------------------------------------------
@@ -226,8 +249,6 @@ def test_un_heritage_vers_un_jour_posterieur_est_refuse(brut: dict) -> None:
 
 
 def test_un_noeud_a_deux_formes_est_refuse() -> None:
-    from insta_sender.scenario.schema import Noeud
-
     with pytest.raises(ValidationError, match="exactement une forme"):
         Noeud(action="aimer_contenu", sous_activite="explorer_profil")
 
@@ -240,6 +261,30 @@ def test_une_garde_avec_variable_inconnue_est_refusee() -> None:
 def test_une_garde_avec_construction_interdite_est_refusee() -> None:
     with pytest.raises(ErreurExpression):
         compiler_expression("__import__('os').system('ls')")
+
+
+def test_une_variable_jamais_alimentee_est_refusee() -> None:
+    """Revue du 2026-09-15 : le registre listait des variables que rien n'alimente.
+
+    Une garde qui en citait une passait le chargement, puis valait faux a jamais.
+    """
+    with pytest.raises(ErreurExpression, match="variable inconnue"):
+        compiler_expression("bio_lue et non deja_abonne")
+
+
+def test_une_action_interdite_ne_peut_pas_etre_debloquee_le_meme_jour(brut: dict) -> None:
+    """Client, jour 0 : "ne pas mettre de pp, suivre personne"."""
+    donnees = copy.deepcopy(brut)
+    jour_zero = next(j for j in donnees["programme"] if j["jour"] == 0)
+    jour_zero["capacites"] = ["suivre_compte"]
+    erreurs = _valider(donnees)
+    assert any("a la fois interdit et debloque" in e for e in erreurs), erreurs
+
+
+def test_un_bras_de_variante_inconnu_est_refuse(chemin_regles: Path) -> None:
+    """Une variante mal nommee doit echouer clairement, pas en StopIteration."""
+    with pytest.raises(ErreurRegles, match="variante inconnu"):
+        charger_regles(chemin_regles, variante="bras_fantome")
 
 
 # ---------------------------------------------------------------------------
@@ -267,21 +312,32 @@ def test_le_like_est_impossible_avant_le_jour_trois(regles: ReglesWarmup) -> Non
     assert modele.evaluer({**contexte, "jour_protocole": 9}) > 0.0
 
 
-def test_le_like_reste_rare_meme_au_mieux(regles: ReglesWarmup) -> None:
-    """Client : liker peu de videos, cela doit rester une mecanique rare."""
+def test_le_like_n_est_jamais_certain(regles: ReglesWarmup) -> None:
+    """Meme le contenu le plus interessant n'est pas aime a coup sur.
+
+    Revu le 2026-09-15 : la cible est passee de "rare" a 20 a 30 % des reels. La
+    borne reste, parce qu'un compte qui aime systematiquement ce qu'il revisionne
+    est aussi reconnaissable qu'un compte qui n'aime rien.
+    """
     modele = regles.modeles_probabilite["p_aimer_contenu"]
     maximum = modele.evaluer(
-        {"temps_visionnage_s": 300, "video_bouclee": 1, "jour_protocole": 30}
+        {
+            "temps_visionnage_s": 300,
+            "ratio_visionnage": 5,
+            "video_bouclee": 1,
+            "profil_ouvert": 1,
+            "contenu_dans_niche": 1,
+            "jour_protocole": 30,
+        }
     )
-    assert maximum <= 0.11
+    assert maximum <= 0.85
 
 
-def test_la_probabilite_de_like_croit_avec_le_temps(regles: ReglesWarmup) -> None:
+def test_ouvrir_le_profil_augmente_la_probabilite_de_like(regles: ReglesWarmup) -> None:
+    """Baptiste : un like est plus probable sur un contenu dont on va verifier le profil."""
     modele = regles.modeles_probabilite["p_aimer_contenu"]
-    valeurs = [
-        modele.evaluer({"temps_visionnage_s": t, "jour_protocole": 9}) for t in (1, 5, 15, 40)
-    ]
-    assert valeurs == sorted(valeurs)
+    base = {"temps_visionnage_s": 9, "ratio_visionnage": 0.9, "jour_protocole": 9}
+    assert modele.evaluer({**base, "profil_ouvert": 1}) > 1.5 * modele.evaluer(base)
 
 
 def test_la_persistance_conserve_la_categorie() -> None:
@@ -330,13 +386,172 @@ def test_les_fenetres_longues_sont_exprimables(regles: ReglesWarmup) -> None:
     """Client : 2 a 3 likes de commentaire par semaine. Le prototype ne savait pas."""
     quota = regles.quotas["likes_commentaire_semaine"]
     assert quota.duree_minutes() == 7 * 24 * 60
-    assert regles.quotas["follows_jour"].duree_minutes() == 24 * 60
+    assert quota.en_jours() == 7
+    assert regles.quotas["follows_jour"].en_jours() == 1
+    assert regles.quotas["notes_24h"].en_jours() is None
+
+
+def test_une_fenetre_nulle_est_refusee() -> None:
+    """Une fenetre de zero jour bloquerait tout, ou rien, selon l'arrondi."""
+    with pytest.raises(ValidationError):
+        Quota.model_validate({"fenetre": "0d", "maximum": 1})
 
 
 def test_le_plafond_de_quota_peut_etre_tire(regles: ReglesWarmup) -> None:
     """Un plafond toujours identique est un motif reconnaissable."""
     maximum = regles.quotas["likes_commentaire_semaine"].maximum
     assert not isinstance(maximum, int)
+
+
+def _compteur(regles: ReglesWarmup, jour: int, historique: HistoriqueQuotas) -> CompteurQuotas:
+    """Un compteur du jour demande, rattache a l'historique du compte."""
+    return CompteurQuotas(regles, Aleatoire(1000 + jour), jour=jour, historique=historique)
+
+
+def _historique() -> HistoriqueQuotas:
+    """L'historique de quotas d'un compte fictif."""
+    return HistoriqueQuotas(Aleatoire(7))
+
+
+def test_un_quota_hebdomadaire_survit_au_changement_de_jour(regles: ReglesWarmup) -> None:
+    """Sans historique, "trois notes par semaine" repartait de zero chaque matin."""
+    historique = _historique()
+    historique.plafonds[("notes_semaine", 0)] = 3
+    historique.plafonds[("notes_semaine", 1)] = 3
+    for jour in (4, 5, 6):
+        _compteur(regles, jour, historique).consommer("notes_semaine")
+    assert _compteur(regles, 7, historique).sature("notes_semaine")
+    assert _compteur(regles, 10, historique).sature("notes_semaine")
+
+
+def test_la_fenetre_hebdomadaire_est_glissante(regles: ReglesWarmup) -> None:
+    """Trois notes les jours 4, 5 et 6 liberent une place le jour 11, pas avant."""
+    historique = _historique()
+    historique.plafonds[("notes_semaine", 0)] = 3
+    historique.plafonds[("notes_semaine", 1)] = 3
+    for jour in (4, 5, 6):
+        _compteur(regles, jour, historique).consommer("notes_semaine")
+    assert _compteur(regles, 10, historique).restant("notes_semaine") == 0
+    assert _compteur(regles, 11, historique).restant("notes_semaine") == 1
+    assert _compteur(regles, 13, historique).restant("notes_semaine") == 3
+
+
+def test_le_plafond_hebdomadaire_est_tire_une_fois_par_semaine(regles: ReglesWarmup) -> None:
+    """Retire chaque jour, le plafond finirait par tomber sur sa valeur la plus haute."""
+    historique = _historique()
+    plafonds = {
+        _compteur(regles, jour, historique).plafond("notes_semaine") for jour in range(7, 14)
+    }
+    assert len(plafonds) == 1
+    assert len(historique.plafonds) == 1
+
+
+def test_le_plafond_ne_depend_pas_du_jour_qui_le_demande(regles: ReglesWarmup) -> None:
+    """Revue du 2026-09-15 : un simple affichage des plafonds changeait la simulation.
+
+    Le plafond d'une semaine etait tire avec l'aleatoire du premier jour qui le
+    demandait. Deux comptes identiques, l'un interroge en debut de semaine et
+    l'autre en fin, doivent pourtant avoir les memes plafonds.
+    """
+    tot, tard = _historique(), _historique()
+    for semaine in range(1, 30):
+        debut = _compteur(regles, 7 * semaine, tot).plafond("notes_semaine")
+        fin = _compteur(regles, 7 * semaine + 6, tard).plafond("notes_semaine")
+        assert debut == fin, f"semaine {semaine}"
+
+
+def test_un_quota_quotidien_ne_passe_pas_au_lendemain(regles: ReglesWarmup) -> None:
+    """Une fenetre "1d" est la journee du compte : le lendemain repart a zero."""
+    historique = _historique()
+    veille = _compteur(regles, 5, historique)
+    for _ in range(veille.plafond("sauvegardes_jour")):
+        veille.consommer("sauvegardes_jour", minute=20 * 60)
+    assert veille.sature("sauvegardes_jour")
+    assert not _compteur(regles, 6, historique).sature("sauvegardes_jour", minute=8 * 60)
+
+
+def test_une_fenetre_en_heures_se_compte_a_la_minute(regles: ReglesWarmup) -> None:
+    """Revue du 2026-09-15 : une note du soir doit encore bloquer le lendemain matin."""
+    historique = _historique()
+    _compteur(regles, 5, historique).consommer("notes_24h", minute=21 * 60)
+    lendemain = _compteur(regles, 6, historique)
+    assert lendemain.sature("notes_24h", minute=8 * 60)
+    assert not lendemain.sature("notes_24h", minute=21 * 60 + 1)
+
+
+# ---------------------------------------------------------------------------
+# Structure des actions d'interet
+# ---------------------------------------------------------------------------
+
+_GARDE_PASSE_VITE = (
+    "temps_visionnage_s >= 3 et (ratio_visionnage >= 0.5 ou temps_visionnage_s >= 10)"
+)
+_QUOTA_PAR_ACTION = {
+    "aimer_contenu": "likes_jour",
+    "sauvegarder_contenu": "sauvegardes_jour",
+    "republier_contenu": "reposts_jour",
+}
+
+
+def test_chaque_action_d_interet_porte_sa_garde_son_quota_et_sa_capacite(
+    regles: ReglesWarmup,
+) -> None:
+    """Garantie structurelle, en plus de la mesure par simulation.
+
+    Revue du 2026-09-15 : la garde du like apres un retour arriere pouvait etre
+    retiree sans qu'aucune simulation ne le voie, parce que ce noeud agit
+    rarement sur un contenu survole. Idem pour le quota de likes, jamais atteint.
+    """
+    trouves: Counter[str] = Counter()
+    for nom, activite in regles.activites.items():
+        for noeud in noeuds_de(activite):
+            if noeud.action not in _QUOTA_PAR_ACTION:
+                continue
+            trouves[noeud.action] += 1
+            lieu = f"{nom} : {noeud.action}"
+            assert noeud.si == _GARDE_PASSE_VITE, lieu
+            assert _QUOTA_PAR_ACTION[noeud.action] in noeud.quotas, lieu
+            assert noeud.requiert_capacite == noeud.action, lieu
+    assert trouves["aimer_contenu"] >= 3
+    assert trouves["sauvegarder_contenu"] >= 2
+    assert trouves["republier_contenu"] >= 2
+
+
+def test_la_note_est_bornee_par_ses_deux_quotas(regles: ReglesWarmup) -> None:
+    """L'entree dans l'editeur ET le partage portent la capacite et les deux quotas.
+
+    Sur l'entree seule, un editeur pourrait s'ouvrir puis etre abandonne. Sur le
+    partage seul, le quota hebdomadaire pourrait etre detache sans qu'aucune
+    simulation ne le voie, le volume naturel restant sous le plafond.
+    """
+    entree = next(
+        n for n in noeuds_de(regles.activites["consulter_messages"]) if n.sous_activite
+    )
+    partage = next(
+        n for n in noeuds_de(regles.activites["publier_note"]) if n.action == "partager_note"
+    )
+    for noeud in (entree, partage):
+        assert noeud.requiert_capacite == "publier_note"
+        assert {"notes_24h", "notes_semaine"} <= set(noeud.quotas)
+
+
+def test_on_ne_suit_jamais_un_compte_deja_suivi(regles: ReglesWarmup) -> None:
+    """Suivre un compte deja suivi le desabonnerait : c'est le meme bouton.
+
+    Le delai entre deux abonnements, demande par le client, est verifie au meme
+    endroit : son effet est mesure dans test_conformite_protocole.
+    """
+    suivis = [
+        noeud
+        for activite in regles.activites.values()
+        for noeud in noeuds_de(activite)
+        if noeud.action == "suivre_compte"
+    ]
+    assert suivis
+    for noeud in suivis:
+        assert noeud.si is not None
+        assert "non deja_abonne" in noeud.si
+        assert noeud.delai_depuis_precedent_min is not None
 
 
 # ---------------------------------------------------------------------------
@@ -414,13 +629,6 @@ def test_le_chronotype_change_la_repartition_horaire(regles: ReglesWarmup) -> No
         return soir / total
 
     assert part_du_soir("couche_tard") > part_du_soir("matinal")
-
-
-def test_deux_comptes_ne_font_pas_la_meme_journee(regles: ReglesWarmup) -> None:
-    plan = regles.plans_journee["standard"]
-    gauche = planifier_journee(regles, plan, "standard", Aleatoire(11), [])
-    droite = planifier_journee(regles, plan, "standard", Aleatoire(12), [])
-    assert gauche.minutes_totales != droite.minutes_totales
 
 
 def test_la_journee_est_reproductible(regles: ReglesWarmup) -> None:

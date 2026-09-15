@@ -16,7 +16,7 @@ ne serait qu'une probabilite basse, donc un evenement rare mais possible.
 from __future__ import annotations
 
 import math
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from pathlib import Path
 from typing import Any
 
@@ -44,7 +44,7 @@ def resoudre_chemin(donnees: Any, chemin: str) -> Any:
     return courant
 
 
-def appliquer_surcharge(donnees: dict, chemin: str, valeur: Any) -> None:
+def appliquer_surcharge(donnees: dict[str, Any], chemin: str, valeur: Any) -> None:
     """Ecrit une valeur a l'emplacement designe par un chemin pointe.
 
     Refuse d'ecrire vers un chemin inexistant : une surcharge qui cree une cle
@@ -60,8 +60,10 @@ def appliquer_surcharge(donnees: dict, chemin: str, valeur: Any) -> None:
 def ligne_de(donnees: Any, chemin: str) -> int | None:
     """Numero de ligne, en base 1, de la cle designee par un chemin pointe.
 
-    Renvoie None si le chemin n'est pas resolvable ou si le document n'a pas ete
-    charge par ruamel en mode conservation.
+    Si la fin du chemin n'existe pas, renvoie la ligne du dernier morceau trouve :
+    une erreur sur une reference inconnue pointe ainsi vers la section concernee.
+    Renvoie None si rien n'est resolvable, ou si le document n'a pas ete charge
+    par ruamel en mode conservation.
     """
     courant = donnees
     ligne: int | None = None
@@ -120,7 +122,9 @@ def noeuds_de(activite: Activite) -> Iterator[Noeud]:
 # ---------------------------------------------------------------------------
 
 
-def _somme_vaut_un(valeurs, chemin: str, erreurs: list[str], donnees: Any) -> None:
+def _somme_vaut_un(
+    valeurs: Iterable[float], chemin: str, erreurs: list[str], donnees: Any
+) -> None:
     total = sum(valeurs)
     if not math.isclose(total, 1.0, abs_tol=_TOLERANCE):
         ligne = ligne_de(donnees, chemin)
@@ -136,7 +140,6 @@ def valider_semantique(regles: ReglesWarmup, donnees: Any) -> list[str]:
     noms_activites = set(regles.activites)
     noms_quotas = set(regles.quotas)
     noms_plans_journee = set(regles.plans_journee)
-    noms_plans_session = set(regles.plans_session)
     noms_distributions = set(regles.distributions)
     noms_modeles = set(regles.modeles_probabilite)
     interdites = set(regles.interdictions)
@@ -163,8 +166,6 @@ def valider_semantique(regles: ReglesWarmup, donnees: Any) -> list[str]:
             erreurs.append(f"{contexte} : reference vers une section inconnue {tete!r}")
 
     for nom_activite, activite in regles.activites.items():
-        if activite.ecran and not activite.ecran:
-            pass
         for noeud in noeuds_de(activite):
             contexte = f"activites.{nom_activite}"
             for champ in ("repetitions", "duree", "pause_apres", "delai_depuis_precedent_min"):
@@ -243,8 +244,10 @@ def valider_semantique(regles: ReglesWarmup, donnees: Any) -> list[str]:
     for jour in resolus.values():
         if jour.plan_journee and jour.plan_journee not in noms_plans_journee:
             erreurs.append(f"jour {jour.jour} : plan de journee inconnu {jour.plan_journee!r}")
-        if jour.plan_session and jour.plan_session not in noms_plans_session:
-            erreurs.append(f"jour {jour.jour} : plan de session inconnu {jour.plan_session!r}")
+        for action in sorted(jour.interdits_explicites & jour.capacites):
+            erreurs.append(
+                f"jour {jour.jour} : {action!r} est a la fois interdit et debloque ce jour-la"
+            )
         for quota in jour.quotas_actifs:
             if quota not in noms_quotas:
                 erreurs.append(f"jour {jour.jour} : quota inconnu {quota!r}")
@@ -276,18 +279,17 @@ def charger_regles(
     chemin_fichier: str | Path,
     profil: str | None = None,
     variante: str | None = None,
-) -> tuple[ReglesWarmup, Any]:
+) -> ReglesWarmup:
     """Charge, patche, valide et retourne les regles.
 
     Les surcharges de profil sont appliquees dans l'ordre de la chaine
     d'heritage, du plus general au plus specifique, puis le bras de variante.
 
-    Returns:
-        Le couple (modele valide, dictionnaire brut). Le dictionnaire sert au
-        simulateur et a la journalisation des surcharges appliquees.
-
     Raises:
-        ErreurRegles: si la structure ou la semantique est invalide.
+        pydantic.ValidationError: si la structure est invalide, garde fautive
+            comprise, puisque les expressions sont compilees par les validateurs.
+        ErreurRegles: si la semantique est invalide, si des profils heritent en
+            boucle, ou si le bras de variante demande n'existe pas.
     """
     lecteur = YAML(typ="rt")
     donnees = lecteur.load(Path(chemin_fichier).read_text(encoding="utf-8"))
@@ -307,7 +309,9 @@ def charger_regles(
                 appliquer_surcharge(donnees, chemin, valeur)
 
     if variante:
-        bras = next(b for b in donnees["variantes"]["bras"] if b["nom"] == variante)
+        bras = next((b for b in donnees["variantes"]["bras"] if b["nom"] == variante), None)
+        if bras is None:
+            raise ErreurRegles(f"bras de variante inconnu : {variante!r}")
         for chemin, valeur in bras.get("surcharges", {}).items():
             appliquer_surcharge(donnees, chemin, valeur)
 
@@ -317,4 +321,4 @@ def charger_regles(
     if erreurs:
         raise ErreurRegles("Validation semantique echouee :\n  - " + "\n  - ".join(erreurs))
 
-    return regles, donnees
+    return regles

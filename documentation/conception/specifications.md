@@ -1,4 +1,6 @@
-# Spécifications — V1 warmup
+# Spécifications. V1 warmup
+
+V1 désigne ici le périmètre warmup gelé, qui couvre V0 à V3 de la feuille de route.
 
 Périmètre gelé au warmup. La publication sort du périmètre mais reste branchable, ce qui impose de
 définir ses interfaces maintenant et de livrer une implémentation inerte.
@@ -11,10 +13,16 @@ définir ses interfaces maintenant et de livrer une implémentation inerte.
 
 - Le programme J0 à J11, avec héritage entre jours, actions uniques idempotentes, capacités débloquées
   et interdictions absolues.
-- Le placement des sessions dans la journée, la non-répétition et la décorrélation de flotte.
+- Le placement des sessions dans la journée et la non-répétition. Seule la contrainte sur les minutes
+  par jour est appliquée aujourd'hui. Celles sur le nombre de sessions, les abonnements par jour et leur
+  répartition par créneau sont déclarées et validées, pas encore appliquées.
 - La navigation et la consommation : fil, reels, recherche, profil, boucle de vidéo, retour en arrière.
-- L'engagement : suivre, aimer une publication, regarder les stories à la une, parcourir les posts
-  récents, consulter les abonnements, partager un reel, réagir à une story, aimer un commentaire.
+- L'engagement : suivre, aimer un contenu, l'enregistrer, regarder les stories à la une, parcourir les
+  posts récents, consulter les abonnements, republier un contenu sur le fil comme sur les reels, réagir
+  à une story, aimer un commentaire.
+- La note musicale à partir de J4 : une musique prise dans les suggestions d'Instagram, sans texte. Elle
+  ne demande ni média du client ni génération de texte, c'est donc une action de warmup et non une
+  publication.
 - Les actions uniques de profil réalisables sans publication : pseudo, nom d'utilisateur, passage en
   compte professionnel, bio.
 - La perception : classification d'écran, catalogue de sélecteurs versionné, règles d'interruption.
@@ -25,12 +33,15 @@ définir ses interfaces maintenant et de livrer une implémentation inerte.
 
 ### Hors périmètre, mais branché
 
-- **Publication** de posts, stories, carrousels et reels. Interfaces définies, implémentation inerte qui
-  journalise ce qu'elle aurait publié.
-- **Source de contenu**, même traitement.
+- **Publication** de posts, stories, carrousels et reels. Interfaces spécifiées en section 2,
+  implémentation inerte qui journalisera ce qu'elle aurait publié. Rien de cela n'est encore écrit dans
+  le code.
+- **Source de contenu** et **moulinette** de transformation, même traitement.
+- **Décorrélation de flotte**. Ses contraintes sont déclarées dans le fichier de règles mais pas
+  appliquées. Elles supposent un registre partagé entre comptes et relèvent de V5.
 - **Génération de texte** pour les réponses aux commentaires et aux messages.
-- **Lecture des Insights**. Le passage en compte professionnel au jour 2 est bien exécuté, mais rien
-  n'est lu pour l'instant.
+- **Lecture des Insights**. Le passage en compte professionnel est déclaré au jour 2 et sera exécuté.
+  Rien ne sera lu en V1.
 - **Création de comptes**. Un compte entre dans le système déjà créé et connecté.
 
 ### Conséquence à assumer
@@ -40,12 +51,12 @@ de le découvrir à la démonstration.
 
 | Élément du protocole | État en V1 |
 |---|---|
-| J3 à J11, un post par jour | déclaré, journalisé, non exécuté |
+| J3 à J11, un post par jour | déclaré, sera journalisé, non exécuté |
 | J3 à J11, stories quotidiennes | idem |
 | **J8, création des stories à la une** | **impossible**, elle suppose des stories déjà publiées |
-| J11, premier reel | déclaré, journalisé, non exécuté |
+| J11, premier reel | déclaré, sera journalisé, non exécuté |
 
-Tout le reste du protocole tourne réellement. J0, J1 et J2 sont complets.
+Tout le reste du protocole tournera réellement. J0, J1 et J2 seront complets.
 
 ---
 
@@ -53,6 +64,9 @@ Tout le reste du protocole tourne réellement. J0, J1 et J2 sont complets.
 
 Les signatures ci-dessous sont le contrat entre couches. Elles ne changent pas sans discussion, parce
 que tout le reste s'y adosse.
+
+Au 2026-09-15, seul l'aléatoire existe dans le code, et sa signature ci-dessous est celle du code. Les
+autres contrats sont spécifiés, pas écrits.
 
 ### Transport
 
@@ -70,8 +84,8 @@ class Appareil(Protocol):
     def minutes_facturees(self) -> float: ...
 ```
 
-`CapacitesAppareil` porte le verdict de la sonde : root effectif, digitiseur inscriptible, bornes ABS,
-résolution, densité, version d'Android. C'est lui qui décide quel pilote sera instancié.
+`CapacitesAppareil` portera le verdict de la sonde : root effectif, digitiseur inscriptible, bornes ABS,
+résolution, densité, version d'Android. C'est lui qui décidera quel pilote sera instancié.
 
 ### Geste
 
@@ -126,13 +140,13 @@ def reconnaitre(observation: Observation, catalogue: Catalogue) -> EtatEcran:
     """
 ```
 
-`BesoinPerception` est une énumération ordonnée par coût : `SYSTEME` (environ 100 ms), `IMAGE`
-(quelques millisecondes une fois le flux ouvert), `XML` (0,5 à 2 secondes). Chaque action déclare le
-besoin minimal qui lui suffit, et une action qui demande le XML doit le justifier.
+`BesoinPerception` sera une énumération ordonnée par coût : `SYSTEME` (environ 100 ms), `IMAGE`
+(quelques millisecondes une fois le flux ouvert), `XML` (0,5 à 2 secondes). Chaque action déclarera le
+besoin minimal qui lui suffit, et une action qui demandera le XML devra le justifier.
 
-`EtatEcran` expose l'écran reconnu, un score, les preuves qui ont conduit à la décision, et les éléments
-localisés. Il comporte toujours une valeur `INCONNU` explicite, qui est le point d'entrée de la
-récupération d'erreur.
+`EtatEcran` exposera l'écran reconnu, un score, les preuves qui ont conduit à la décision, et les
+éléments localisés. Il comportera toujours une valeur `INCONNU` explicite, qui sera le point d'entrée de
+la récupération d'erreur.
 
 ### Action
 
@@ -150,7 +164,7 @@ class Action(Protocol):
     def post_condition(self, ctx: ContexteSession) -> bool: ...
 ```
 
-`ResultatAction` distingue quatre issues, et la distinction compte :
+`ResultatAction` distinguera quatre issues, et la distinction compte :
 `REUSSIE`, `ECHEC_SILENCIEUX` (l'action est partie mais la post-condition est fausse, signature typique
 d'une limitation), `BLOQUEE` (refus visible), `INTERROMPUE` (un écran inattendu est apparu).
 
@@ -161,28 +175,54 @@ sait pas ce qui s'est passé, et le journal devient un tissu d'hypothèses.
 
 ```python
 class Aleatoire:
-    """Unique source d'aleatoire du systeme. Injectee partout, jamais instanciee a la volee."""
+    """Generateur injectable. Une instance par session, des sous-flux par sous-systeme."""
 
     def __init__(self, graine: int) -> None: ...
 
-    def derive(self, etiquette: str) -> "Aleatoire":
-        """Sous-generateur reproductible. Ajouter un tirage dans un sous-systeme
-        ne decale pas la sequence des autres."""
+    @property
+    def generateur(self) -> np.random.Generator: ...
 
-    def tirer(self, loi: Loi) -> float | int: ...
-    def choisir(self, options: Sequence[T], poids: Sequence[float]) -> T: ...
-    def tirer_sous_contrainte(
-        self, loi: Loi, contrainte: Contrainte, historique: Sequence[float]
-    ) -> float: ...
+    def derive(self, etiquette: str) -> Aleatoire:
+        """Renvoie le sous-flux nomme, en le creant au premier appel."""
+
+    def uniforme(self, bas: float = 0.0, haut: float = 1.0) -> float: ...
+    def entier(self, bas: int, haut: int) -> int: ...
+    def bernoulli(self, probabilite: float) -> bool: ...
+    def choisir(self, options: Sequence[T], poids: Sequence[float] | None = None) -> T: ...
+    def melanger(self, sequence: Sequence[T]) -> list[T]: ...
+
+
+# distributions.py : chaque loi se tire elle-meme.
+class LoiBase(BaseModel):
+    def tirer(self, alea: Aleatoire) -> float: ...
+
+
+# contraintes.py : le tirage contraint est une fonction, pas une methode.
+def tirer_sous_contrainte(
+    loi: Loi,
+    alea: Aleatoire,
+    contrainte: ContrainteEcartMin,
+    historique: Sequence[float],
+    tentatives: int = _TENTATIVES_PAR_DEFAUT,
+) -> ResultatTirage: ...
 ```
 
 Le `derive` est ce qui rend la reproductibilité utilisable en pratique. Sans lui, ajouter un tirage dans
 le placement des sessions change tous les gestes de la session, et comparer deux exécutions devient
 impossible.
 
-Règle dure : aucun appel à `random` ni à `np.random` hors de cette classe. À vérifier par un test.
+`ResultatTirage` porte la valeur, le nombre de tentatives et un indicateur `contrainte_relachee`. Le
+rejet est borné : au-delà des tentatives, on garde le candidat le plus éloigné de l'historique et on le
+signale.
+
+Règle dure : aucun appel à `random` ni à `np.random` hors de cette classe. Vérifié par
+`tests/test_architecture.py`.
 
 ### Points de branchement de la publication
+
+Ces interfaces sont spécifiées ici et ne sont pas encore écrites dans le code. Aucun des types
+`SourceContenu`, `Moulinette`, `Publicateur` et `PublicateurInactif` n'existe aujourd'hui. Les écrire
+fait partie du travail restant de V1.
 
 ```python
 class SourceContenu(Protocol):
@@ -194,6 +234,14 @@ class SourceContenu(Protocol):
     ) -> None: ...
 
 
+class Moulinette(Protocol):
+    """Librairie ffmpeg fournie par Baptiste. Parametres imposes, jamais tires en interne."""
+
+    def transformer(
+        self, source: Path, parametres: ParametresVariante, destination: Path
+    ) -> VariantePreparee: ...
+
+
 class Publicateur(Protocol):
     def publier(self, media: MediaPret, compte: Compte) -> ResultatPublication: ...
 
@@ -201,20 +249,25 @@ class Publicateur(Protocol):
 class PublicateurInactif:
     """Implementation V1. Journalise ce qui aurait ete publie et renvoie un resultat neutre.
 
-    Le programme continue de declarer ses publications jour par jour, le simulateur continue
-    de verifier la propriete des 9 posts, et activer la publication reelle plus tard consiste
-    a substituer cette classe. Rien d'autre ne bouge.
+    Le programme continue de declarer ses publications jour par jour, les tests du scenario
+    continuent de verifier la propriete des 9 posts, et activer la publication reelle plus tard
+    consiste a substituer cette classe. Rien d'autre ne bouge.
     """
 ```
 
 C'est exactement ce que demande la mise hors périmètre : la structure du protocole reste intacte, seule
-l'exécution est inerte.
+l'exécution sera inerte.
+
+La moulinette ne tirera pas ses paramètres. Ils viendront de l'aléatoire injecté, dérivé de la graine du
+compte et de l'identifiant de la source. Le registre de dérivation les enregistrera avec le routage.
+Contrat complet en section 4 de `source_contenu.md`.
 
 ---
 
 ## 3. Schéma de données
 
-SQLite en mode WAL. Migrations en fichiers SQL numérotés, avec une table de version.
+SQLite en mode WAL. Migrations en fichiers SQL numérotés, avec une table de version. Ce schéma n'est
+pas encore écrit dans le code.
 
 ```sql
 CREATE TABLE version_schema (version INTEGER NOT NULL, applique_le TEXT NOT NULL);
@@ -301,9 +354,9 @@ CREATE TABLE action_unique (
 CREATE TABLE quota_consomme (
     compte_id   INTEGER NOT NULL REFERENCES compte(id),
     cle         TEXT NOT NULL,
-    fenetre     TEXT NOT NULL,            -- jour | semaine | session
-    debut       TEXT NOT NULL,
-    valeur      INTEGER NOT NULL DEFAULT 0,
+    fenetre     TEXT NOT NULL,            -- telle que declaree : 1d | 1w | 24h ...
+    debut       TEXT NOT NULL,            -- debut de la tranche ou le plafond a ete tire
+    valeur      INTEGER NOT NULL DEFAULT 0, -- bilan seulement : la decision compte sur fenetre glissante
     plafond     INTEGER NOT NULL,         -- tire, donc stocke
     PRIMARY KEY (compte_id, cle, fenetre, debut)
 );
@@ -326,6 +379,7 @@ CREATE TABLE cible_suivie (
 CREATE INDEX idx_cible_modele ON cible_suivie(modele_id, cible, suivie_le);
 -- Cet index porte la contrainte "jamais similaire entre les comptes" :
 -- avant chaque abonnement, on interroge les cibles suivies par les comptes freres.
+-- Decorrelation de flotte : prevue pour V5, non appliquee en V1.
 
 CREATE TABLE donneur (
     id            INTEGER PRIMARY KEY,
@@ -378,15 +432,17 @@ CREATE TABLE travail (
 CREATE INDEX idx_travail_pret ON travail(etat, prevu_a);
 ```
 
-Deux tables déclarées mais inutilisées en V1, présentes pour que la publication se branche sans
-migration : `media` et `publication_journal`. Leur schéma est figé maintenant, leur remplissage attend.
+Deux tables restent à spécifier pour que la publication se branche sans migration : `media` et
+`publication_journal`. Leur schéma n'est pas encore écrit.
 
-Toutes les dates sont en UTC, au format ISO 8601. La conversion en heure locale du compte se fait au
+Toutes les dates seront en UTC, au format ISO 8601. La conversion en heure locale du compte se fera au
 moment du calcul circadien, jamais au stockage.
 
 ---
 
 ## 4. Ligne de commande
+
+Aucune de ces commandes n'est encore écrite dans le code.
 
 Sortie JSON sur la sortie standard, journaux structurés sur l'erreur standard. Enveloppe unique :
 
@@ -411,12 +467,12 @@ insta corpus ajuster                    ajuste les parametres par donneur
 
 Trois règles qui découlent du pilotage par un agent.
 
-Toute commande est **idempotente**. `session planifier` deux fois pour la même date ne crée pas deux
+Toute commande sera **idempotente**. `session planifier` deux fois pour la même date ne créera pas deux
 jeux de travaux, grâce à la clé unique de la table `travail`.
 
-Toute erreur sort dans `erreurs` avec un code stable, jamais en texte libre.
+Toute erreur sortira dans `erreurs` avec un code stable, jamais en texte libre.
 
-`--a-blanc` existe sur toute commande qui coûte de l'argent, et décrit ce qui serait fait.
+`--a-blanc` existera sur toute commande qui coûte de l'argent, et décrira ce qui serait fait.
 
 ---
 
@@ -429,9 +485,10 @@ Toute erreur sort dans `erreurs` avec un code stable, jamais en texte libre.
 | Compte | écran de vérification, action bloquée, échec silencieux répété | **arrêt immédiat**, capture, quarantaine du compte, aucune tentative de résolution |
 | Budget | plafond de session ou plafond global atteint | fin propre de session, extinction, refus de nouvelle session |
 
-Le client considère les comptes comme jetables, donc la quarantaine n'ouvre pas d'alerte bloquante :
-elle sort le compte de la file et le marque perdu. Le coupe-circuit global reste utile pour éviter de
-brûler toute une fournée sur un problème systémique, et son seuil est dans le fichier de règles.
+Le client considère les comptes comme jetables, donc la quarantaine n'ouvrira pas d'alerte bloquante :
+elle sortira le compte de la file et le marquera perdu. Le coupe-circuit global reste utile pour éviter
+de brûler toute une fournée sur un problème systémique. Son seuil devra figurer dans le fichier de
+règles. Il n'y est pas encore.
 
 ---
 
@@ -443,9 +500,10 @@ Ce qui permet de dire que la V1 est finie.
 attrapées au chargement, avec le numéro de ligne YAML. Aucune activité ne peut déclencher une action
 figurant dans les interdictions.
 
-**Sur le simulateur.** Dix mille comptes simulés sur douze jours vérifient les onze propriétés tirées du
-protocole client, listées dans `format_regles.md`. La plus discriminante : aucune cible d'abonnement
-partagée entre deux comptes du même modèle sur une fenêtre de sept jours.
+**Sur le simulateur.** Dix mille comptes simulés sur douze jours vérifient les propriétés tirées du
+protocole client, écrites dans `tests/test_conformite_protocole.py` et `tests/test_visionnage.py`.
+L'absence de cible d'abonnement partagée entre deux comptes du même modèle sur sept jours relève de la
+décorrélation de flotte. Elle attend V5.
 
 **Sur la reproductibilité.** Deux exécutions à graine identique produisent des journaux d'action
 identiques. Un test vérifie qu'aucun appel à `random` ou `np.random` n'existe hors de la classe
@@ -465,14 +523,16 @@ son plafond est coupée. Aucun téléphone ne reste allumé après la fin d'un p
 
 ## 7. Ordre d'écriture suggéré
 
-1. `aleatoire.py` et `distributions.py`, avec leurs tests de propriété. Tout en dépend.
-2. `schema_regles.py` et `chargeur_regles.py`, jusqu'à ce que le fichier d'exemple valide.
-3. `expressions.py`, le mini-langage des gardes.
-4. `programme.py` et `capacites.py`, le calendrier et les déblocages.
-5. `contraintes` : non-répétition et décorrélation.
-6. `placement_sessions.py`.
-7. `moteur_arbre.py`, avec des actions factices.
-8. `simulateur.py` et la table de conformité. **Fin de la première moitié, et rien n'a coûté un centime.**
+1. `comportement/aleatoire.py` et `comportement/distributions.py`, avec leurs tests de propriété. Tout
+   en dépend.
+2. `scenario/schema.py` et `scenario/chargeur.py`, jusqu'à ce que le fichier d'exemple valide.
+3. `scenario/expressions.py`, le mini-langage des gardes.
+4. `scenario/programme.py`, le calendrier et les déblocages de capacités.
+5. `comportement/contraintes.py` : non-répétition. Seule la contrainte sur les minutes par jour est
+   appliquée, par `scenario/plan_journee.py`. La décorrélation de flotte attend V5.
+6. `scenario/plan_journee.py`, le placement des sessions.
+7. `simulation/moteur.py`, avec des actions factices.
+8. `simulation/parcours.py` et la table de conformité, `tests/test_conformite_protocole.py`. **Fin de la première moitié, et rien n'a coûté un centime.**
 9. `depot.py` et le schéma SQL.
 10. `client_geelark.py` et `appareil_geelark.py`.
 11. `trajectoire.py`, `pilote_uiautomator2.py`, `pilote_rejeu.py`.

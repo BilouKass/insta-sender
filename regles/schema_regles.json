@@ -44,11 +44,6 @@
           },
           "title": "Sortie",
           "type": "array"
-        },
-        "reprendre_ou_on_en_etait": {
-          "default": false,
-          "title": "Reprendre Ou On En Etait",
-          "type": "boolean"
         }
       },
       "required": [
@@ -77,6 +72,40 @@
       "title": "AntiRejeu",
       "type": "object"
     },
+    "Beta": {
+      "additionalProperties": false,
+      "description": "Loi Beta sur [0, 1], eventuellement dilatee par `echelle`.\n\nC'est la loi naturelle pour une FRACTION : quelle part d'un reel a ete\nregardee. `alpha` et `beta` en fixent la forme.\n\n    alpha < beta   masse vers 0, abandon precoce\n    alpha > beta   masse vers 1, visionnage quasi complet\n    alpha = beta   symetrique\n\n`echelle` permet de depasser 1, ce dont on a besoin pour un revisionnage qui\nmord sur la passe suivante.",
+      "properties": {
+        "type": {
+          "const": "beta",
+          "title": "Type",
+          "type": "string"
+        },
+        "alpha": {
+          "exclusiveMinimum": 0,
+          "title": "Alpha",
+          "type": "number"
+        },
+        "beta": {
+          "exclusiveMinimum": 0,
+          "title": "Beta",
+          "type": "number"
+        },
+        "echelle": {
+          "default": 1.0,
+          "exclusiveMinimum": 0,
+          "title": "Echelle",
+          "type": "number"
+        }
+      },
+      "required": [
+        "type",
+        "alpha",
+        "beta"
+      ],
+      "title": "Beta",
+      "type": "object"
+    },
     "Borne": {
       "additionalProperties": false,
       "description": "Plafond dur applique APRES les modulateurs. Garde-fou de dernier recours.",
@@ -101,7 +130,7 @@
     },
     "Boucle": {
       "additionalProperties": false,
-      "description": "Repetition bornee, avec condition d'arret optionnelle.",
+      "description": "Repetition dont le nombre d'iterations est tire dans une loi.",
       "properties": {
         "nb_iterations": {
           "anyOf": [
@@ -111,6 +140,7 @@
             {
               "discriminator": {
                 "mapping": {
+                  "beta": "#/$defs/Beta",
                   "categorielle": "#/$defs/Categorielle",
                   "constante": "#/$defs/Constante",
                   "exponentielle": "#/$defs/Exponentielle",
@@ -146,6 +176,9 @@
                   "$ref": "#/$defs/NegativeBinomiale"
                 },
                 {
+                  "$ref": "#/$defs/Beta"
+                },
+                {
                   "$ref": "#/$defs/Categorielle"
                 },
                 {
@@ -155,18 +188,6 @@
             }
           ],
           "title": "Nb Iterations"
-        },
-        "condition_arret": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Condition Arret"
         },
         "iteration": {
           "$ref": "#/$defs/Noeud"
@@ -181,16 +202,48 @@
     },
     "Branche": {
       "additionalProperties": false,
-      "description": "Une branche d'un choix pondere.",
+      "description": "Une branche d'un choix pondere.\n\nLe poids peut etre une constante, ou un modele evalue dans le contexte. Cette\nseconde forme sert a faire DERIVER un melange au fil des jours : la part de\nreels dans le fil augmente a mesure que le compte montre qu'il en consomme.",
       "properties": {
         "nom": {
           "title": "Nom",
           "type": "string"
         },
         "poids": {
-          "minimum": 0,
-          "title": "Poids",
-          "type": "number"
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "$ref": "#/$defs/Reference"
+            },
+            {
+              "discriminator": {
+                "mapping": {
+                  "cas": "#/$defs/ModeleCas",
+                  "constante": "#/$defs/ModeleConstante",
+                  "logistique": "#/$defs/ModeleLogistique",
+                  "paliers": "#/$defs/ModelePaliers"
+                },
+                "propertyName": "type"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/ModeleConstante"
+                },
+                {
+                  "$ref": "#/$defs/ModelePaliers"
+                },
+                {
+                  "$ref": "#/$defs/ModeleLogistique"
+                },
+                {
+                  "$ref": "#/$defs/ModeleCas"
+                }
+              ]
+            }
+          ],
+          "default": 1.0,
+          "title": "Poids"
         },
         "si": {
           "anyOf": [
@@ -213,15 +266,14 @@
         }
       },
       "required": [
-        "nom",
-        "poids"
+        "nom"
       ],
       "title": "Branche",
       "type": "object"
     },
     "BrasVariante": {
       "additionalProperties": false,
-      "description": "Un bras d'un test A/B, tire a l'ouverture de session et journalise.",
+      "description": "Un bras d'un test A/B.\n\nDeclare pour les versions suivantes : rien ne le tire encore a l'ouverture de\nsession. `charger_regles(variante=...)` applique un bras nomme.",
       "properties": {
         "nom": {
           "title": "Nom",
@@ -257,6 +309,7 @@
             {
               "discriminator": {
                 "mapping": {
+                  "beta": "#/$defs/Beta",
                   "categorielle": "#/$defs/Categorielle",
                   "constante": "#/$defs/Constante",
                   "exponentielle": "#/$defs/Exponentielle",
@@ -290,6 +343,9 @@
                 },
                 {
                   "$ref": "#/$defs/NegativeBinomiale"
+                },
+                {
+                  "$ref": "#/$defs/Beta"
                 },
                 {
                   "$ref": "#/$defs/Categorielle"
@@ -310,6 +366,7 @@
             {
               "discriminator": {
                 "mapping": {
+                  "beta": "#/$defs/Beta",
                   "categorielle": "#/$defs/Categorielle",
                   "constante": "#/$defs/Constante",
                   "exponentielle": "#/$defs/Exponentielle",
@@ -343,6 +400,9 @@
                 },
                 {
                   "$ref": "#/$defs/NegativeBinomiale"
+                },
+                {
+                  "$ref": "#/$defs/Beta"
                 },
                 {
                   "$ref": "#/$defs/Categorielle"
@@ -363,6 +423,7 @@
             {
               "discriminator": {
                 "mapping": {
+                  "beta": "#/$defs/Beta",
                   "categorielle": "#/$defs/Categorielle",
                   "constante": "#/$defs/Constante",
                   "exponentielle": "#/$defs/Exponentielle",
@@ -396,6 +457,9 @@
                 },
                 {
                   "$ref": "#/$defs/NegativeBinomiale"
+                },
+                {
+                  "$ref": "#/$defs/Beta"
                 },
                 {
                   "$ref": "#/$defs/Categorielle"
@@ -527,7 +591,7 @@
     },
     "Chronotype": {
       "additionalProperties": false,
-      "description": "Personnalite horaire d'un compte : quand il est actif, et a quel rythme.",
+      "description": "Personnalite horaire d'un compte : a quels moments de la journee il est actif.",
       "properties": {
         "description": {
           "anyOf": [
@@ -547,13 +611,6 @@
           },
           "title": "Poids Creneaux",
           "type": "object"
-        },
-        "biais_vitesse": {
-          "default": 0,
-          "maximum": 2,
-          "minimum": -2,
-          "title": "Biais Vitesse",
-          "type": "integer"
         }
       },
       "required": [
@@ -574,6 +631,7 @@
         "loi": {
           "discriminator": {
             "mapping": {
+              "beta": "#/$defs/Beta",
               "categorielle": "#/$defs/Categorielle",
               "constante": "#/$defs/Constante",
               "exponentielle": "#/$defs/Exponentielle",
@@ -607,6 +665,9 @@
             },
             {
               "$ref": "#/$defs/NegativeBinomiale"
+            },
+            {
+              "$ref": "#/$defs/Beta"
             },
             {
               "$ref": "#/$defs/Categorielle"
@@ -646,9 +707,9 @@
       "title": "Constante",
       "type": "object"
     },
-    "ContrainteDisjointeDecl": {
+    "ContrainteDisjonction": {
       "additionalProperties": false,
-      "description": "Declaration : l'ensemble tire ne croise aucun ensemble des comptes freres.",
+      "description": "L'ensemble tire ne doit croiser aucun ensemble deja pris par les comptes freres.\n\nTraduit : \"jamais similaire entre les comptes\". C'est la contrainte la plus\ncouteuse, parce qu'elle impose d'interroger l'etat du parc avant chaque\nabonnement, et non seulement l'historique du compte courant.",
       "properties": {
         "cle": {
           "title": "Cle",
@@ -656,6 +717,7 @@
         },
         "mode": {
           "const": "disjoint",
+          "default": "disjoint",
           "title": "Mode",
           "type": "string"
         },
@@ -667,15 +729,14 @@
       },
       "required": [
         "cle",
-        "mode",
         "fenetre_jours"
       ],
-      "title": "ContrainteDisjointeDecl",
+      "title": "ContrainteDisjonction",
       "type": "object"
     },
-    "ContrainteEcartMinDecl": {
+    "ContrainteEcartMin": {
       "additionalProperties": false,
-      "description": "Declaration : la valeur doit differer d'au moins N des K dernieres.",
+      "description": "La valeur doit differer d'au moins `ecart_min` de chacune des K dernieres.\n\nTraduit : \"chaque jour entre 15 et 25 minutes, jamais a chaque fois le meme\nnombre\".",
       "properties": {
         "cle": {
           "title": "Cle",
@@ -683,6 +744,7 @@
         },
         "mode": {
           "const": "ecart_min",
+          "default": "ecart_min",
           "title": "Mode",
           "type": "string"
         },
@@ -699,16 +761,15 @@
       },
       "required": [
         "cle",
-        "mode",
         "fenetre_jours",
         "ecart_min"
       ],
-      "title": "ContrainteEcartMinDecl",
+      "title": "ContrainteEcartMin",
       "type": "object"
     },
-    "ContrainteProfilDecl": {
+    "ContrainteProfilDifferent": {
       "additionalProperties": false,
-      "description": "Declaration : la repartition ne doit pas reproduire celle des K derniers jours.",
+      "description": "La repartition ne doit pas reproduire celle des K derniers jours.\n\nTraduit : \"jamais 3 abonnements juste sur la session du matin, ou alors\npossible mais pas avoir la meme chose le lendemain\". On compare des vecteurs\nnormalises par distance de Manhattan.",
       "properties": {
         "cle": {
           "title": "Cle",
@@ -716,6 +777,7 @@
         },
         "mode": {
           "const": "profil_different",
+          "default": "profil_different",
           "title": "Mode",
           "type": "string"
         },
@@ -733,10 +795,9 @@
       },
       "required": [
         "cle",
-        "mode",
         "fenetre_jours"
       ],
-      "title": "ContrainteProfilDecl",
+      "title": "ContrainteProfilDifferent",
       "type": "object"
     },
     "ContrainteTelephone": {
@@ -757,27 +818,27 @@
     },
     "Contraintes": {
       "additionalProperties": false,
-      "description": "Les deux familles : dans le temps pour un compte, entre comptes du parc.",
+      "description": "Les deux familles : dans le temps pour un compte, entre comptes du parc.\n\nSeule la non-repetition du budget de minutes est appliquee, par `plan_journee`.\nLe reste est declare et valide, pas applique.",
       "properties": {
         "non_repetition": {
           "items": {
             "discriminator": {
               "mapping": {
-                "disjoint": "#/$defs/ContrainteDisjointeDecl",
-                "ecart_min": "#/$defs/ContrainteEcartMinDecl",
-                "profil_different": "#/$defs/ContrainteProfilDecl"
+                "disjoint": "#/$defs/ContrainteDisjonction",
+                "ecart_min": "#/$defs/ContrainteEcartMin",
+                "profil_different": "#/$defs/ContrainteProfilDifferent"
               },
               "propertyName": "mode"
             },
             "oneOf": [
               {
-                "$ref": "#/$defs/ContrainteEcartMinDecl"
+                "$ref": "#/$defs/ContrainteEcartMin"
               },
               {
-                "$ref": "#/$defs/ContrainteProfilDecl"
+                "$ref": "#/$defs/ContrainteProfilDifferent"
               },
               {
-                "$ref": "#/$defs/ContrainteDisjointeDecl"
+                "$ref": "#/$defs/ContrainteDisjonction"
               }
             ]
           },
@@ -788,21 +849,21 @@
           "items": {
             "discriminator": {
               "mapping": {
-                "disjoint": "#/$defs/ContrainteDisjointeDecl",
-                "ecart_min": "#/$defs/ContrainteEcartMinDecl",
-                "profil_different": "#/$defs/ContrainteProfilDecl"
+                "disjoint": "#/$defs/ContrainteDisjonction",
+                "ecart_min": "#/$defs/ContrainteEcartMin",
+                "profil_different": "#/$defs/ContrainteProfilDifferent"
               },
               "propertyName": "mode"
             },
             "oneOf": [
               {
-                "$ref": "#/$defs/ContrainteEcartMinDecl"
+                "$ref": "#/$defs/ContrainteEcartMin"
               },
               {
-                "$ref": "#/$defs/ContrainteProfilDecl"
+                "$ref": "#/$defs/ContrainteProfilDifferent"
               },
               {
-                "$ref": "#/$defs/ContrainteDisjointeDecl"
+                "$ref": "#/$defs/ContrainteDisjonction"
               }
             ]
           },
@@ -1008,18 +1069,6 @@
           ],
           "default": null,
           "title": "Plan Journee"
-        },
-        "plan_session": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Plan Session"
         },
         "orientation": {
           "anyOf": [
@@ -1234,7 +1283,7 @@
     },
     "Melange": {
       "additionalProperties": false,
-      "description": "Melange de lois. C'est ainsi qu'on modelise un comportement a plusieurs regimes.\n\nExemple : la duree de visionnage d'un reel se compose d'un zapping immediat,\nd'un visionnage normal et d'un visionnage long. Une loi unique ne reproduit\npas cette forme a plusieurs bosses.",
+      "description": "Melange de lois. C'est ainsi qu'on modelise un comportement a plusieurs regimes.\n\nExemple : la longueur d'un reel se compose d'un format court dominant, d'un\nformat moyen et d'un format long rare. Une loi unique ne reproduit pas cette\nforme a plusieurs bosses.",
       "properties": {
         "type": {
           "const": "melange",
@@ -1269,18 +1318,6 @@
           "title": "Version",
           "type": "string"
         },
-        "auteur": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Auteur"
-        },
         "description": {
           "anyOf": [
             {
@@ -1297,18 +1334,6 @@
           "default": "en",
           "title": "Langue Interface",
           "type": "string"
-        },
-        "graine_par_defaut": {
-          "anyOf": [
-            {
-              "type": "integer"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Graine Par Defaut"
         }
       },
       "required": [
@@ -1636,7 +1661,7 @@
     },
     "ModulateurPaliers": {
       "additionalProperties": false,
-      "description": "Multiplie la probabilite selon des seuils sur une variable numerique.\n\nC'est la forme qui porte le bridage des comptes neufs : avant trois jours on\nmultiplie par 0.25, avant sept par 0.5, et ainsi de suite.",
+      "description": "Multiplie la probabilite selon des seuils sur une variable numerique.\n\nC'est la forme qui porte le bridage des comptes neufs. Pour le like : facteur\n0 avant le jour 3, 0.45 aux jours 3 et 4, 0.75 du jour 5 au jour 7, 1 ensuite.",
       "properties": {
         "type": {
           "const": "paliers",
@@ -1843,6 +1868,7 @@
             {
               "discriminator": {
                 "mapping": {
+                  "beta": "#/$defs/Beta",
                   "categorielle": "#/$defs/Categorielle",
                   "constante": "#/$defs/Constante",
                   "exponentielle": "#/$defs/Exponentielle",
@@ -1876,6 +1902,9 @@
                 },
                 {
                   "$ref": "#/$defs/NegativeBinomiale"
+                },
+                {
+                  "$ref": "#/$defs/Beta"
                 },
                 {
                   "$ref": "#/$defs/Categorielle"
@@ -1900,6 +1929,7 @@
             {
               "discriminator": {
                 "mapping": {
+                  "beta": "#/$defs/Beta",
                   "categorielle": "#/$defs/Categorielle",
                   "constante": "#/$defs/Constante",
                   "exponentielle": "#/$defs/Exponentielle",
@@ -1933,6 +1963,9 @@
                 },
                 {
                   "$ref": "#/$defs/NegativeBinomiale"
+                },
+                {
+                  "$ref": "#/$defs/Beta"
                 },
                 {
                   "$ref": "#/$defs/Categorielle"
@@ -1949,6 +1982,30 @@
           "default": null,
           "title": "Duree"
         },
+        "duree_fraction_de": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Duree Fraction De"
+        },
+        "variable_cumul": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Variable Cumul"
+        },
         "pause_apres": {
           "anyOf": [
             {
@@ -1957,6 +2014,7 @@
             {
               "discriminator": {
                 "mapping": {
+                  "beta": "#/$defs/Beta",
                   "categorielle": "#/$defs/Categorielle",
                   "constante": "#/$defs/Constante",
                   "exponentielle": "#/$defs/Exponentielle",
@@ -1990,6 +2048,9 @@
                 },
                 {
                   "$ref": "#/$defs/NegativeBinomiale"
+                },
+                {
+                  "$ref": "#/$defs/Beta"
                 },
                 {
                   "$ref": "#/$defs/Categorielle"
@@ -2014,6 +2075,7 @@
             {
               "discriminator": {
                 "mapping": {
+                  "beta": "#/$defs/Beta",
                   "categorielle": "#/$defs/Categorielle",
                   "constante": "#/$defs/Constante",
                   "exponentielle": "#/$defs/Exponentielle",
@@ -2047,6 +2109,9 @@
                 },
                 {
                   "$ref": "#/$defs/NegativeBinomiale"
+                },
+                {
+                  "$ref": "#/$defs/Beta"
                 },
                 {
                   "$ref": "#/$defs/Categorielle"
@@ -2102,11 +2167,6 @@
           ],
           "default": null,
           "title": "Memoriser"
-        },
-        "parametres": {
-          "additionalProperties": true,
-          "title": "Parametres",
-          "type": "object"
         },
         "enchainer": {
           "items": {
@@ -2250,6 +2310,7 @@
             {
               "discriminator": {
                 "mapping": {
+                  "beta": "#/$defs/Beta",
                   "categorielle": "#/$defs/Categorielle",
                   "constante": "#/$defs/Constante",
                   "exponentielle": "#/$defs/Exponentielle",
@@ -2283,6 +2344,9 @@
                 },
                 {
                   "$ref": "#/$defs/NegativeBinomiale"
+                },
+                {
+                  "$ref": "#/$defs/Beta"
                 },
                 {
                   "$ref": "#/$defs/Categorielle"
@@ -2303,6 +2367,7 @@
             {
               "discriminator": {
                 "mapping": {
+                  "beta": "#/$defs/Beta",
                   "categorielle": "#/$defs/Categorielle",
                   "constante": "#/$defs/Constante",
                   "exponentielle": "#/$defs/Exponentielle",
@@ -2336,6 +2401,9 @@
                 },
                 {
                   "$ref": "#/$defs/NegativeBinomiale"
+                },
+                {
+                  "$ref": "#/$defs/Beta"
                 },
                 {
                   "$ref": "#/$defs/Categorielle"
@@ -2386,47 +2454,6 @@
         "enchainement"
       ],
       "title": "PlanJournee",
-      "type": "object"
-    },
-    "PlanSession": {
-      "additionalProperties": false,
-      "description": "Ce qui se passe a l'interieur d'une session.",
-      "properties": {
-        "nom": {
-          "title": "Nom",
-          "type": "string"
-        },
-        "description": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Description"
-        },
-        "demarrage": {
-          "items": {
-            "$ref": "#/$defs/Noeud"
-          },
-          "title": "Demarrage",
-          "type": "array"
-        },
-        "cloture": {
-          "items": {
-            "$ref": "#/$defs/Noeud"
-          },
-          "title": "Cloture",
-          "type": "array"
-        }
-      },
-      "required": [
-        "nom"
-      ],
-      "title": "PlanSession",
       "type": "object"
     },
     "Poisson": {
@@ -2534,18 +2561,6 @@
           "default": null,
           "title": "Herite De"
         },
-        "chronotype": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Chronotype"
-        },
         "surcharges": {
           "additionalProperties": true,
           "title": "Surcharges",
@@ -2557,14 +2572,10 @@
     },
     "Quota": {
       "additionalProperties": false,
-      "description": "Garde-fou sur fenetre glissante.\n\nDeux ajouts par rapport au prototype, tous deux exiges par le protocole client.\n\nLa fenetre accepte les jours et les semaines, parce que \"deux a trois likes de\ncommentaire par semaine grand maximum\" ne s'ecrit pas en heures.\n\nLe maximum peut etre tire dans une loi plutot que fixe. Un plafond toujours\nidentique est un motif reconnaissable ; un plafond tire ne l'est pas.",
+      "description": "Garde-fou sur fenetre glissante.\n\nDeux ajouts par rapport au prototype, tous deux exiges par le protocole client.\n\nLa fenetre accepte les jours et les semaines, parce que \"deux a trois likes de\ncommentaire par semaine grand maximum\" ne s'ecrit pas en heures. Elle accepte\naussi les heures, qui se comptent a la minute pres : une note vit 24 heures,\npas une journee calendaire.\n\nLe maximum peut etre tire dans une loi plutot que fixe. Un plafond toujours\nidentique est un motif reconnaissable ; un plafond tire ne l'est pas.\n\nUne action dont le quota est atteint n'est pas emise, et le journal dit pourquoi.",
       "properties": {
-        "compteur": {
-          "title": "Compteur",
-          "type": "string"
-        },
         "fenetre": {
-          "pattern": "^\\d+(m|h|d|w)$",
+          "pattern": "^[1-9]\\d*(m|h|d|w)$",
           "title": "Fenetre",
           "type": "string"
         },
@@ -2579,6 +2590,7 @@
             {
               "discriminator": {
                 "mapping": {
+                  "beta": "#/$defs/Beta",
                   "categorielle": "#/$defs/Categorielle",
                   "constante": "#/$defs/Constante",
                   "exponentielle": "#/$defs/Exponentielle",
@@ -2614,6 +2626,9 @@
                   "$ref": "#/$defs/NegativeBinomiale"
                 },
                 {
+                  "$ref": "#/$defs/Beta"
+                },
+                {
                   "$ref": "#/$defs/Categorielle"
                 },
                 {
@@ -2623,23 +2638,11 @@
             }
           ],
           "title": "Maximum"
-        },
-        "a_saturation": {
-          "enum": [
-            "ignorer_action",
-            "desactiver_action",
-            "terminer_session",
-            "ralentir"
-          ],
-          "title": "A Saturation",
-          "type": "string"
         }
       },
       "required": [
-        "compteur",
         "fenetre",
-        "maximum",
-        "a_saturation"
+        "maximum"
       ],
       "title": "Quota",
       "type": "object"
@@ -2743,6 +2746,7 @@
       "additionalProperties": {
         "discriminator": {
           "mapping": {
+            "beta": "#/$defs/Beta",
             "categorielle": "#/$defs/Categorielle",
             "constante": "#/$defs/Constante",
             "exponentielle": "#/$defs/Exponentielle",
@@ -2776,6 +2780,9 @@
           },
           {
             "$ref": "#/$defs/NegativeBinomiale"
+          },
+          {
+            "$ref": "#/$defs/Beta"
           },
           {
             "$ref": "#/$defs/Categorielle"
@@ -2846,13 +2853,6 @@
         "$ref": "#/$defs/PlanJournee"
       },
       "title": "Plans Journee",
-      "type": "object"
-    },
-    "plans_session": {
-      "additionalProperties": {
-        "$ref": "#/$defs/PlanSession"
-      },
-      "title": "Plans Session",
       "type": "object"
     },
     "programme": {

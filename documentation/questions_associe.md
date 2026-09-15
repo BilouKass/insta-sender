@@ -194,6 +194,11 @@ formats.
 de reels si le compte performe. On peut la coder, mais il faut la formuler précisément, et elle n'apprend
 quelque chose qu'à partir d'une dizaine de comptes.
 
+> **Répondu le 2026-09-15.** Le contenu est fait main, puis passe dans une moulinette : une librairie
+> fournie par Baptiste, que le logiciel appelle lui-même pour rendre chaque exemplaire différent. Les
+> questions 9.6 et 9.6 bis n'ont donc plus d'objet. Elles restent ici pour mémoire. La remarque 9.6 ter
+> reste vraie.
+
 **9.6** Est-ce que le logiciel doit spoofer lui-même avant de poster sur plusieurs comptes, ou est-ce que
 tu fournis déjà les variantes toutes faites ?
 *Pourquoi c'est important :* tu possèdes déjà des outils qui modifient légèrement une vidéo. Deux

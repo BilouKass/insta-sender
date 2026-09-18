@@ -48,7 +48,8 @@ Pas de Celery, pas de Redis, pas de RabbitMQ : à cinquante téléphones, cette 
 qu'elle ne rapporte. SQLite en mode WAL encaisse sans difficulté ce volume d'écritures.
 
 Si le parc dépassait un jour quelques centaines de téléphones, le point de bascule serait la base, et
-l'interface dépôt est là pour ça.
+l'interface dépôt est là pour ça. Au 2026-09-17, cette interface existe, `DepotComptes`, avec une seule
+implémentation par fichiers JSON, un par compte ; SQLite viendra derrière elle avec l'organisateur.
 
 ---
 
@@ -103,6 +104,13 @@ six mois plus tard.
 | Terme | Sens précis | Ne pas confondre avec |
 |---|---|---|
 | `compte` | un compte Instagram | `telephone`, qui l'héberge |
+| `profil de compte` | ce qui est tiré une fois à la création depuis la graine et ne change plus : facteurs latents, bruit propre de chaque trait, jour de rupture (`ProfilCompte`) | `profil` de règles, une surcharge du fichier de règles ; `etat de compte`, qui bouge chaque jour |
+| `etat de compte` | ce qui survit d'une journée à l'autre : profil, humeur, derniers budgets, quotas consommés, dernier jour vécu (`EtatCompte`) | la journée simulée, qui se jette |
+| `humeur` | un état par facteur latent, qui garde une part de la veille et avance chaque jour | le `profil de compte`, qui est fixe ; le trait, qui en découle |
+| `trait` | un nombre autour de zéro, dérivé des facteurs, de l'humeur et d'un bruit propre, qui déplace une cible sur son échelle naturelle | un quota, une capacité, une interdiction, qu'il ne touche jamais |
+| `heure de pointe` | le trait continu du chronotype : négatif tire vers le matin, positif vers le soir | le `creneau`, qui est une fenêtre nommée de la population |
+| `jour de rupture` | le jour de la semaine où la personne a plus de temps pour Instagram, tiré une fois, actif après le warmup seulement et pas toutes les semaines | le `repos` du protocole, un jour sans aucune activité |
+| `depot` | ce qui charge et enregistre les états de compte, derrière `DepotComptes` ; aujourd'hui un fichier JSON par compte, SQLite à venir | la base elle-même |
 | `telephone` | un cloud phone GeeLark | `appareil`, l'interface abstraite |
 | `programme` | le calendrier J0 à J11 | `plan_journee`, le découpage d'une journée |
 | `jour_protocole` | le rang du jour pour un compte, 0 à 11 puis maintien | la date calendaire |

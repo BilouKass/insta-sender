@@ -36,7 +36,7 @@ Les flèches de dépendance vont toutes vers le bas et jamais l'inverse.
 
 ```
   scenario        fichier de regles, protocole J0..J11, plan de journee,
-      |           quotas, interdictions
+      |           quotas, interdictions, personnalite du compte
   comportement    aleatoire, distributions, modele hierarchique,
       |           contraintes de non repetition, decorrelation de flotte
       |
@@ -64,8 +64,10 @@ La cinématique devient testable unitairement, et changer de pilote ne touche pa
 
 ## 3. Arborescence
 
-Trois paquets sont écrits : `comportement`, `scenario` et `simulation`. Ils sont décrits tels qu'ils
-sont dans le code. Les autres sont à venir, et leur découpage reste une cible.
+Cinq paquets sont écrits : `comportement`, `scenario`, `compte`, `persistance` et `simulation`. Ils
+sont décrits tels qu'ils sont dans le code. Les autres sont à venir, et leur découpage reste une cible.
+`compte` et `persistance` ne sont pas des couches de la pile : ils portent ce qui survit d'une journée
+à l'autre, et l'organisateur à venir les lira et les écrira autour de chaque journée.
 
 ```
 insta_sender/
@@ -105,8 +107,9 @@ insta_sender/
     aleatoire.py             generateur unique injectable, graines de compte et de session,
                              sous-flux nommes par sous-systeme
     distributions.py         lois nommees : lognormale, negative binomiale, melange, dirichlet...
-    contraintes.py           rejet d'un tirage trop proche de l'historique (ecart_min,
-                             profil_different), disjonction entre comptes freres (disjoint)
+    contraintes.py           rejet d'un tirage trop proche de l'historique (etendue_min :
+                             la serie qu'on refuse, ecart_min, profil_different), disjonction
+                             entre comptes freres (disjoint), Protocol ContrainteScalaire
     modele_hierarchique.py   global -> compte -> session -> action               [a venir]
 
   scenario/                                                         [ecrit]
@@ -120,8 +123,18 @@ insta_sender/
                              liste de cas, modulateurs, categorielle conditionnelle
     programme.py             le calendrier J0..J11, heritage entre jours, actions uniques,
                              capacites debloquees, interdits du jour, maintien
+    personnalite.py          ProfilCompte tire une fois par graine (facteurs latents, bruits
+                             propres, jour de rupture), humeur AR(1) avancee par date,
+                             intensite de rupture, AjustementsJour lus par le plan et le moteur
     plan_journee.py          budget de minutes du jour sous non-repetition, 2 a 4 sessions,
-                             placement dans les creneaux de pointe
+                             placement dans les creneaux de pointe penche par l'heure de pointe
+                             du compte, plafond eleve le jour de rupture
+
+  compte/                                                           [ecrit]
+    etat.py                  EtatCompte : identifiant, graine, profil, humeur, quatorze derniers
+                             budgets, HistoriqueQuotas (deplace depuis simulation/moteur.py),
+                             dernier jour et derniere date ; vers_dict et depuis_dict ;
+                             nouvel_etat
 
   action/                                                           [a venir]
     action.py                interface : precondition, executer, post_condition
@@ -144,10 +157,12 @@ insta_sender/
     incidents.py             classification, quarantaine, recyclage d'un compte perdu
     executeur_session.py     deroule une session du debut a la fin
 
-  persistance/                                                      [a venir]
-    depot.py                 interface, une implementation SQLite
-    schema.sql
-    migrations/
+  persistance/                                                      [ecrit]
+    depot.py                 Protocol DepotComptes (charger, enregistrer, identifiants),
+                             DepotFichiers : un fichier JSON par compte, ecriture atomique
+                             par fichier temporaire puis remplacement ; charger_ou_creer
+    schema.sql               SQLite derriere la meme interface, decision Q13         [a venir]
+    migrations/                                                                      [a venir]
 
   interface/                                                        [a venir]
     cli.py                   commandes, sortie JSON, conçue pour etre pilotee par un agent
@@ -155,41 +170,73 @@ insta_sender/
 
   simulation/                                                       [ecrit]
     moteur.py                MoteurSession : execution de l'arbre de comportement, perception
-                             simulee, quotas et delais du compte, journal des raisons
-    parcours.py              simuler_compte : la seule boucle jour, plan de journee, sessions
+                             simulee, quotas et delais du compte, journal des raisons ; lit les
+                             AjustementsJour (lois deplacees, logits decales, branches et
+                             activites penchees, table de vitesse inclinee)
+    parcours.py              derouler_journee : le seul pas quotidien, met l'EtatCompte a jour
+                             en place ; simuler_compte l'enchaine sur un etat neuf
     lecture.py               contenus_du_journal : rattache like, enregistrement et repost
                              au contenu vu, avec sa surface
+    variabilite.py           mesurer_flotte : part de variance due au compte, correlation d'un
+                             jour a l'autre et entre comptes une fois le rythme de semaine de
+                             chaque compte retire, identification d'un compte
     rapport_simulation.py    histogrammes, quotas atteints, verification des regles  [a venir]
 
 regles/
-  warmup_client.yaml         le protocole J0..J11 encode, seize sections
+  warmup_client.yaml         le protocole J0..J11 encode, dix-sept sections dont personnalite
+                             et rupture
   schema_regles.json         genere depuis le schema, pour l'autocompletion
 
 outils/
-  demonstration_journee.py   seul demonstrateur : journees, sessions, actions faites, raisons des actions non faites (toutes avec --tout)
+  demonstration_journee.py   seul demonstrateur : profil, humeur et jour de rupture du compte,
+                             journees, sessions, actions faites, raisons des actions non faites
+                             (toutes avec --tout) ; --depot DOSSIER relit et enregistre l'etat
+                             entre deux lancements, un jour deja vecu n'est pas rejoue
+  mesure_variabilite.py      ICC, autocorrelation a 1 et 7 jours, synchronie residuelle et
+                             brute, identification d'une flotte simulee, part des comptes au
+                             week-end, comptes simules en parallele
   sonde_appareil.sh          diagnostic d'un telephone : root, evdev, uiautomator, capteurs
 
 tests/
   conftest.py                fichier de regles charge une fois pour toute la session de tests
   test_architecture.py       regles de conception executables : aleatoire injecte, docstrings
   test_*.py                  aleatoire, conformite_protocole, contraintes, distributions,
-                             scenario, visionnage
+                             personnalite, persistance, scenario, variabilite, visionnage
 ```
 
 Le code écrit s'écarte du découpage initial sur quelques points. Le placement des sessions vit dans
 `scenario/plan_journee.py`. Les capacités et les interdits du jour sont résolus par `programme.py`. Les
 interdictions absolues sont vérifiées au chargement par `chargeur.py`. Les quotas sont déclarés dans le
-schéma et comptés dans `simulation/moteur.py`, qui exécute aussi l'arbre de comportement.
+schéma et comptés dans `simulation/moteur.py`, qui exécute aussi l'arbre de comportement. Leur mémoire
+d'un jour sur l'autre, `HistoriqueQuotas`, vit dans `compte/etat.py`.
 
 La simulation n'est pas une couche de la pile. Elle déroule le scénario sans téléphone : perception
 simulée, aucun geste envoyé. L'enchaînement jour, plan de journée, sessions n'existe qu'une fois, dans
-`simuler_compte`. Le démonstrateur et les tests de conformité et de visionnage passent tous par elle.
+`derouler_journee(regles, etat, numero, date_jour)`, qui met l'état du compte à jour en place : humeur,
+rupture, plan, budget, quotas, dernier jour, dernière date. `simuler_compte(regles, identifiant, jours,
+debut)` n'est que la boucle qui l'enchaîne à partir d'un état neuf. Le démonstrateur, les tests de
+conformité, de visionnage et de variabilité passent tous par là. Les dates sont en heure locale du
+compte ; l'aléatoire du jour dérive de la graine du compte et de la date, index 0 pour le plan du jour,
+index plus un pour chaque session. Un compte repris depuis le dépôt déroule donc exactement la même
+suite qu'un compte simulé d'une traite, et c'est testé.
+
+La personnalité du compte est le seul étage entre les lois de la population et le tirage du jour.
+`scenario/personnalite.py` tire une fois par graine un `ProfilCompte` : deux facteurs latents,
+un bruit propre par trait, un jour de rupture. Chaque jour, l'humeur avance d'un pas d'un processus
+autorégressif dont l'innovation dérive de la date, puis `ajustements_du_jour` traduit profil, humeur
+et rupture en `AjustementsJour` : lois déplacées, décalages en logit, poids des créneaux, inclinaison
+horaire, inclinaison de vitesse. Le plan de journée et le moteur les lisent ; ils ne touchent ni aux
+quotas, ni aux capacités, ni aux interdictions.
 
 Des contraintes déclarées dans la section `contraintes` du fichier de règles, seule celle sur
-`minutes_par_jour` est appliquée, par `plan_journee.py`. Celles sur `nb_sessions_jour`,
-`follows_par_jour` et `repartition_follows_par_creneau` sont déclarées et validées, pas appliquées.
-C'est un travail restant de V1. La décorrélation de flotte suppose un registre partagé entre comptes :
-elle est prévue pour V5.
+`minutes_par_jour` est appliquée, par `plan_journee.py`, en mode `etendue_min` : les deux derniers
+budgets et celui du jour ne tiennent jamais tous dans une minute. L'ancien mode `ecart_min`, deux
+minutes d'écart avec chacun des trois derniers jours, forçait une alternance jour haut, jour bas
+(corrélation de -0,30 d'un jour au suivant, mesurée le 2026-09-15) et plafonnait à 0,3 la part de
+variance due au compte ; il est abandonné pour les minutes depuis le 2026-09-17. Les contraintes sur
+`nb_sessions_jour`, `follows_par_jour` et `repartition_follows_par_creneau` sont déclarées et
+validées, pas appliquées. C'est un travail restant de V1. La décorrélation de flotte suppose un
+registre partagé entre comptes : elle est prévue pour V5.
 
 ---
 
@@ -198,6 +245,14 @@ elle est prévue pour V5.
 SQLite avec WAL. L'interface `depot.py` existe dès le départ pour pouvoir basculer sur PostgreSQL
 sans toucher au métier, mais SQLite tient sans problème une centaine de téléphones sur un hôte.
 
+État au 2026-09-17 : l'interface existe, `DepotComptes`, et sa seule implémentation est
+`DepotFichiers`, un fichier JSON par compte, écrit par fichier temporaire puis remplacement atomique.
+Elle porte l'`EtatCompte` entier : profil, humeur, quatorze derniers budgets, quotas, dernier jour et
+dernière date. SQLite viendra derrière la même interface quand l'organisateur existera (décision Q13).
+Le profil est enregistré plutôt que recalculé depuis la graine : le jour où les lois de population
+changent dans le fichier de règles, recalculer changerait la personnalité de toute la flotte le même
+jour. Un profil enregistré ne bouge plus, et `version_regles` dit avec quelles lois il a été tiré.
+
 Tables principales et ce qu'elles portent de non évident.
 
 **`modele`** : la personne mise en avant. Niche, langue, pays cible, thématiques. Un modèle porte
@@ -205,9 +260,14 @@ plusieurs comptes.
 
 **`compte`** : identifiant Instagram, modèle, date de création, jour de protocole courant, état
 (`en_creation`, `en_warmup`, `actif`, `suspendu`, `perdu`), profil de règles appliqué, graine du compte.
-La **graine de compte** est tirée une fois et ne change jamais. Elle doit fixer la personnalité
-gestuelle et le chronotype. Sans elle, un compte redémarré devient quelqu'un d'autre. Dans la
-simulation actuelle, le chronotype est encore passé en paramètre à `simuler_compte`.
+La **graine de compte** est dérivée de l'identifiant par `graine_compte` et ne change jamais. Elle fixe
+le profil du compte : les facteurs latents, le bruit propre de chaque trait et le jour de rupture en
+dérivent, chacun par un sous-flux nommé, si bien qu'ajouter un trait au fichier de règles ne change pas
+les autres. L'humeur du jour et l'intensité de la rupture en dérivent aussi, par la date. Plus tard, le
+donneur gestuel synthétique en dérivera de même. Sans elle, un compte redémarré devient quelqu'un
+d'autre. Il n'y a plus de chronotype passé en paramètre : `simuler_compte` ne reçoit que les règles,
+l'identifiant, les jours et la date du jour 0. Le compte porte en plus son **état** entre deux
+journées : humeur, historique des budgets, quotas consommés, dernier jour vécu et sa date.
 
 **`telephone`** : identifiant GeeLark, région, version d'Android, proxy associé, date de dernière
 création de compte. Cette dernière colonne implémente la règle des 48 heures.
@@ -223,8 +283,15 @@ Relancer J2 ne repasse pas le compte en pro une seconde fois.
 
 **`quota_consomme`** : compte, clé de quota, horodatage. Une ligne par consommation, parce que les
 fenêtres glissent. « 1d » et « 1w » comptent des jours du protocole, « 24h » compte du temps, même à
-cheval sur deux jours. Mis à jour en transaction avec l'action. Il faut aussi conserver l'instant avant
-lequel une action à délai peut se reproduire : le délai entre deux abonnements survit à la session.
+cheval sur deux jours. Mis à jour en transaction avec l'action. Dans le code, c'est `HistoriqueQuotas`
+qui porte cette mémoire, et il retient trois choses : pour chaque quota, l'instant de chaque
+consommation, en minutes depuis le jour 0 ; pour chaque quota et chaque tranche de fenêtre, le plafond
+tiré, parce qu'un plafond tiré une semaine ne doit pas être retiré le lendemain ; pour chaque action à
+délai, l'instant avant lequel elle reste bloquée, parce que le délai entre deux abonnements survit à la
+session. L'aléatoire des plafonds n'est pas enregistré : chaque plafond est le premier tirage d'un
+sous-flux nommé par quota et par tranche, dérivé de la graine du compte, donc seuls les plafonds déjà
+tirés sont écrits. En JSON, la clé d'un plafond s'écrit « quota:tranche ». Cette table reprendra ces
+trois listes quand SQLite remplacera les fichiers.
 
 **`geste`** : identifiant, donneur, activité, heure d'enregistrement, durée, distance, catégorie de
 vitesse, trace complète en blob, paramètres ajustés. Voir `gestes.md`.
@@ -251,17 +318,24 @@ C'est le chemin critique du système. Chaque étape peut échouer et chaque éch
 3. **Activation du root et de l'ADB**, attente, récupération des coordonnées, `adb connect`, `glogin`.
 4. **Contrôle de santé** : application au premier plan, compte connecté, langue attendue, pas d'écran de
    vérification en attente. Un échec ici déclenche une escalade, jamais une tentative de résolution.
-5. **Chargement du programme du jour** : capacités débloquées, actions uniques restantes, quotas
-   disponibles, délais en cours.
-6. **Lecture de la session dans le plan de journée.** Le plan est tiré une fois par jour : budget de
-   minutes sous contrainte de non-répétition, découpé en sessions placées dans les créneaux. La session
-   y prend son créneau et sa durée.
+5. **Lecture de l'état du compte dans le dépôt** : profil, humeur de la veille, derniers budgets, quotas
+   consommés et délais en cours, dernier jour vécu. Un compte jamais vu reçoit un état neuf,
+   `charger_ou_creer`. Puis **chargement du programme du jour** : capacités débloquées, actions uniques
+   restantes.
+6. **Lecture de la session dans le plan de journée.** Le plan est tiré une fois par jour, à la première
+   session : l'humeur avance d'un pas, la rupture du jour est tirée si le compte est en maintien et que
+   c'est son jour, les ajustements du jour en découlent ; puis budget de minutes sous contrainte de
+   non-répétition, découpé en sessions placées dans les créneaux penchés par l'heure de pointe du
+   compte. La session y prend son créneau et sa durée. Un jour déjà vécu n'est pas rejoué.
 7. **Exécution de l'arbre de comportement.** Les activités s'enchaînent selon la chaîne de Markov du
-   plan de journée tant qu'il reste du temps. Chaque action vérifie sa post-condition.
+   plan de journée tant qu'il reste du temps, avec les ajustements du jour. Chaque action vérifie sa
+   post-condition.
 8. **Publication** si le jour en prévoit une, placée à un moment non déterministe de la session.
 9. **Relevé des statistiques** si le compte est en pro et si la fenêtre le prévoit.
 10. **Extinction du téléphone.** L'horloge s'arrête.
-11. **Écriture du journal**, mise à jour des quotas et des délais, avancement du jour de protocole.
+11. **Écriture du journal**, mise à jour des quotas et des délais, avancement du jour de protocole, puis
+    **sauvegarde de l'état du compte** dans le dépôt : c'est ce qui rend la commande rejouable et le
+    compte identique à lui-même au redémarrage.
 
 Le point 2 et le point 10 encadrent tout ce qui coûte. Une attente inutile entre les deux est une
 dépense. C'est la raison pour laquelle le budget de perception est explicite : chaque action déclare le

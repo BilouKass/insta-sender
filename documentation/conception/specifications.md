@@ -14,8 +14,21 @@ définir ses interfaces maintenant et de livrer une implémentation inerte.
 - Le programme J0 à J11, avec héritage entre jours, actions uniques idempotentes, capacités débloquées
   et interdictions absolues.
 - Le placement des sessions dans la journée et la non-répétition. Seule la contrainte sur les minutes
-  par jour est appliquée aujourd'hui. Celles sur le nombre de sessions, les abonnements par jour et leur
-  répartition par créneau sont déclarées et validées, pas encore appliquées.
+  par jour est appliquée aujourd'hui, en mode `etendue_min` depuis le 2026-09-17 : les deux derniers
+  budgets et celui du jour ne tiennent jamais tous dans une minute. Celles sur le nombre de sessions,
+  les abonnements par jour et leur répartition par créneau sont déclarées et validées, pas encore
+  appliquées.
+- La personnalité statistique par compte : un profil tiré une fois à la création (facteurs latents,
+  bruit propre à chaque trait, jour de rupture), une humeur qui avance chaque jour en gardant une part
+  de la veille, et des ajustements du jour lus par le planificateur et le moteur. Un trait déplace une
+  loi sur son échelle naturelle et ne touche jamais un quota, une capacité ni une interdiction.
+- Le jour de rupture, après le warmup seulement : un ou deux jours fixes de la semaine (samedi,
+  dimanche ou les deux pour les comptes du week-end, sinon un jour de semaine) où le compte a plus de
+  temps, avec une intensité tirée à chaque jour de rupture, parfois nulle. Ce jour-là seul le budget
+  peut dépasser 25 minutes, jusqu'à 30.
+- L'état de compte persistant : profil, humeur, derniers budgets, mémoire des quotas, dernier jour et
+  dernière date. Le dépôt qui le conserve entre deux journées, aujourd'hui un fichier JSON par compte
+  derrière une interface que SQLite implémentera plus tard.
 - La navigation et la consommation : fil, reels, recherche, profil, boucle de vidéo, retour en arrière.
 - L'engagement : suivre, aimer un contenu, l'enregistrer, regarder les stories à la une, parcourir les
   posts récents, consulter les abonnements, republier un contenu sur le fil comme sur les reels, réagir
@@ -65,8 +78,10 @@ Tout le reste du protocole tournera réellement. J0, J1 et J2 seront complets.
 Les signatures ci-dessous sont le contrat entre couches. Elles ne changent pas sans discussion, parce
 que tout le reste s'y adosse.
 
-Au 2026-09-15, seul l'aléatoire existe dans le code, et sa signature ci-dessous est celle du code. Les
-autres contrats sont spécifiés, pas écrits.
+Au 2026-09-15, seul le bloc Aléatoire (générateur, lois, tirage sous contrainte) existait dans le
+code. Au 2026-09-17 s'y ajoutent `ContrainteScalaire`, `ContrainteEtendueMin`, `ajuster_loi`, le
+profil, les ajustements du jour, l'état de compte, le dépôt et le déroulé d'une journée ; toutes ces
+signatures ci-dessous sont celles du code. Les autres contrats sont spécifiés, pas écrits.
 
 ### Transport
 
@@ -198,14 +213,27 @@ class LoiBase(BaseModel):
 
 
 # contraintes.py : le tirage contraint est une fonction, pas une methode.
+class ContrainteScalaire(Protocol):
+    """Ce qu'attend `tirer_sous_contrainte` : un rejet et une distance sur des scalaires."""
+
+    def respectee(self, candidat: float, historique: Sequence[float]) -> bool: ...
+    def distance(self, candidat: float, historique: Sequence[float]) -> float: ...
+
+
 def tirer_sous_contrainte(
     loi: Loi,
     alea: Aleatoire,
-    contrainte: ContrainteEcartMin,
+    contrainte: ContrainteScalaire,
     historique: Sequence[float],
     tentatives: int = _TENTATIVES_PAR_DEFAUT,
 ) -> ResultatTirage: ...
 ```
+
+`ContrainteEtendueMin` (mode `etendue_min`) et `ContrainteEcartMin` (mode `ecart_min`) satisfont
+toutes deux `ContrainteScalaire`. La première exige que les K derniers jours et le candidat ne
+tiennent pas tous dans `ecart_min` : c'est la série trop serrée qu'elle refuse, pas une valeur
+isolée. La seconde exige que le candidat s'écarte de chacune des K dernières valeurs. Seule la
+première est appliquée, sur le budget de minutes.
 
 Le `derive` est ce qui rend la reproductibilité utilisable en pratique. Sans lui, ajouter un tirage dans
 le placement des sessions change tous les gestes de la session, et comparer deux exécutions devient
@@ -217,6 +245,163 @@ signale.
 
 Règle dure : aucun appel à `random` ni à `np.random` hors de cette classe. Vérifié par
 `tests/test_architecture.py`.
+
+### Compte : profil, état, dépôt, journée
+
+Écrits le 2026-09-17. Ces signatures sont celles du code.
+
+```python
+# scenario/personnalite.py : le profil, tire une fois a la creation, jamais retire.
+@dataclass(frozen=True)
+class ProfilCompte:
+    """facteurs : latents N(0,1) par nom. bruits : bruit propre de chaque trait, deja
+    multiplie par son ecart-type. jour_rupture : jours au sens de date.weekday(), vide
+    sans section rupture. version_regles : les lois de population du tirage."""
+
+    facteurs: dict[str, float]
+    bruits: dict[str, float]
+    jour_rupture: tuple[int, ...]
+    version_regles: str
+
+    def noms_jour_rupture(self) -> str: ...
+
+
+def tirer_profil(regles: ReglesWarmup, graine: int) -> ProfilCompte: ...
+def humeur_initiale(regles: ReglesWarmup, graine: int) -> dict[str, float]: ...
+def avancer_humeur(
+    regles: ReglesWarmup, humeur: dict[str, float], graine: int, jour: date
+) -> dict[str, float]: ...
+def intensite_rupture(
+    regles: ReglesWarmup, profil: ProfilCompte, graine: int, jour: date, en_maintien: bool
+) -> float: ...
+def ajustements_du_jour(
+    regles: ReglesWarmup,
+    profil: ProfilCompte,
+    humeur: dict[str, float],
+    intensite: float = 0.0,
+) -> AjustementsJour: ...
+
+
+# scenario/personnalite.py : ce que la personnalite change AUJOURD'HUI, lu par le
+# planificateur et le moteur. Une instance neutre ne change rien.
+@dataclass(frozen=True)
+class AjustementsJour:
+    traits: dict[str, float]
+    lois: dict[str, Loi]  # lois de `distributions` deplacees, par nom
+    decalages_logit: dict[str, float]  # modele de probabilite -> decalage en logit
+    poids_creneaux: dict[str, float]  # multiplicateur par creneau, 1.0 si absent
+    inclinaison_horaire: float  # positif : plus tard dans chaque creneau
+    inclinaison_vitesse: float
+    intensite_rupture: float  # 0 hors jour de rupture
+
+    @classmethod
+    def neutre(cls) -> AjustementsJour: ...
+    @property
+    def jour_de_rupture(self) -> bool: ...
+    def loi(self, regles: ReglesWarmup, valeur: LoiOuRef) -> Loi: ...
+    def sensibilite(self, sensibilites: dict[str, float]) -> float: ...
+
+
+# comportement/distributions.py : copie d'une loi deplacee dans son unite naturelle.
+# `plafond` remplace la borne haute d'une loi bornee : le jour de rupture, et lui seul.
+def ajuster_loi(loi: Loi, decalage: float, plafond: float | None = None) -> Loi: ...
+
+
+# scenario/plan_journee.py et simulation/moteur.py : les deux lecteurs des ajustements.
+def planifier_journee(
+    regles: ReglesWarmup,
+    plan: PlanJournee,
+    ajustements: AjustementsJour,
+    alea: Aleatoire,
+    historique_minutes: list[float],
+) -> JourPlanifie: ...
+
+
+class MoteurSession:
+    def __init__(
+        self,
+        regles: ReglesWarmup,
+        jour: JourEffectif,
+        alea: Aleatoire,
+        quotas: CompteurQuotas,
+        ajustements: AjustementsJour | None = None,
+        perception: PerceptionSimulee | None = None,
+    ) -> None: ...
+
+
+# compte/etat.py : ce qui doit survivre a la journee, et rien d'autre.
+@dataclass
+class EtatCompte:
+    """Mis a jour EN PLACE par derouler_journee. Les dates sont en heure locale du compte."""
+
+    identifiant: str
+    graine: int
+    profil: ProfilCompte
+    humeur: dict[str, float]
+    historique_minutes: list[float]  # les 14 derniers budgets
+    quotas: HistoriqueQuotas
+    dernier_jour: int | None = None
+    derniere_date: date | None = None
+
+    def noter_budget(self, minutes: float) -> None: ...
+    def vers_dict(self) -> dict[str, Any]: ...
+
+    @classmethod
+    def depuis_dict(cls, donnees: dict[str, Any]) -> EtatCompte: ...
+
+
+def nouvel_etat(regles: ReglesWarmup, identifiant: str) -> EtatCompte: ...
+
+
+# persistance/depot.py : une interface, une implementation par fichiers JSON.
+class DepotComptes(Protocol):
+    """Ce que l'organisateur attend d'un depot, quelle que soit l'implementation."""
+
+    def charger(self, identifiant: str) -> EtatCompte | None: ...
+    def enregistrer(self, etat: EtatCompte) -> None: ...
+    def identifiants(self) -> list[str]: ...
+
+
+class DepotFichiers:
+    """Un fichier JSON par compte. Ecriture par fichier temporaire puis remplacement."""
+
+    def __init__(self, dossier: str | Path) -> None: ...
+
+
+def charger_ou_creer(
+    depot: DepotComptes, regles: ReglesWarmup, identifiant: str
+) -> EtatCompte: ...
+
+
+# simulation/parcours.py : le pas quotidien, unique. Rend la journee et met l'etat a jour.
+def derouler_journee(
+    regles: ReglesWarmup, etat: EtatCompte, numero: int, date_jour: date
+) -> JourneeSimulee: ...
+```
+
+`HistoriqueQuotas` vit dans `compte/etat.py` (déplacé depuis `simulation/moteur.py`). Il appartient
+au compte, pas à la journée : il porte l'instant de chaque consommation par quota (`horodatages`), les
+plafonds déjà tirés par quota et par tranche de fenêtre (`plafonds`) et les instants de reprise des
+actions à délai (`reprises`). Son aléatoire n'est pas enregistré, il est reconstruit depuis la graine.
+
+`derouler_journee` est la seule implémentation du pas quotidien : le démonstrateur, les tests de
+conformité et les mesures passent tous par elle. Dans l'ordre : l'humeur avance d'un jour, la rupture
+du jour est tirée si le compte est en maintien et que c'est son jour, les ajustements du jour sont
+calculés, la journée est planifiée puis déroulée session par session. L'état retient le budget,
+l'humeur, les quotas consommés, le numéro de jour et la date. `simuler_compte(regles, identifiant,
+jours, debut)` n'est que la boucle qui l'enchaîne à partir d'un état neuf ; elle n'a plus de paramètre
+chronotype.
+
+Convention d'aléatoire : celui d'une journée dérive de la graine du compte et de la date (index 0 pour
+le plan du jour, index de session plus un pour chaque session), jamais d'un générateur qui traverserait
+les jours. L'innovation d'humeur et l'intensité de rupture dérivent aussi de la date. Conséquence
+testée dans `tests/test_persistance.py` : un compte repris depuis le dépôt déroule exactement la même
+suite qu'un compte simulé d'une traite.
+
+Pourquoi enregistrer le profil plutôt que le recalculer depuis la graine : il est reconstructible tant
+que les lois de population ne changent pas. Le jour où on les change dans le fichier de règles,
+recalculer changerait la personnalité de toute la flotte le même jour. Un profil enregistré ne bouge
+plus, et `version_regles` dit avec quelles lois il a été tiré.
 
 ### Points de branchement de la publication
 
@@ -267,7 +452,23 @@ Contrat complet en section 4 de `source_contenu.md`.
 ## 3. Schéma de données
 
 SQLite en mode WAL. Migrations en fichiers SQL numérotés, avec une table de version. Ce schéma n'est
-pas encore écrit dans le code.
+pas encore écrit dans le code : il reste la cible.
+
+Ce qui existe au 2026-09-17 : `persistance/depot.py` enregistre un fichier JSON par compte, la forme
+exacte de `EtatCompte.vers_dict()`, derrière l'interface `DepotComptes` (décision Q13). SQLite viendra
+derrière la même interface. Le contenu de l'état fixe déjà ce que le schéma devra porter, et impose
+trois retouches par rapport au schéma ci-dessous, signalées en commentaire dans les tables concernées :
+
+- `compte` devra stocker le profil (`facteurs`, `bruits`, `jour_rupture`, `version_regles`) et
+  l'humeur du jour, en JSON dans la ligne ou dans une table dédiée. Aujourd'hui `graine` et
+  `profil_regles` ne suffisent pas : le profil ne se recalcule pas depuis la graine quand les lois de
+  population ont changé.
+- `quota_consomme` devra être une ligne par consommation, comme `HistoriqueQuotas.horodatages`, et non
+  un compteur par tranche. Il faudra y ajouter les plafonds tirés par quota et par tranche
+  (`HistoriqueQuotas.plafonds`) et les instants de reprise des actions à délai
+  (`HistoriqueQuotas.reprises`).
+- `tirage_historique` est la projection de `EtatCompte.historique_minutes` : une ligne par jour pour la
+  clé `minutes_par_jour`, les quatorze dernières suffisent au JSON, la table peut tout garder.
 
 ```sql
 CREATE TABLE version_schema (version INTEGER NOT NULL, applique_le TEXT NOT NULL);
@@ -306,12 +507,17 @@ CREATE TABLE compte (
     modele_id         INTEGER NOT NULL REFERENCES modele(id),
     telephone_id      INTEGER REFERENCES telephone(id),
     identifiant       TEXT NOT NULL UNIQUE,
-    graine            INTEGER NOT NULL,   -- fixe la personnalite, ne change JAMAIS
+    graine            INTEGER NOT NULL,   -- ne change JAMAIS ; tout l'aleatoire du compte en derive
     profil_regles     TEXT NOT NULL,
     cree_le           TEXT NOT NULL,
-    jour_protocole    INTEGER NOT NULL DEFAULT 0,
+    jour_protocole    INTEGER,            -- EtatCompte.dernier_jour : NULL tant que rien n'est vecu,
+                                          -- puis 0 apres J0 ; A REVOIR, l'ancien DEFAULT 0 confondait
+                                          -- un compte neuf et un compte ayant vecu J0
     etat              TEXT NOT NULL,      -- en_warmup | actif | suspendu | perdu
     donneur_id        INTEGER REFERENCES donneur(id)
+    -- A AJOUTER (2026-09-17) : le profil tire a la creation (facteurs, bruits, jour_rupture,
+    -- version_regles), l'humeur du jour et derniere_date, en JSON ici ou dans une table dediee.
+    -- Un profil enregistre ne se recalcule pas depuis la graine.
 );
 
 CREATE TABLE session (
@@ -359,6 +565,10 @@ CREATE TABLE quota_consomme (
     valeur      INTEGER NOT NULL DEFAULT 0, -- bilan seulement : la decision compte sur fenetre glissante
     plafond     INTEGER NOT NULL,         -- tire, donc stocke
     PRIMARY KEY (compte_id, cle, fenetre, debut)
+    -- A REVOIR (2026-09-17) : HistoriqueQuotas retient l'instant de chaque consommation, pas un
+    -- compteur par tranche. Cible : une ligne par consommation (compte_id, cle, instant), plus une
+    -- table des plafonds tires (compte_id, cle, tranche, plafond) et une table des reprises
+    -- (compte_id, action, bloquee_jusqua).
 );
 
 CREATE TABLE tirage_historique (
@@ -367,6 +577,7 @@ CREATE TABLE tirage_historique (
     jour        TEXT NOT NULL,
     valeur      REAL NOT NULL,
     PRIMARY KEY (compte_id, cle, jour)
+    -- Projection de EtatCompte.historique_minutes pour la cle minutes_par_jour.
 );
 
 CREATE TABLE cible_suivie (
@@ -436,7 +647,9 @@ Deux tables restent à spécifier pour que la publication se branche sans migrat
 `publication_journal`. Leur schéma n'est pas encore écrit.
 
 Toutes les dates seront en UTC, au format ISO 8601. La conversion en heure locale du compte se fera au
-moment du calcul circadien, jamais au stockage.
+moment du calcul circadien, jamais au stockage. Exception assumée : `EtatCompte.derniere_date` est une
+date de calendrier, pas un instant, en heure locale du compte, comme les graines de session et l'humeur
+qui en dérivent. Elle sera stockée telle quelle.
 
 ---
 
@@ -507,7 +720,11 @@ décorrélation de flotte. Elle attend V5.
 
 **Sur la reproductibilité.** Deux exécutions à graine identique produisent des journaux d'action
 identiques. Un test vérifie qu'aucun appel à `random` ou `np.random` n'existe hors de la classe
-`Aleatoire`.
+`Aleatoire`. Depuis le 2026-09-17, l'humeur du jour et l'intensité de rupture dérivent de la graine du
+compte et de la date, jamais d'un générateur qui traverserait les jours : un compte repris depuis le
+dépôt déroule la même suite qu'un compte simulé d'une traite. Vérifié par `tests/test_persistance.py`.
+Le démonstrateur, avec `--depot DOSSIER`, relit et enregistre l'état entre deux lancements et ne rejoue
+pas un jour déjà vécu.
 
 **Sur le rejeu hors ligne.** Toute la logique de session tourne contre un corpus de dumps enregistrés,
 sans téléphone et sans compte. La couverture de cette voie est ce qui rend le projet maintenable.
@@ -533,7 +750,11 @@ son plafond est coupée. Aucun téléphone ne reste allumé après la fin d'un p
 6. `scenario/plan_journee.py`, le placement des sessions.
 7. `simulation/moteur.py`, avec des actions factices.
 8. `simulation/parcours.py` et la table de conformité, `tests/test_conformite_protocole.py`. **Fin de la première moitié, et rien n'a coûté un centime.**
-9. `depot.py` et le schéma SQL.
+   Depuis le 2026-09-17, `scenario/personnalite.py` (profil, humeur, rupture, ajustements du jour) et
+   `compte/etat.py` (état de compte) s'intercalent ici : `parcours.py` déroule une journée à partir
+   d'un état, pas d'un compte sans mémoire.
+9. `depot.py` et le schéma SQL. `persistance/depot.py` est écrit en JSON, un fichier par compte,
+   derrière l'interface `DepotComptes`. Reste le schéma SQL, derrière la même interface.
 10. `client_geelark.py` et `appareil_geelark.py`.
 11. `trajectoire.py`, `pilote_uiautomator2.py`, `pilote_rejeu.py`.
 12. `capteur_*`, `catalogue`, `classificateur_ecran.py`.

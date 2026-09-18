@@ -10,7 +10,7 @@ version_schema: "2.0"
 
 meta:
   nom: warmup_client_modele_us
-  version: 2026.09.15
+  version: 2026.09.17
   description: >-
     Protocole prescriptif J0 a J11. Audience americaine anglophone, interface en
     anglais, sessions courtes reparties sur la journee aux heures de pointe.
@@ -42,36 +42,147 @@ creneaux_horaires:
   - {nom: soir,        debut: "19:30", fin: "22:45", poids: 1.8}
 
 # ---------------------------------------------------------------------------
-# Chronotypes : deux comptes ne vivent pas aux memes heures.
+# Personnalite : ce qui distingue un compte d'un autre, et relie ses journees.
+# Ajoutee le 2026-09-17. Sans elle, tous les comptes tiraient dans les memes
+# lois : mesure sur soixante comptes, la part de variance due au compte etait
+# nulle sur tout le comportement. Cibles retenues avec Baptiste : 0,4 a 0,8 de
+# part de variance due au compte sur les traits que le client ne borne pas, le
+# maximum permis par les bornes sur les autres (minutes : ~0,5, like : ~0,2),
+# et une correlation d'un jour au suivant entre 0,1 et 0,3, par l'humeur.
+#
+# Un trait est sans unite, autour de zero, d'ecart-type proche de un. Il agit
+# sur l'echelle naturelle de sa cible, donc jamais hors des bornes declarees :
+# une normale tronquee garde ses bornes, un `sinon: 0.0` reste a zero. Un trait
+# ne leve jamais un quota, une interdiction ni une capacite.
 # ---------------------------------------------------------------------------
-chronotypes:
-  standard:
-    description: reparti sur la journee, pic le soir
-    poids_creneaux: {matin: 0.22, midi: 0.24, apres_midi: 0.18, soir: 0.36}
-  couche_tard:
-    description: peu le matin, beaucoup le soir
-    poids_creneaux: {matin: 0.10, midi: 0.20, apres_midi: 0.20, soir: 0.50}
-  matinal:
-    description: actif tot, leve le pied le soir
-    poids_creneaux: {matin: 0.38, midi: 0.26, apres_midi: 0.18, soir: 0.18}
+personnalite:
+  # Deux facteurs latents N(0, 1), tires une fois par compte. Les traits en
+  # derivent, donc sont correles : un compte engage aime plus ET ouvre plus de
+  # profils. Tires separement, les traits feraient des personnes incoherentes.
+  facteurs: [energie, engagement]
+
+  # L'humeur du jour, par facteur : elle garde `memoire` fois celle de la veille,
+  # soit une demi-vie d'un jour et demi. `ecart_type` est stationnaire, en unites
+  # de facteur : a 0,9, une bonne journee vaut presque un facteur entier. C'est
+  # ce qu'il faut pour que la correlation d'un jour au suivant atteigne 0,1 a
+  # 0,3 sur ce que les facteurs portent.
+  humeur: {memoire: 0.6, ecart_type: 0.9}
+
+  traits:
+    # Le chronotype, continu : negatif tire vers le matin, positif vers le soir.
+    # Remplace les trois chronotypes discrets, qui faisaient trois grappes.
+    # Trois sessions sur quatre creneaux laissent peu de choix au trait : c'est
+    # l'etalement, l'heure de depart dans le creneau, qui distingue les comptes.
+    heure_de_pointe:
+      ecart_type_propre: 1.0
+      cible:
+        type: creneaux
+        sensibilites: {matin: -2.0, midi: -0.7, apres_midi: 0.7, soir: 2.0}
+        etalement: 1.5
+
+    # Temps passe par jour. Deplace la moyenne de minutes_par_jour, qui garde
+    # ses bornes : la personnalite ne fait jamais passer sous le minimum du
+    # client, ni au-dessus de son maximum un jour ordinaire.
+    assiduite:
+      facteurs: {energie: 0.8}
+      ecart_type_propre: 0.6
+      cible: {type: loi, distribution: minutes_par_jour, amplitude: 2.6}
+
+    # Preference pour des sessions plus nombreuses et plus courtes, ou l'inverse.
+    # Amplitude tenue : le client veut "plutot en 3 fois", ce qui plafonne vers
+    # 0,3 la part de variance due au compte sur trois valeurs possibles.
+    fractionnement:
+      facteurs: {energie: 0.5}
+      ecart_type_propre: 0.85
+      cible: {type: loi, distribution: nb_sessions_jour, amplitude: 1.1}
+
+    # Reste sur un reel, ou zappe. Agit par les sensibilites des branches de
+    # visionner_reel. Le temps passe nourrit le modele de like et sa garde "pas
+    # passe trop vite" : un compte patient aime donc plus. Arbitre le 2026-09-17
+    # avec Baptiste : la patience garde sa cible (0,4 a 0,8 de variance due au
+    # compte sur le temps par reel) et le like la suit, autour de 0,4, soit des
+    # moyennes par compte d'environ 18 a 36 % de reels aimes.
+    patience:
+      facteurs: {energie: -0.35, engagement: 0.6}
+      ecart_type_propre: 0.7
+      cible: {type: branches}
+
+    # Va voir qui est l'auteur, ses stories a la une, ses abonnements. Un profil
+    # ouvert est aussi le premier signal du modele de like : meme arbitrage.
+    curiosite:
+      facteurs: {engagement: 0.7}
+      ecart_type_propre: 0.7
+      cible:
+        type: modeles
+        modeles: [p_visiter_profil, p_regarder_stories_a_la_une, p_consulter_abonnements]
+        amplitude: 0.6
+
+    # Like, enregistrement, repost. Amplitude presque nulle a dessein : la
+    # patience et la curiosite font deja varier le like par ricochet, et rien
+    # ne doit s'y ajouter.
+    enthousiasme:
+      facteurs: {engagement: 0.8}
+      ecart_type_propre: 0.6
+      cible:
+        type: modeles
+        modeles: [p_aimer_contenu, p_sauvegarder_contenu, p_republier_contenu]
+        amplitude: 0.03
+
+    # Prefere le fil a l'onglet Reels. Agit par les sensibilites de
+    # l'enchainement des plans de journee.
+    gout_du_fil:
+      ecart_type_propre: 1.0
+      cible: {type: branches}
+
+    # Scrolle vite ou pose. Penche les tables de gestes.categorie_vitesse.
+    vitesse:
+      facteurs: {energie: 0.6}
+      ecart_type_propre: 0.8
+      cible: {type: vitesse, amplitude: 0.55}
+
+# ---------------------------------------------------------------------------
+# Jour de repos hebdomadaire. Tranche avec Baptiste le 2026-09-17 : seulement
+# apres le warmup, un jour stable tire a la creation du compte, une grosse part
+# des comptes le week-end. Ce jour-la, et lui seul, le budget peut depasser 25
+# minutes, de peu : GeeLark facture a la minute. A +8 min a intensite pleine,
+# le surcout vaut environ 6 % par compte.
+# ---------------------------------------------------------------------------
+rupture:
+  part_week_end: 0.65
+  ancrage_week_end: {samedi: 0.40, dimanche: 0.35, les_deux: 0.25}
+  # Le jour ne bouge pas ; certaines semaines, il ne se voit pas.
+  p_par_semaine: 0.75
+  intensite: {type: beta, alpha: 2.0, beta: 2.0}
+  distribution_minutes: minutes_par_jour
+  minutes_supplementaires: 8
+  minutes_max: 30
+  # A intensite pleine : plus tard dans la journee, en moins de sessions, plus
+  # de temps sur chaque contenu. Aucune de ces trois choses n'ajoute une minute.
+  decalages_traits: {heure_de_pointe: 1.0, fractionnement: -1.2, patience: 0.6}
 
 # ---------------------------------------------------------------------------
 # Lois nommees et reutilisables
 # ---------------------------------------------------------------------------
 distributions:
 
-  # Client : "entre 15 a 25 minutes de warm up" chaque jour.
+  # Client : "entre 15 a 25 minutes de warm up" chaque jour. L'ecart-type est
+  # celui d'UN compte d'un jour a l'autre, hors humeur ; la personnalite deplace
+  # la moyenne de chaque compte, dans ces bornes. A 3,2, le bruit du jour noyait
+  # la part du compte (mesuree a 0,13) ; a 1,8, avec l'humeur, elle atteint sa
+  # cible et une journee ressemble a la veille.
   minutes_par_jour:
     type: normale_tronquee
     moyenne: 19.5
-    ecart_type: 3.2
+    ecart_type: 1.8
     min: 15
     max: 25
 
-  # Client : "pas en une seule fois le soir, mais plutot en 3 fois".
+  # Client : "pas en une seule fois le soir, mais plutot en 3 fois". Le trait
+  # fractionnement penche cette loi par compte ; elle est assez pointue sur 3
+  # pour que trois sessions restent majoritaires sur la flotte.
   nb_sessions_jour:
     type: categorielle
-    valeurs: {2: 0.15, 3: 0.60, 4: 0.25}
+    valeurs: {2: 0.13, 3: 0.64, 4: 0.23}
 
   # LONGUEUR DU REEL, une propriete du contenu et non du comportement.
   # A ne pas confondre avec le temps passe dessus, qui en est une fraction.
@@ -427,9 +538,12 @@ contraintes:
   # appliquees : travail restant de V1. decorrelation_flotte vise V5 et suppose
   # un registre partage entre comptes.
   non_repetition:
-    # Client : "jamais 15min, re 15min, re 15min".
-    # Fenetre a 3 et non 4 : mesure a 25 % de relachements a 4 jours.
-    - {cle: minutes_par_jour, mode: ecart_min, fenetre_jours: 3, ecart_min: 2.0}
+    # Client : "jamais 15min, re 15min, re 15min". Lu comme : trois budgets
+    # consecutifs ne tiennent jamais tous dans une minute. L'ancienne regle,
+    # "au moins 2 min d'ecart avec chacun des 3 derniers jours", forcait une
+    # alternance jour haut, jour bas (correlation -0,30 d'un jour au suivant)
+    # et plafonnait a 0,3 la part de variance due au compte. Changee le 2026-09-17.
+    - {cle: minutes_par_jour, mode: etendue_min, fenetre_jours: 2, ecart_min: 1.0}
     - {cle: nb_sessions_jour, mode: ecart_min, fenetre_jours: 3, ecart_min: 1.0}
     - {cle: follows_par_jour, mode: ecart_min, fenetre_jours: 3, ecart_min: 1.0}
     # Client : "jamais 3 abonnements juste sur la session du matin".
@@ -542,11 +656,13 @@ activites:
         # COMMENT le reel est regarde. Six branches exclusives, et non
         # une duree tiree dans le vide suivie d'un nombre de boucles. Les
         # branches de revisionnage sont gardees par la longueur du reel :
-        # un reel long n'est presque jamais revu.
+        # un reel long n'est presque jamais revu. La patience du compte penche
+        # les poids : un compte patient abandonne moins et revoit plus.
         - choix_pondere:
             branches:
               - nom: abandon_precoce
                 poids: 38
+                sensibilites: {patience: -0.4}
                 sequence:
                   - action: regarder_reel
                     duree: {ref: distributions.fraction_abandon}
@@ -555,6 +671,7 @@ activites:
 
               - nom: fin_nette
                 poids: 26
+                sensibilites: {patience: 0.05}
                 sequence:
                   - action: regarder_reel
                     duree: {ref: distributions.fraction_fin_nette}
@@ -565,6 +682,7 @@ activites:
               # surpris et scrolle dans la seconde qui suit.
               - nom: depassement_boucle
                 poids: 26
+                sensibilites: {patience: 0.15}
                 sequence:
                   - action: regarder_reel
                     duree: {ref: distributions.fraction_complete}
@@ -578,6 +696,7 @@ activites:
               - nom: revisionnage
                 poids: 12
                 si: "duree_contenu_s <= 25"
+                sensibilites: {patience: 0.3}
                 sequence:
                   - action: regarder_reel
                     duree: {ref: distributions.fraction_complete}
@@ -595,6 +714,7 @@ activites:
               - nom: revisionnage_niche
                 poids: 20
                 si: "contenu_dans_niche et duree_contenu_s <= 25"
+                sensibilites: {patience: 0.25}
                 sequence:
                   - action: regarder_reel
                     duree: {ref: distributions.fraction_complete}
@@ -610,6 +730,7 @@ activites:
               - nom: revisionnage_long
                 poids: 3
                 si: "duree_contenu_s > 25"
+                sensibilites: {patience: 0.3}
                 sequence:
                   - action: regarder_reel
                     duree: {ref: distributions.fraction_complete}
@@ -924,6 +1045,11 @@ plans_journee:
     enchainement:
       type: markov
       max_activites: 60        # garde-fou : la session dure le temps planifie
+      # Le gout du fil penche chaque choix d'activite : un compte a +1 multiplie
+      # le poids du fil par 2,2 et divise celui des reels par 1,6.
+      sensibilites:
+        parcourir_fil: {gout_du_fil: 0.8}
+        parcourir_reels: {gout_du_fil: -0.5}
       # La boite de messages reste un detour bref : on y passe, on n'y reste pas,
       # et on n'y revient jamais deux fois de suite.
       etat_initial:
@@ -952,6 +1078,9 @@ plans_journee:
     enchainement:
       type: markov
       max_activites: 60        # garde-fou : la session dure le temps planifie
+      sensibilites:
+        parcourir_fil: {gout_du_fil: 0.8}
+        parcourir_reels: {gout_du_fil: -0.5}
       etat_initial: {parcourir_reels: 0.60, parcourir_fil: 0.40}
       transitions:
         parcourir_reels: {parcourir_reels: 0.50, parcourir_fil: 0.50}

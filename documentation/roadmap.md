@@ -40,11 +40,18 @@ Trois choses avancent à des rythmes différents et il faut les lancer dans cet 
 des versions.
 
 **Le cœur de V1 est fait au 2026-09-12.** Couches comportement, scénario et simulation écrites et testées. On
-compte 163 tests au 2026-09-15, dont 50 de conformité au protocole client et au modèle de visionnage.
+compte 163 tests au 2026-09-15, dont 50 de conformité au protocole client et au modèle de visionnage,
+et 218 au 2026-09-17.
 Révisé le 2026-09-15 : like à 20 à 30 % des reels, enregistrement, repost, note musicale, quotas sur
-plusieurs jours. Le démonstrateur déroule des journées entières sans téléphone. Reste à écrire de V1 :
-la ligne de commande et la persistance, qui n'ont pas été nécessaires au démonstrateur. S'y ajoutent
-trois contraintes de non-répétition déclarées mais pas appliquées, et les interfaces de publication,
+plusieurs jours. Le démonstrateur déroule des journées entières sans téléphone. Révisé le
+2026-09-17 : la mesure du 2026-09-15 montrait des comptes interchangeables, une part de variance due
+au compte nulle partout et un budget qui alternait d'un jour à l'autre. Depuis, chaque compte a un
+profil statistique tiré une fois de sa graine, une humeur qui garde une part de la veille, un jour de
+rupture après le warmup, et un état qui survit à la journée, enregistré dans un dépôt JSON par
+compte. Les cibles de variabilité sont dans `tests/test_variabilite.py`, les chiffres du jour se
+lisent avec `uv run python outils/mesure_variabilite.py`. Reste à écrire de V1 : la ligne de
+commande, et le dépôt SQLite derrière l'interface `DepotComptes` déjà en place. S'y ajoutent trois
+contraintes de non-répétition déclarées mais pas appliquées, et les interfaces de publication,
 spécifiées mais pas écrites. Le simulateur à dix mille comptes et ses histogrammes restent aussi à
 écrire. Détail en fin de section V1.
 
@@ -88,12 +95,29 @@ Ces quatre valeurs décident du pilote, de l'agent embarqué et du type de capte
 - Générateur aléatoire unique injectable, graine par compte et par session.
 - **Le programme J0 à J11** : héritage entre jours, actions uniques idempotentes, capacités débloquées,
   interdictions absolues.
-- Contraintes de non-répétition. Seule celle sur les minutes par jour est appliquée. La décorrélation
-  de flotte relève de V5.
-- Placement des sessions dans les créneaux de forte fréquentation, répartition inégale des minutes.
+- Contraintes de non-répétition. Seule celle sur les minutes par jour est appliquée, en mode
+  `etendue_min` depuis le 2026-09-17 : trois budgets consécutifs ne tiennent jamais dans une minute.
+  La décorrélation de flotte relève de V5.
+- Placement des sessions dans les créneaux de forte fréquentation, répartition inégale des minutes,
+  poids des créneaux penché par l'heure de pointe du compte.
 - Arbres de comportement avec mémoire de session.
+- **Personnalité statistique par compte** (`insta_sender/scenario/personnalite.py`) : deux facteurs
+  latents tirés une fois de la graine, huit traits, six d'entre eux corrélés par les facteurs, qui agissent sur l'échelle naturelle de
+  leur cible sans jamais toucher un quota, une capacité ni une interdiction ; le chronotype discret
+  disparaît au profit du trait continu `heure_de_pointe`. Humeur par facteur, un état qui garde une
+  part de la veille et dont l'innovation dérive de la date, donc rejouable. Jour de rupture tiré à la
+  création du compte, actif après le warmup seulement, seul jour où le budget peut dépasser 25 minutes.
+- **État de compte persistant** (`insta_sender/compte/etat.py`) : profil, humeur, derniers budgets,
+  mémoire des quotas, dernier jour vécu ; `derouler_journee` le met à jour en place. Dépôt derrière
+  l'interface `DepotComptes`, première implémentation `DepotFichiers` en JSON par compte
+  (`insta_sender/persistance/depot.py`). Un compte repris depuis le dépôt déroule la même suite qu'un
+  compte simulé d'une traite.
 - Simulateur : la table de conformité au protocole client, vérifiée par les tests sur 40 comptes. Les
   mesures de référence portent sur 80 comptes. Dix mille comptes et les histogrammes restent à écrire.
+- Mesure de variabilité de la flotte (`insta_sender/simulation/variabilite.py`) : part de variance due
+  au compte, corrélation d'un jour au suivant et à la semaine précédente, synchronie entre comptes une
+  fois le rythme de semaine retiré, identification d'une journée à son compte. Cibles arbitrées le
+  2026-09-17 dans `tests/test_variabilite.py`.
 - Modèle de visionnage d'un contenu, distinction entre reels et publications, dérive du mélange.
 
 **Sortie** : on sait que les règles produisent ce que le client a décrit, avant d'avoir dépensé une
@@ -106,7 +130,8 @@ visionnage. Détail en section 7 de `conception/format_regles.md`.
 **Reste à faire dans V1** :
 
 - la ligne de commande, `insta_sender/interface/` ;
-- la persistance, `insta_sender/persistance/` ;
+- le dépôt SQLite dans `insta_sender/persistance/`, derrière l'interface `DepotComptes` que le dépôt
+  JSON par fichier implémente déjà. Il viendra avec l'organisateur, décision Q13 ;
 - les contraintes de non-répétition restantes, sur le nombre de sessions, les abonnements par jour et
   la répartition des abonnements par créneau. Elles sont déclarées et validées au chargement, pas
   appliquées par le moteur ;

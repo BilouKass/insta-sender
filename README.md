@@ -173,6 +173,41 @@ actions suivantes plus probables. Il n'envoie jamais un contenu en message. Un c
 plein régime, 20 à 30 % des reels regardés sont aimés. Détail en section 4 bis de
 `documentation/conception/format_regles.md`.
 
+## Ce qui distingue un compte
+
+Mesuré le 2026-09-15, tous les comptes tiraient dans les mêmes lois : une seule personne répétée avec
+du bruit. La part de variance due au compte était nulle sur toutes les métriques, le budget de minutes
+alternait d'un jour à l'autre, et on ne rattachait pas une journée à son compte mieux qu'au hasard.
+Depuis le 2026-09-17, quatre niveaux se superposent, chacun ne modulant que le précédent.
+
+1. **Les lois de la population** : le fichier de règles, inchangé dans son rôle.
+2. **Le profil du compte**, tiré une fois de sa graine et jamais retiré : deux facteurs latents,
+   `energie` et `engagement`, dont dérivent huit traits (heure de pointe, assiduité,
+   fractionnement, patience, curiosité, enthousiasme, goût du fil, vitesse), six d'entre eux corrélés
+   par les facteurs, l'heure de pointe et le goût du fil n'en dépendant pas, un bruit propre à chaque
+   trait, et un jour de rupture. Le chronotype n'est plus un type discret : c'est le trait continu
+   `heure_de_pointe`.
+3. **L'humeur**, un état par facteur qui garde une part de la veille. C'est ce qui relie les journées
+   entre elles sans les rendre identiques.
+4. **Le tirage du jour**, inchangé.
+
+Un trait agit sur l'échelle naturelle de sa cible : en minutes sur une normale tronquée qui garde ses
+bornes, en logit sur une probabilité, en facteur multiplicatif sur le poids d'une branche ou d'un
+créneau. Il ne lève jamais un quota, une interdiction ni une capacité. Les bornes du client tiennent
+donc par construction.
+
+Le **jour de rupture** est le jour de repos de la personne, celui où elle a plus de temps pour
+Instagram. Il n'existe qu'après le warmup, il est tiré à la création du compte et ne bouge jamais ;
+certaines semaines il ne se manifeste pas. Ce jour-là seulement, le budget peut dépasser 25 minutes,
+jusqu'au plafond déclaré de 30.
+
+Tout cela suppose qu'un compte ait un **état qui survit à la journée** : profil, humeur, derniers
+budgets, mémoire des quotas, dernier jour vécu. Cet état vit dans `insta_sender/compte/etat.py`, se
+convertit en JSON et se relit tel quel derrière l'interface `DepotComptes` de
+`insta_sender/persistance/depot.py`. Un compte repris depuis le dépôt déroule exactement la même suite
+qu'un compte simulé d'une traite, parce que l'aléatoire de chaque jour dérive de la graine du compte et
+de la date. Détail dans `documentation/conception/architecture.md`.
+
 ## Sept principes techniques
 
 **1. Le fichier de règles contient tout ce qui varie.** Le code Python ne garde que deux séries de
@@ -203,7 +238,9 @@ et toute boucle d'apprentissage bâtie dessus apprend le contraire de ce qu'il f
 **7. Un seul aléatoire, injecté, avec des sous-flux nommés.** Un générateur global rend un incident
 impossible à rejouer. Un générateur unique par session ne suffit pas non plus : ajouter un tirage dans le
 placement des sessions décalerait tous les gestes. Chaque sous-système possède son flux, dérivé de la
-graine parente et d'une étiquette.
+graine parente et d'une étiquette. C'est aussi ce qui permet de reprendre un compte depuis le dépôt :
+l'humeur et la rupture d'un jour dérivent de la graine et de la date, jamais d'un générateur dont
+l'état aurait été perdu, et ajouter un trait au fichier de règles ne change pas les autres.
 
 ---
 
@@ -214,21 +251,32 @@ insta_sender/
   comportement/     aleatoire, lois, contraintes            [ecrit]
   scenario/         schema, chargeur, expressions, modeles, [ecrit]
                     programme J0-J11, plan de journee
+                    personnalite.py, profil du compte, humeur,
+                    jour de rupture, ajustements du jour
+  compte/           etat.py, l'etat d'un compte entre deux  [ecrit]
+                    journees : profil, humeur, derniers
+                    budgets, memoire des quotas, dernier jour
   simulation/       moteur d'execution hors ligne           [ecrit]
-                    parcours.py, un compte jour apres jour
+                    parcours.py, un compte jour apres jour,
+                    l'etat mis a jour en place
                     lecture.py, relecture du journal par contenu
+                    variabilite.py, ce qui distingue un compte et
+                    relie ses journees
+  persistance/      depot.py, interface DepotComptes et     [ecrit]
+                    DepotFichiers, un JSON par compte ;
+                    SQLite derriere la meme interface       [a venir]
   action/           catalogue metier                        [a venir]
   perception/       capteurs, selecteurs, classificateur    [a venir]
   geste/            trajectoires, pilotes                   [a venir]
   transport/        client GeeLark, ADB, agent embarque     [a venir]
   orchestration/    planificateur, budget, incidents        [a venir]
-  persistance/      depot SQLite                            [a venir]
   interface/        ligne de commande a sortie JSON         [a venir]
 
 regles/             warmup_client.yaml, le protocole J0-J11 encode
                     schema_regles.json, genere pour l'autocompletion
-tests/              dont conftest.py, test_architecture.py et test_conformite_protocole.py
-outils/             sonde_appareil.sh, demonstration_journee.py
+tests/              dont conftest.py, test_architecture.py, test_conformite_protocole.py,
+                    test_personnalite.py, test_persistance.py et test_variabilite.py
+outils/             sonde_appareil.sh, demonstration_journee.py, mesure_variabilite.py
 documentation/      cadrage, decisions, conception, feuille de route
 ```
 
@@ -259,31 +307,70 @@ limiteur de débit doit vivre en base, pas en mémoire d'un processus.
 
 ```bash
 uv sync
-uv run pytest                    # 163 tests
+uv run pytest                    # 218 tests
 uv run python outils/demonstration_journee.py --jours 0,3,4
 ```
 
 Le démonstrateur déroule des journées entières du protocole, session par session et action par action,
-sans téléphone et sans coût. Il affiche le budget du jour, son découpage en sessions placées aux heures
-de pointe, puis chaque action faite. En fin de session, il résume avec leur nombre les actions
-bloquées par une capacité non débloquée ou un quota saturé. L'option `--tout` ajoute les gardes
-fausses, les délais non écoulés et les tirages défavorables. Il signale aussi une contrainte relâchée,
-sur le budget du jour ou sur le placement des sessions.
+sans téléphone et sans coût. Il affiche d'abord le profil du compte, tiré une fois de sa graine : ses
+deux facteurs, ses huit traits, son jour de rupture. Puis, pour chaque jour, l'humeur, le budget, son
+découpage en sessions placées aux heures de pointe, penchées par l'heure de pointe du compte, et
+chaque action faite. Le jour de rupture est signalé en tête de journée avec son intensité. En fin de
+session, il résume avec leur nombre les actions bloquées par une capacité non débloquée ou un quota
+saturé. L'option `--tout` ajoute les gardes fausses, les délais non écoulés et les tirages
+défavorables. Il signale aussi une contrainte relâchée, sur le budget du jour ou sur le placement des
+sessions.
 
 ```bash
 uv run python outils/demonstration_journee.py --jours 2,3,4,5 --tout
 uv run python outils/demonstration_journee.py --compte compte_us_007 --profil prudent
+uv run python outils/demonstration_journee.py --jours 12,13,14 --depot etats_demo
+uv run python outils/demonstration_journee.py --jours 15,16 --depot etats_demo
 ```
+
+`--profil` désigne un profil de surcharge du fichier de règles, pas le profil du compte. Avec
+`--depot DOSSIER`, l'état du compte est relu dans le dossier avant de commencer et enregistré après
+chaque journée, un fichier JSON par compte : la seconde commande ci-dessus reprend là où la première
+s'est arrêtée, avec le même profil, la même humeur et les mêmes quotas, et un jour déjà vécu n'est
+pas rejoué. Le démonstrateur passe par `derouler_journee`, la même fonction que les tests.
 
 Ces démonstrations ne sont pas décoratives : elles ont déjà fait corriger quatre réglages du fichier de
 règles, détaillés en section 7 de `documentation/conception/format_regles.md`.
+
+La mesure de variabilité répond à une autre question : chaque compte se distingue-t-il des autres, et
+ses journées se suivent-elles ? Elle simule une flotte en maintien et donne, pour chaque métrique
+journalière, la part de variance due au compte, la corrélation d'un jour à la veille et à la semaine
+précédente, la corrélation entre comptes une fois le rythme de semaine de chaque compte retiré et la
+même corrélation brute, puis la part des journées qu'on rattache au bon compte et la part des comptes
+dont le jour de rupture tombe le week-end. Chaque compte tient sa personnalité de son identifiant :
+rien d'autre à passer.
+
+```bash
+uv run python outils/mesure_variabilite.py
+uv run python outils/mesure_variabilite.py --comptes 100 --jours 12-60
+```
+
+Mesuré le 2026-09-15, avant la personnalité par compte : part de variance due au compte nulle sur
+toutes les métriques, corrélation de -0,3 d'un jour au suivant sur le budget, identification au
+hasard. Depuis le 2026-09-17, les cibles arbitrées sont écrites dans `tests/test_variabilite.py` et
+vérifiées en échec franc : part de variance due au compte entre 0,4 et 0,8 sur ce que le client ne
+borne pas (horaires, patience, part fil contre reels, curiosité, vitesse des gestes) ; sur ce qu'il
+borne, le maximum que les bornes permettent (0,3 à 0,6 sur le budget de minutes, 0,2 à 0,5 sur le
+nombre de sessions, puisque « plutôt en 3 fois » impose une majorité de journées à trois sessions ;
+le taux de like suit la patience par la garde « pas passé trop vite », et l'arbitrage du 2026-09-17
+garde la patience à sa cible : le like s'établit vers 0,4, soit des moyennes par compte d'environ 18
+à 36 % de reels aimés) ;
+corrélation d'une journée avec la veille entre 0,1 et 0,3 sur ce que l'humeur porte, sans aucune
+alternance ; synchronie résiduelle sous 0,15 ; aucune métrique où le compte expliquerait 0,8 ou plus
+de la variance, ce qui serait une personnalité figée. Les chiffres du jour se lisent avec la commande
+ci-dessus.
 
 Vérifications de qualité :
 
 ```bash
 uv run ruff format .
 uv run ruff check . --fix
-uv run mypy                      # comportement et scenario, en strict
+uv run mypy                      # comportement, scenario, compte, persistance, simulation, en strict
 ```
 
 ---
@@ -292,7 +379,7 @@ uv run mypy                      # comportement et scenario, en strict
 
 | Version | Contenu | État |
 |---|---|---|
-| V1 | moteur de programme et simulateur, sans téléphone | **fait**, sauf ligne de commande, persistance, contraintes de non-répétition autres que les minutes, interfaces de publication, simulateur à dix mille comptes et histogrammes |
+| V1 | moteur de programme et simulateur, sans téléphone, personnalité et état persistant par compte | **fait**, sauf ligne de commande, dépôt SQLite (le dépôt JSON par fichier est écrit), contraintes de non-répétition autres que les minutes, interfaces de publication, simulateur à dix mille comptes et histogrammes |
 | V0 | client API, sonde, banc de latence | en attente du compte GeeLark |
 | V2 | perception et premier contact réel | à venir |
 | V3 | engagement complet | à venir |
@@ -307,8 +394,18 @@ Aucune des quatre n'est encore écrite. Le programme déclare déjà ses publica
 propriété des neuf posts. Activer la publication plus tard consistera à substituer une implémentation.
 
 Les contraintes de non-répétition sont déclarées et validées. Seule celle sur les minutes par jour est
-appliquée. Celles sur le nombre de sessions, les abonnements par jour et leur répartition par créneau
+appliquée. Depuis le 2026-09-17, elle est en mode `etendue_min` : les deux derniers budgets et celui
+du jour ne tiennent jamais tous dans une minute (`ContrainteEtendueMin` dans
+`insta_sender/comportement/contraintes.py`). L'ancien mode `ecart_min`, deux minutes d'écart avec
+chacun des trois derniers jours, forçait une alternance jour haut, jour bas et plafonnait la part de
+variance due au compte : mesuré le 2026-09-15. Il reste déclaré pour le nombre de sessions et les
+abonnements par jour. Ces deux contraintes et celle sur la répartition des abonnements par créneau
 restent à appliquer en V1.
+
+La persistance suit la décision Q13 : une interface `DepotComptes` (charger, enregistrer,
+identifiants) et une première implémentation `DepotFichiers`, un fichier JSON par compte, écrit dans
+un fichier temporaire puis remplacé d'un coup. SQLite viendra derrière la même interface avec
+l'organisateur.
 
 ---
 

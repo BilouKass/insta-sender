@@ -20,19 +20,28 @@ Ce module traduit ces deux phrases en quatre etapes.
 Le plancher de l'etape 3 n'est pas cosmetique : sans lui, une loi de Dirichlet
 produit regulierement des sessions de vingt secondes, ce qui est une signature
 plutot qu'un comportement.
+
+La personnalite du compte entre par les `AjustementsJour` : la loi du budget et
+celle du nombre de sessions peuvent etre deplacees, et le poids de chaque creneau
+multiplie par l'heure de pointe du compte. Un jour de repos eleve le plafond du
+budget, et lui seul.
 """
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 
 from insta_sender.comportement.aleatoire import Aleatoire
 from insta_sender.comportement.contraintes import (
     ContrainteEcartMin,
+    ContrainteEtendueMin,
+    ContrainteScalaire,
     ResultatTirage,
     tirer_sous_contrainte,
 )
-from insta_sender.scenario.schema import Creneau, PlanJournee, ReglesWarmup, resoudre_loi
+from insta_sender.scenario.personnalite import AjustementsJour
+from insta_sender.scenario.schema import Creneau, PlanJournee, ReglesWarmup
 
 _TENTATIVES_PLACEMENT = 40
 
@@ -83,7 +92,7 @@ def _creneaux_par_nom(regles: ReglesWarmup) -> dict[str, Creneau]:
 def planifier_journee(
     regles: ReglesWarmup,
     plan: PlanJournee,
-    chronotype: str,
+    ajustements: AjustementsJour,
     alea: Aleatoire,
     historique_minutes: list[float],
 ) -> JourPlanifie:
@@ -92,7 +101,8 @@ def planifier_journee(
     Args:
         regles: le jeu de regles charge.
         plan: le plan de journee designe par le jour du programme.
-        chronotype: la personnalite horaire du compte, qui pondere les creneaux.
+        ajustements: ce que la personnalite du compte change aujourd'hui.
+            `AjustementsJour.neutre()` planifie pour la population telle quelle.
         alea: le sous-flux dedie a la planification.
         historique_minutes: les budgets des jours precedents, du plus ancien au
             plus recent, pour la contrainte de non-repetition.
@@ -103,7 +113,7 @@ def planifier_journee(
         souvent, c'est le signe d'un reglage incompatible avec la loi.
     """
     contrainte = _contrainte_minutes(regles)
-    loi_minutes = resoudre_loi(regles, plan.minutes_totales)
+    loi_minutes = ajustements.loi(regles, plan.minutes_totales)
 
     if contrainte is not None:
         tirage: ResultatTirage = tirer_sous_contrainte(
@@ -113,13 +123,19 @@ def planifier_journee(
     else:
         minutes, relachee = loi_minutes.tirer(alea.derive("minutes")), False
 
-    nombre = max(1, resoudre_loi(regles, plan.nb_sessions).tirer_entier(alea.derive("nombre")))
+    loi_nombre = ajustements.loi(regles, plan.nb_sessions)
+    nombre = max(1, loi_nombre.tirer_entier(alea.derive("nombre")))
     plancher = min(plan.duree_minimale_session_min / minutes, 0.95 / nombre)
     parts = plan.repartition.tirer_parts(alea.derive("parts"), nombre, part_minimale=plancher)
     durees = [minutes * part for part in parts]
 
     sessions, placement_relache = _placer(
-        regles, plan, chronotype, alea.derive("placement"), durees
+        regles,
+        plan,
+        ajustements.poids_creneaux,
+        ajustements.inclinaison_horaire,
+        alea.derive("placement"),
+        durees,
     )
 
     return JourPlanifie(
@@ -130,11 +146,11 @@ def planifier_journee(
     )
 
 
-def _contrainte_minutes(regles: ReglesWarmup) -> ContrainteEcartMin | None:
+def _contrainte_minutes(regles: ReglesWarmup) -> ContrainteScalaire | None:
     """Retrouve la contrainte de non-repetition portant sur le budget quotidien."""
     for declaration in regles.contraintes.non_repetition:
         if declaration.cle == "minutes_par_jour" and isinstance(
-            declaration, ContrainteEcartMin
+            declaration, ContrainteEtendueMin | ContrainteEcartMin
         ):
             return declaration
     return None
@@ -143,19 +159,24 @@ def _contrainte_minutes(regles: ReglesWarmup) -> ContrainteEcartMin | None:
 def _placer(
     regles: ReglesWarmup,
     plan: PlanJournee,
-    chronotype: str,
+    poids_personnalite: dict[str, float],
+    inclinaison_horaire: float,
     alea: Aleatoire,
     durees: list[float],
 ) -> tuple[list[SessionPlanifiee], bool]:
     """Place les sessions dans les creneaux, du matin vers le soir.
 
     Les creneaux sont tires sans remise tant qu'il en reste, pour eviter de
-    concentrer toutes les sessions au meme moment de la journee. Un ecart minimal
-    est impose entre deux sessions ; s'il ne peut pas etre tenu, on le relache et
-    on le signale plutot que de boucler.
+    concentrer toutes les sessions au meme moment de la journee. Le poids de
+    chaque creneau est celui des regles, multiplie par l'heure de pointe du
+    compte, qui penche aussi l'heure de depart dans le creneau : un tirage
+    uniforme eleve a la puissance exp(-inclinaison), donc plus tard pour un
+    compte du soir, plus tot pour un compte du matin. Un ecart minimal est impose
+    entre deux sessions ; s'il ne peut pas etre tenu, on le relache et on le
+    signale plutot que de boucler.
     """
     creneaux = _creneaux_par_nom(regles)
-    poids_chronotype = regles.chronotypes[chronotype].poids_creneaux
+    exposant = math.exp(-inclinaison_horaire)
 
     disponibles = [nom for nom in plan.creneaux_autorises if nom in creneaux]
     choisis: list[str] = []
@@ -163,7 +184,7 @@ def _placer(
     for _ in durees:
         if not restants:
             restants = list(disponibles)
-        poids = [poids_chronotype.get(nom, 0.0) * creneaux[nom].poids for nom in restants]
+        poids = [poids_personnalite.get(nom, 1.0) * creneaux[nom].poids for nom in restants]
         if sum(poids) <= 0:
             poids = [1.0] * len(restants)
         nom = alea.choisir(restants, poids)
@@ -185,7 +206,7 @@ def _placer(
         debut = None
         for _ in range(_TENTATIVES_PLACEMENT):
             candidat = (
-                alea.uniforme(ouverture, dernier_depart)
+                ouverture + (dernier_depart - ouverture) * alea.uniforme() ** exposant
                 if dernier_depart > ouverture
                 else ouverture
             )

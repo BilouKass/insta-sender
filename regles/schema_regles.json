@@ -202,7 +202,7 @@
     },
     "Branche": {
       "additionalProperties": false,
-      "description": "Une branche d'un choix pondere.\n\nLe poids peut etre une constante, ou un modele evalue dans le contexte. Cette\nseconde forme sert a faire DERIVER un melange au fil des jours : la part de\nreels dans le fil augmente a mesure que le compte montre qu'il en consomme.",
+      "description": "Une branche d'un choix pondere.\n\nLe poids peut etre une constante, ou un modele evalue dans le contexte. Cette\nseconde forme sert a faire DERIVER un melange au fil des jours : la part de\nreels dans le fil augmente a mesure que le compte montre qu'il en consomme.\n\n`sensibilites` donne prise a la personnalite : le poids est multiplie par\nexp(trait x sensibilite) pour chaque trait cite. C'est ainsi qu'un compte\npatient abandonne moins souvent un reel.",
       "properties": {
         "nom": {
           "title": "Nom",
@@ -256,6 +256,13 @@
           ],
           "default": null,
           "title": "Si"
+        },
+        "sensibilites": {
+          "additionalProperties": {
+            "type": "number"
+          },
+          "title": "Sensibilites",
+          "type": "object"
         },
         "sequence": {
           "items": {
@@ -589,34 +596,127 @@
       "title": "ChoixPondere",
       "type": "object"
     },
-    "Chronotype": {
+    "CibleBranches": {
       "additionalProperties": false,
-      "description": "Personnalite horaire d'un compte : a quels moments de la journee il est actif.",
+      "description": "Le trait n'agit que la ou une branche ou un enchainement declare une `sensibilite`.\n\nCe sont les branches de `choix_pondere` et les activites d'un enchainement\nmarkovien : leur poids est multiplie par exp(trait x sensibilite).",
       "properties": {
-        "description": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Description"
-        },
-        "poids_creneaux": {
-          "additionalProperties": {
-            "type": "number"
-          },
-          "title": "Poids Creneaux",
-          "type": "object"
+        "type": {
+          "const": "branches",
+          "title": "Type",
+          "type": "string"
         }
       },
       "required": [
-        "poids_creneaux"
+        "type"
       ],
-      "title": "Chronotype",
+      "title": "CibleBranches",
+      "type": "object"
+    },
+    "CibleCreneaux": {
+      "additionalProperties": false,
+      "description": "Le trait penche le choix des creneaux : poids multiplie par exp(trait x sensibilite).\n\nC'est le chronotype, continu : un trait negatif tire vers le matin, un trait\npositif vers le soir, et chaque compte a le sien. `etalement` fait aussi\nglisser l'heure de depart A L'INTERIEUR de chaque creneau : un compte du soir\ndemarre tard dans sa fenetre, un compte du matin tot. A zero, l'heure est\nuniforme dans le creneau.",
+      "properties": {
+        "type": {
+          "const": "creneaux",
+          "title": "Type",
+          "type": "string"
+        },
+        "sensibilites": {
+          "additionalProperties": {
+            "type": "number"
+          },
+          "title": "Sensibilites",
+          "type": "object"
+        },
+        "etalement": {
+          "default": 0.0,
+          "minimum": 0,
+          "title": "Etalement",
+          "type": "number"
+        }
+      },
+      "required": [
+        "type",
+        "sensibilites"
+      ],
+      "title": "CibleCreneaux",
+      "type": "object"
+    },
+    "CibleLoi": {
+      "additionalProperties": false,
+      "description": "Le trait deplace une loi de `distributions`, de `amplitude` par unite de trait.\n\nDans l'unite de la loi : des minutes pour le budget, une inclinaison des\npoids pour une categorielle. Voir `ajuster_loi`.",
+      "properties": {
+        "type": {
+          "const": "loi",
+          "title": "Type",
+          "type": "string"
+        },
+        "distribution": {
+          "title": "Distribution",
+          "type": "string"
+        },
+        "amplitude": {
+          "title": "Amplitude",
+          "type": "number"
+        }
+      },
+      "required": [
+        "type",
+        "distribution",
+        "amplitude"
+      ],
+      "title": "CibleLoi",
+      "type": "object"
+    },
+    "CibleModeles": {
+      "additionalProperties": false,
+      "description": "Le trait deplace des modeles de probabilite sur l'echelle logit.\n\nUn `sinon: 0.0` reste a zero : un trait ne rend jamais possible une action\nque le modele interdit.",
+      "properties": {
+        "type": {
+          "const": "modeles",
+          "title": "Type",
+          "type": "string"
+        },
+        "modeles": {
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1,
+          "title": "Modeles",
+          "type": "array"
+        },
+        "amplitude": {
+          "title": "Amplitude",
+          "type": "number"
+        }
+      },
+      "required": [
+        "type",
+        "modeles",
+        "amplitude"
+      ],
+      "title": "CibleModeles",
+      "type": "object"
+    },
+    "CibleVitesse": {
+      "additionalProperties": false,
+      "description": "Le trait penche les tables de `gestes.categorie_vitesse` vers les categories rapides.",
+      "properties": {
+        "type": {
+          "const": "vitesse",
+          "title": "Type",
+          "type": "string"
+        },
+        "amplitude": {
+          "title": "Amplitude",
+          "type": "number"
+        }
+      },
+      "required": [
+        "type",
+        "amplitude"
+      ],
+      "title": "CibleVitesse",
       "type": "object"
     },
     "ComposanteMelange": {
@@ -736,7 +836,7 @@
     },
     "ContrainteEcartMin": {
       "additionalProperties": false,
-      "description": "La valeur doit differer d'au moins `ecart_min` de chacune des K dernieres.\n\nTraduit : \"chaque jour entre 15 et 25 minutes, jamais a chaque fois le meme\nnombre\".",
+      "description": "La valeur doit differer d'au moins `ecart_min` de chacune des K dernieres.\n\nForme la plus stricte. Sur une plage etroite, elle force une alternance :\nvoir la docstring du module. Declaree pour `nb_sessions_jour` et\n`follows_par_jour`, ou elle n'est pas appliquee.",
       "properties": {
         "cle": {
           "title": "Cle",
@@ -765,6 +865,39 @@
         "ecart_min"
       ],
       "title": "ContrainteEcartMin",
+      "type": "object"
+    },
+    "ContrainteEtendueMin": {
+      "additionalProperties": false,
+      "description": "Les K derniers jours et le candidat ne tiennent pas tous dans `ecart_min`.\n\nTraduit : \"jamais 15min, re 15min, re 15min\". Avec `fenetre_jours: 2`, trois\nbudgets consecutifs ne peuvent pas tenir dans une minute. Deux jours proches\nrestent possibles, ce qui est humain : c'est la serie qu'on refuse.\n\nTant que l'historique compte moins de K jours, tout candidat passe.",
+      "properties": {
+        "cle": {
+          "title": "Cle",
+          "type": "string"
+        },
+        "mode": {
+          "const": "etendue_min",
+          "default": "etendue_min",
+          "title": "Mode",
+          "type": "string"
+        },
+        "fenetre_jours": {
+          "exclusiveMinimum": 0,
+          "title": "Fenetre Jours",
+          "type": "integer"
+        },
+        "ecart_min": {
+          "exclusiveMinimum": 0,
+          "title": "Ecart Min",
+          "type": "number"
+        }
+      },
+      "required": [
+        "cle",
+        "fenetre_jours",
+        "ecart_min"
+      ],
+      "title": "ContrainteEtendueMin",
       "type": "object"
     },
     "ContrainteProfilDifferent": {
@@ -826,11 +959,15 @@
               "mapping": {
                 "disjoint": "#/$defs/ContrainteDisjonction",
                 "ecart_min": "#/$defs/ContrainteEcartMin",
+                "etendue_min": "#/$defs/ContrainteEtendueMin",
                 "profil_different": "#/$defs/ContrainteProfilDifferent"
               },
               "propertyName": "mode"
             },
             "oneOf": [
+              {
+                "$ref": "#/$defs/ContrainteEtendueMin"
+              },
               {
                 "$ref": "#/$defs/ContrainteEcartMin"
               },
@@ -851,11 +988,15 @@
               "mapping": {
                 "disjoint": "#/$defs/ContrainteDisjonction",
                 "ecart_min": "#/$defs/ContrainteEcartMin",
+                "etendue_min": "#/$defs/ContrainteEtendueMin",
                 "profil_different": "#/$defs/ContrainteProfilDifferent"
               },
               "propertyName": "mode"
             },
             "oneOf": [
+              {
+                "$ref": "#/$defs/ContrainteEtendueMin"
+              },
               {
                 "$ref": "#/$defs/ContrainteEcartMin"
               },
@@ -929,7 +1070,7 @@
     },
     "EnchainementMarkov": {
       "additionalProperties": false,
-      "description": "Graphe pondere d'activites : la part markovienne du format.",
+      "description": "Graphe pondere d'activites : la part markovienne du format.\n\n`sensibilites` donne prise a la personnalite, par activite d'arrivee : son\npoids, dans l'etat initial comme dans chaque transition, est multiplie par\nexp(trait x sensibilite). C'est ainsi qu'un compte prefere le fil aux reels.",
       "properties": {
         "type": {
           "const": "markov",
@@ -956,6 +1097,16 @@
             "type": "object"
           },
           "title": "Transitions",
+          "type": "object"
+        },
+        "sensibilites": {
+          "additionalProperties": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "type": "object"
+          },
+          "title": "Sensibilites",
           "type": "object"
         }
       },
@@ -1018,6 +1169,29 @@
         "type_geste"
       ],
       "title": "Geste",
+      "type": "object"
+    },
+    "Humeur": {
+      "additionalProperties": false,
+      "description": "L'etat qui relie une journee a la veille, par facteur latent.\n\nChaque jour, l'humeur garde `memoire` fois celle de la veille et recoit une\ninnovation. `ecart_type` est son ecart-type stationnaire, en unites de\nfacteur : une humeur a 0,4 pese moins que le facteur lui-meme, a 1.",
+      "properties": {
+        "memoire": {
+          "exclusiveMaximum": 1,
+          "minimum": 0,
+          "title": "Memoire",
+          "type": "number"
+        },
+        "ecart_type": {
+          "minimum": 0,
+          "title": "Ecart Type",
+          "type": "number"
+        }
+      },
+      "required": [
+        "memoire",
+        "ecart_type"
+      ],
+      "title": "Humeur",
       "type": "object"
     },
     "JourProgramme": {
@@ -2286,6 +2460,37 @@
       "title": "Persistance",
       "type": "object"
     },
+    "Personnalite": {
+      "additionalProperties": false,
+      "description": "Ce qui distingue un compte d'un autre, et ses journees entre elles.\n\nLes facteurs sont tires une fois par compte, N(0, 1) chacun. Les traits en\nderivent, correles entre eux par construction : un compte engage aime plus\nET ouvre plus de profils. Voir `scenario/personnalite.py` pour le tirage.",
+      "properties": {
+        "facteurs": {
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1,
+          "title": "Facteurs",
+          "type": "array"
+        },
+        "humeur": {
+          "$ref": "#/$defs/Humeur"
+        },
+        "traits": {
+          "additionalProperties": {
+            "$ref": "#/$defs/Trait"
+          },
+          "title": "Traits",
+          "type": "object"
+        }
+      },
+      "required": [
+        "facteurs",
+        "humeur",
+        "traits"
+      ],
+      "title": "Personnalite",
+      "type": "object"
+    },
     "PlanJournee": {
       "additionalProperties": false,
       "description": "Etage manquant du prototype : la JOURNEE, au-dessus de la session.\n\nLe client demande entre quinze et vingt-cinq minutes par jour, jamais la meme\nduree, reparties en plusieurs sessions aux heures de forte frequentation.\nLe prototype ne decrivait qu'une session isolee.",
@@ -2662,6 +2867,199 @@
       "title": "Reference",
       "type": "object"
     },
+    "Rupture": {
+      "additionalProperties": false,
+      "description": "Le jour de repos hebdomadaire d'un compte, apres le warmup seulement.\n\nTranche avec Baptiste le 2026-09-17. Le jour est tire a la creation du\ncompte et ne bouge plus : une part des comptes sur le week-end, les autres un\njour de semaine. Ce qui varie, c'est l'intensite, parfois nulle. Ce jour-la,\net lui seul, le budget peut depasser le maximum ordinaire, de peu : GeeLark\nfacture a la minute.",
+      "properties": {
+        "part_week_end": {
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Part Week End",
+          "type": "number"
+        },
+        "ancrage_week_end": {
+          "additionalProperties": {
+            "type": "number"
+          },
+          "propertyNames": {
+            "enum": [
+              "samedi",
+              "dimanche",
+              "les_deux"
+            ]
+          },
+          "title": "Ancrage Week End",
+          "type": "object"
+        },
+        "p_par_semaine": {
+          "maximum": 1,
+          "minimum": 0,
+          "title": "P Par Semaine",
+          "type": "number"
+        },
+        "intensite": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Reference"
+            },
+            {
+              "discriminator": {
+                "mapping": {
+                  "beta": "#/$defs/Beta",
+                  "categorielle": "#/$defs/Categorielle",
+                  "constante": "#/$defs/Constante",
+                  "exponentielle": "#/$defs/Exponentielle",
+                  "lognormale": "#/$defs/LogNormale",
+                  "melange": "#/$defs/Melange",
+                  "negative_binomiale": "#/$defs/NegativeBinomiale",
+                  "normale_tronquee": "#/$defs/NormaleTronquee",
+                  "poisson": "#/$defs/Poisson",
+                  "uniforme": "#/$defs/Uniforme"
+                },
+                "propertyName": "type"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/Constante"
+                },
+                {
+                  "$ref": "#/$defs/Uniforme"
+                },
+                {
+                  "$ref": "#/$defs/NormaleTronquee"
+                },
+                {
+                  "$ref": "#/$defs/LogNormale"
+                },
+                {
+                  "$ref": "#/$defs/Exponentielle"
+                },
+                {
+                  "$ref": "#/$defs/Poisson"
+                },
+                {
+                  "$ref": "#/$defs/NegativeBinomiale"
+                },
+                {
+                  "$ref": "#/$defs/Beta"
+                },
+                {
+                  "$ref": "#/$defs/Categorielle"
+                },
+                {
+                  "$ref": "#/$defs/Melange"
+                }
+              ]
+            }
+          ],
+          "title": "Intensite"
+        },
+        "distribution_minutes": {
+          "title": "Distribution Minutes",
+          "type": "string"
+        },
+        "minutes_supplementaires": {
+          "minimum": 0,
+          "title": "Minutes Supplementaires",
+          "type": "number"
+        },
+        "minutes_max": {
+          "exclusiveMinimum": 0,
+          "title": "Minutes Max",
+          "type": "number"
+        },
+        "decalages_traits": {
+          "additionalProperties": {
+            "type": "number"
+          },
+          "title": "Decalages Traits",
+          "type": "object"
+        }
+      },
+      "required": [
+        "part_week_end",
+        "ancrage_week_end",
+        "p_par_semaine",
+        "intensite",
+        "distribution_minutes",
+        "minutes_supplementaires",
+        "minutes_max"
+      ],
+      "title": "Rupture",
+      "type": "object"
+    },
+    "Trait": {
+      "additionalProperties": false,
+      "description": "Un trait de personnalite : sa loi de population et ce qu'il module.\n\nLe trait vaut la somme de ses chargements sur les facteurs latents, plus un\nbruit propre au compte. Tous sont sans unite, autour de zero. `borne` limite\nla valeur absolue : un trait extreme ferait d'un compte une anomalie a lui seul.",
+      "properties": {
+        "description": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Description"
+        },
+        "facteurs": {
+          "additionalProperties": {
+            "type": "number"
+          },
+          "title": "Facteurs",
+          "type": "object"
+        },
+        "ecart_type_propre": {
+          "default": 0.0,
+          "minimum": 0,
+          "title": "Ecart Type Propre",
+          "type": "number"
+        },
+        "borne": {
+          "default": 2.5,
+          "exclusiveMinimum": 0,
+          "title": "Borne",
+          "type": "number"
+        },
+        "cible": {
+          "discriminator": {
+            "mapping": {
+              "branches": "#/$defs/CibleBranches",
+              "creneaux": "#/$defs/CibleCreneaux",
+              "loi": "#/$defs/CibleLoi",
+              "modeles": "#/$defs/CibleModeles",
+              "vitesse": "#/$defs/CibleVitesse"
+            },
+            "propertyName": "type"
+          },
+          "oneOf": [
+            {
+              "$ref": "#/$defs/CibleLoi"
+            },
+            {
+              "$ref": "#/$defs/CibleModeles"
+            },
+            {
+              "$ref": "#/$defs/CibleCreneaux"
+            },
+            {
+              "$ref": "#/$defs/CibleVitesse"
+            },
+            {
+              "$ref": "#/$defs/CibleBranches"
+            }
+          ],
+          "title": "Cible"
+        }
+      },
+      "required": [
+        "cible"
+      ],
+      "title": "Trait",
+      "type": "object"
+    },
     "Uniforme": {
       "additionalProperties": false,
       "description": "Uniforme continue sur [bas, haut).",
@@ -2735,12 +3133,19 @@
       "title": "Creneaux Horaires",
       "type": "array"
     },
-    "chronotypes": {
-      "additionalProperties": {
-        "$ref": "#/$defs/Chronotype"
-      },
-      "title": "Chronotypes",
-      "type": "object"
+    "personnalite": {
+      "$ref": "#/$defs/Personnalite"
+    },
+    "rupture": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Rupture"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
     },
     "distributions": {
       "additionalProperties": {
@@ -2893,7 +3298,7 @@
     "version_schema",
     "meta",
     "creneaux_horaires",
-    "chronotypes",
+    "personnalite",
     "distributions",
     "modeles_probabilite",
     "gestes",

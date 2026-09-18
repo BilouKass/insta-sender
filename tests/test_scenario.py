@@ -16,6 +16,7 @@ import pytest
 from pydantic import ValidationError
 
 from insta_sender.comportement.aleatoire import Aleatoire
+from insta_sender.compte.etat import HistoriqueQuotas
 from insta_sender.scenario.chargeur import (
     charger_regles,
     ligne_de,
@@ -24,13 +25,20 @@ from insta_sender.scenario.chargeur import (
 )
 from insta_sender.scenario.expressions import ErreurExpression, compiler_expression
 from insta_sender.scenario.modeles import CategorielleConditionnelle
+from insta_sender.scenario.personnalite import (
+    AjustementsJour,
+    ProfilCompte,
+    ajustements_du_jour,
+)
 from insta_sender.scenario.plan_journee import planifier_journee
 from insta_sender.scenario.programme import (
     resoudre_maintien,
     resoudre_programme,
 )
 from insta_sender.scenario.schema import ErreurRegles, Noeud, Quota, ReglesWarmup
-from insta_sender.simulation.moteur import CompteurQuotas, HistoriqueQuotas
+from insta_sender.simulation.moteur import CompteurQuotas
+
+NEUTRE = AjustementsJour.neutre()
 
 
 def _valider(donnees: dict) -> list[str]:
@@ -201,10 +209,49 @@ def test_une_capacite_jamais_debloquee_est_refusee(brut: dict) -> None:
 
 def test_une_somme_de_poids_fausse_est_refusee_avec_sa_ligne(brut: dict) -> None:
     donnees = copy.deepcopy(brut)
-    donnees["chronotypes"]["standard"]["poids_creneaux"]["soir"] = 0.99
+    donnees["rupture"]["ancrage_week_end"]["samedi"] = 0.99
     erreurs = _valider(donnees)
     assert any("somme des poids" in e for e in erreurs), erreurs
     assert any("ligne" in e for e in erreurs), "le numero de ligne doit etre indique"
+
+
+def test_un_trait_sur_un_facteur_inconnu_est_refuse(brut: dict) -> None:
+    donnees = copy.deepcopy(brut)
+    donnees["personnalite"]["traits"]["curiosite"]["facteurs"] = {"charisme": 0.5}
+    erreurs = _valider(donnees)
+    assert any("facteur inconnu 'charisme'" in e for e in erreurs), erreurs
+
+
+def test_un_trait_vers_un_modele_inconnu_est_refuse(brut: dict) -> None:
+    donnees = copy.deepcopy(brut)
+    donnees["personnalite"]["traits"]["curiosite"]["cible"]["modeles"] = ["p_inexistant"]
+    erreurs = _valider(donnees)
+    assert any("modele de probabilite inconnu 'p_inexistant'" in e for e in erreurs), erreurs
+
+
+def test_une_sensibilite_a_un_trait_inconnu_est_refusee(brut: dict) -> None:
+    """Une branche qui cite un trait absent ne pencherait jamais, en silence."""
+    donnees = copy.deepcopy(brut)
+    branches = donnees["activites"]["visionner_reel"]["corps"]["sequence"][1]["choix_pondere"][
+        "branches"
+    ]
+    branches[0]["sensibilites"] = {"flegme": -0.5}
+    erreurs = _valider(donnees)
+    assert any("trait inconnu 'flegme'" in e for e in erreurs), erreurs
+
+    donnees = copy.deepcopy(brut)
+    donnees["plans_journee"]["standard"]["enchainement"]["sensibilites"]["parcourir_fil"] = {
+        "flegme": 1.0
+    }
+    erreurs = _valider(donnees)
+    assert any("trait inconnu 'flegme'" in e for e in erreurs), erreurs
+
+
+def test_une_rupture_vers_un_trait_inconnu_est_refusee(brut: dict) -> None:
+    donnees = copy.deepcopy(brut)
+    donnees["rupture"]["decalages_traits"] = {"flegme": 1.0}
+    erreurs = _valider(donnees)
+    assert any("rupture.decalages_traits : trait inconnu 'flegme'" in e for e in erreurs)
 
 
 def test_une_sous_activite_inconnue_est_refusee(brut: dict) -> None:
@@ -564,9 +611,7 @@ def test_la_journee_respecte_le_budget_et_le_plancher(regles: ReglesWarmup) -> N
     plan = regles.plans_journee["standard"]
     historique: list[float] = []
     for jour in range(1, 30):
-        journee = planifier_journee(
-            regles, plan, "standard", Aleatoire(1000 + jour), historique
-        )
+        journee = planifier_journee(regles, plan, NEUTRE, Aleatoire(1000 + jour), historique)
         historique.append(journee.minutes_totales)
         assert 15 <= journee.minutes_totales <= 25
         assert 2 <= len(journee.sessions) <= 4
@@ -578,7 +623,7 @@ def test_la_journee_respecte_le_budget_et_le_plancher(regles: ReglesWarmup) -> N
 def test_les_sessions_sont_ordonnees_et_espacees(regles: ReglesWarmup) -> None:
     """Client : matin, apres-midi et soir, pas trois fois d'affilee."""
     plan = regles.plans_journee["standard"]
-    journee = planifier_journee(regles, plan, "standard", Aleatoire(7), [])
+    journee = planifier_journee(regles, plan, NEUTRE, Aleatoire(7), [])
     debuts = [s.debut_minutes for s in journee.sessions]
     assert debuts == sorted(debuts)
     if not journee.placement_relache:
@@ -591,7 +636,7 @@ def test_les_sessions_tombent_dans_leur_creneau(regles: ReglesWarmup) -> None:
     plan = regles.plans_journee["standard"]
     fenetres = {c.nom: (c.debut, c.fin) for c in regles.creneaux_horaires}
     for graine in range(30):
-        journee = planifier_journee(regles, plan, "standard", Aleatoire(graine), [])
+        journee = planifier_journee(regles, plan, NEUTRE, Aleatoire(graine), [])
         for session in journee.sessions:
             debut_creneau, fin_creneau = fenetres[session.creneau]
             minutes_debut = int(debut_creneau[:2]) * 60 + int(debut_creneau[3:])
@@ -600,41 +645,76 @@ def test_les_sessions_tombent_dans_leur_creneau(regles: ReglesWarmup) -> None:
 
 
 def test_la_non_repetition_du_budget_est_appliquee(regles: ReglesWarmup) -> None:
-    """Client : jamais 15min, re 15min, re 15min."""
+    """Client : jamais 15min, re 15min, re 15min.
+
+    Lu comme : trois budgets consecutifs ne tiennent jamais tous dans une minute.
+    """
     plan = regles.plans_journee["standard"]
     historique: list[float] = []
     relachements = 0
     for jour in range(1, 40):
-        journee = planifier_journee(regles, plan, "standard", Aleatoire(500 + jour), historique)
-        if not journee.contrainte_relachee:
-            for ancienne in historique[-3:]:
-                assert abs(journee.minutes_totales - ancienne) >= 2.0
-        else:
+        journee = planifier_journee(regles, plan, NEUTRE, Aleatoire(500 + jour), historique)
+        if journee.contrainte_relachee:
             relachements += 1
+        elif len(historique) >= 2:
+            trio = [journee.minutes_totales, *historique[-2:]]
+            assert max(trio) - min(trio) >= 1.0, trio
         historique.append(journee.minutes_totales)
-    assert relachements / 39 < 0.15, "contrainte trop serree pour la loi"
+    assert relachements / 39 < 0.05, "contrainte trop serree pour la loi"
 
 
-def test_le_chronotype_change_la_repartition_horaire(regles: ReglesWarmup) -> None:
-    """Un couche-tard doit tomber plus souvent le soir qu'un matinal."""
+def _profil_pour(regles: ReglesWarmup, **bruits: float) -> ProfilCompte:
+    """Un profil aux facteurs nuls, dont seuls les bruits cites sont non nuls."""
+    return ProfilCompte(
+        facteurs=dict.fromkeys(regles.personnalite.facteurs, 0.0),
+        bruits=bruits,
+        jour_rupture=(),
+        version_regles=regles.meta.version,
+    )
+
+
+def test_l_heure_de_pointe_change_la_repartition_horaire(regles: ReglesWarmup) -> None:
+    """Un couche-tard doit tomber plus souvent le soir qu'un matinal.
+
+    L'heure de pointe est continue : +2 penche vers le soir, -2 vers le matin.
+    """
     plan = regles.plans_journee["standard"]
 
-    def part_du_soir(chronotype: str) -> float:
+    def part_du_soir(heure_de_pointe: float) -> float:
+        profil = _profil_pour(regles, heure_de_pointe=heure_de_pointe)
+        ajustements = ajustements_du_jour(regles, profil, {})
         total = soir = 0
         for graine in range(120):
-            journee = planifier_journee(regles, plan, chronotype, Aleatoire(graine), [])
+            journee = planifier_journee(regles, plan, ajustements, Aleatoire(graine), [])
             for session in journee.sessions:
                 total += 1
                 soir += session.creneau == "soir"
         return soir / total
 
-    assert part_du_soir("couche_tard") > part_du_soir("matinal")
+    assert part_du_soir(2.0) > part_du_soir(0.0) > part_du_soir(-2.0)
+
+
+def test_l_assiduite_deplace_le_budget_sans_sortir_des_bornes(regles: ReglesWarmup) -> None:
+    """Un compte assidu passe plus de temps, jamais plus de 25 minutes un jour ordinaire."""
+    plan = regles.plans_journee["standard"]
+
+    def budget_moyen(assiduite: float) -> float:
+        ajustements = ajustements_du_jour(regles, _profil_pour(regles, assiduite=assiduite), {})
+        budgets = [
+            planifier_journee(regles, plan, ajustements, Aleatoire(g), []).minutes_totales
+            for g in range(150)
+        ]
+        assert all(15 <= b <= 25 for b in budgets)
+        return sum(budgets) / len(budgets)
+
+    assert budget_moyen(2.0) > budget_moyen(0.0) + 1.5
+    assert budget_moyen(-2.0) < budget_moyen(0.0) - 1.5
 
 
 def test_la_journee_est_reproductible(regles: ReglesWarmup) -> None:
     plan = regles.plans_journee["standard"]
-    gauche = planifier_journee(regles, plan, "standard", Aleatoire(42), [])
-    droite = planifier_journee(regles, plan, "standard", Aleatoire(42), [])
+    gauche = planifier_journee(regles, plan, NEUTRE, Aleatoire(42), [])
+    droite = planifier_journee(regles, plan, NEUTRE, Aleatoire(42), [])
     assert gauche == droite
 
 

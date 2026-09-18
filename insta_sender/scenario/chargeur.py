@@ -182,18 +182,55 @@ def valider_semantique(regles: ReglesWarmup, donnees: Any) -> list[str]:
                 if quota not in noms_quotas:
                     erreurs.append(f"{contexte} : quota inconnu {quota!r}")
 
-    # --- 3. Sommes de poids ---
-    for nom, chronotype in regles.chronotypes.items():
-        _somme_vaut_un(
-            chronotype.poids_creneaux.values(),
-            f"chronotypes.{nom}.poids_creneaux",
-            erreurs,
-            donnees,
-        )
-        for creneau in chronotype.poids_creneaux:
-            if creneau not in noms_creneaux:
-                erreurs.append(f"chronotypes.{nom} : creneau inconnu {creneau!r}")
+    # --- 3. Personnalite : chaque trait vise quelque chose qui existe ---
+    noms_facteurs = set(regles.personnalite.facteurs)
+    noms_traits = set(regles.personnalite.traits)
+    for nom, trait in regles.personnalite.traits.items():
+        contexte = f"personnalite.traits.{nom}"
+        for facteur in trait.facteurs:
+            if facteur not in noms_facteurs:
+                erreurs.append(f"{contexte} : facteur inconnu {facteur!r}")
+        cible = trait.cible
+        if cible.type == "loi" and cible.distribution not in noms_distributions:
+            erreurs.append(f"{contexte} : distribution inconnue {cible.distribution!r}")
+        elif cible.type == "modeles":
+            for modele in cible.modeles:
+                if modele not in noms_modeles:
+                    erreurs.append(f"{contexte} : modele de probabilite inconnu {modele!r}")
+        elif cible.type == "creneaux":
+            for creneau in cible.sensibilites:
+                if creneau not in noms_creneaux:
+                    erreurs.append(f"{contexte} : creneau inconnu {creneau!r}")
 
+    for nom_activite, activite in regles.activites.items():
+        for noeud in noeuds_de(activite):
+            if noeud.choix_pondere is None:
+                continue
+            for branche in noeud.choix_pondere.branches:
+                for nom_trait in branche.sensibilites:
+                    if nom_trait not in noms_traits:
+                        erreurs.append(
+                            f"activites.{nom_activite}, branche {branche.nom!r} : "
+                            f"sensibilite a un trait inconnu {nom_trait!r}"
+                        )
+
+    rupture = regles.rupture
+    if rupture is not None:
+        _somme_vaut_un(
+            rupture.ancrage_week_end.values(), "rupture.ancrage_week_end", erreurs, donnees
+        )
+        if rupture.distribution_minutes not in noms_distributions:
+            erreurs.append(
+                f"rupture.distribution_minutes : distribution inconnue "
+                f"{rupture.distribution_minutes!r}"
+            )
+        for nom_trait in rupture.decalages_traits:
+            if nom_trait not in noms_traits:
+                erreurs.append(f"rupture.decalages_traits : trait inconnu {nom_trait!r}")
+        if hasattr(rupture.intensite, "ref"):
+            verifier_reference(rupture.intensite.ref, "rupture.intensite")
+
+    # --- 4. Sommes de poids et enchainements ---
     for nom, plan in regles.plans_journee.items():
         _somme_vaut_un(
             plan.enchainement.etat_initial.values(),
@@ -216,6 +253,18 @@ def valider_semantique(regles: ReglesWarmup, donnees: Any) -> list[str]:
         for etat in plan.enchainement.etat_initial:
             if etat not in noms_activites:
                 erreurs.append(f"plans_journee.{nom}.etat_initial : activite inconnue {etat!r}")
+        for arrivee, sensibilites in plan.enchainement.sensibilites.items():
+            if arrivee not in noms_activites:
+                erreurs.append(
+                    f"plans_journee.{nom}.enchainement.sensibilites : "
+                    f"activite inconnue {arrivee!r}"
+                )
+            for nom_trait in sensibilites:
+                if nom_trait not in noms_traits:
+                    erreurs.append(
+                        f"plans_journee.{nom}.enchainement.sensibilites.{arrivee} : "
+                        f"trait inconnu {nom_trait!r}"
+                    )
         for creneau in plan.creneaux_autorises:
             if creneau not in noms_creneaux:
                 erreurs.append(f"plans_journee.{nom} : creneau inconnu {creneau!r}")
@@ -225,7 +274,7 @@ def valider_semantique(regles: ReglesWarmup, donnees: Any) -> list[str]:
             [bras.poids for bras in regles.variantes.bras], "variantes.bras", erreurs, donnees
         )
 
-    # --- 4. Coherence du programme ---
+    # --- 5. Coherence du programme ---
     try:
         resolus = resoudre_programme(regles)
     except ErreurRegles as err:
@@ -252,7 +301,7 @@ def valider_semantique(regles: ReglesWarmup, donnees: Any) -> list[str]:
             if quota not in noms_quotas:
                 erreurs.append(f"jour {jour.jour} : quota inconnu {quota!r}")
 
-    # --- 5. Contraintes et gestes ---
+    # --- 6. Contraintes et gestes ---
     declarees = regles.contraintes.non_repetition + regles.contraintes.decorrelation_flotte
     for contrainte in declarees:
         if contrainte.mode == "disjoint" and contrainte.cle not in {

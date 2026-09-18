@@ -62,9 +62,9 @@ def derive_graine(graine_parent: int, etiquette: str) -> int:
 def graine_compte(identifiant: str) -> int:
     """Graine permanente d'un compte, tiree une fois et jamais rechangee.
 
-    Elle est destinee a fixer la personnalite du compte, dont le donneur gestuel
-    synthetique, qui n'existe pas encore en V1. Le chronotype est aujourd'hui passe
-    en parametre a simuler_compte.
+    Elle fixe la personnalite du compte : les facteurs latents, les traits et le
+    jour de rupture de `scenario/personnalite.py` en derivent, par des sous-flux
+    nommes. Plus tard, le donneur gestuel synthetique en derivera aussi.
     Elle derive de l'identifiant du compte pour etre reconstructible, et non d'un
     tirage perdu si la base est restauree.
     """

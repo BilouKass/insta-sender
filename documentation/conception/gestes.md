@@ -93,7 +93,10 @@ lancer. On obtient un nuage de donneurs dans un espace de paramètres, et on en 
 
 **Étage compte.** À la création d'un compte, on tire un **donneur synthétique** dans cette distribution.
 Il est fixé une fois pour toutes par la graine du compte, et ne change jamais. Deux comptes ne partagent
-jamais le même donneur synthétique, et le nombre d'individus possibles est illimité.
+jamais le même donneur synthétique, et le nombre d'individus possibles est illimité. Cette graine fixe
+déjà le profil statistique du compte, dont le trait `vitesse` qui penche aujourd'hui les tables de
+`gestes.categorie_vitesse` dans le moteur : le donneur gestuel en dérivera par un sous-flux nommé de la
+même graine, si bien qu'un compte qui scrolle vite dans le journal scrollera vite du doigt.
 
 **Étage geste.** À chaque geste, on tire les paramètres autour de ceux du donneur synthétique, modulés
 par l'heure et par la fatigue de session, puis on génère la trajectoire analytiquement.

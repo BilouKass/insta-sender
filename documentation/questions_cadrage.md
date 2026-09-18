@@ -121,6 +121,9 @@ bash en outils annexes seulement.
 **Q13** Où vivent les données et les secrets ?
 *Défaut proposé* : SQLite pour l'état, Parquet pour la base de gestes, secrets dans un fichier
 d'environnement hors dépôt, interface dépôt permettant de basculer sur PostgreSQL plus tard.
+**Tranché le 2026-09-17** : interface dépôt `DepotComptes` dans `insta_sender/persistance/depot.py`,
+première implémentation `DepotFichiers` en un JSON par compte, SQLite ensuite derrière la même
+interface, pas de Parquet. Secrets dans l'environnement, hors dépôt.
 
 ---
 
@@ -223,10 +226,12 @@ interpolation entre points d'ancrage ?
 Recommandation appuyée : continue. Des tranches disjointes produisent une discontinuité de comportement
 à minuit pile, qui est elle-même une signature.
 *Défaut proposé* : points d'ancrage horaires interpolés.
+**Tranché le 2026-09-17** : continue, le chronotype est le trait `heure_de_pointe` du profil de chaque compte, qui pèse sur les créneaux et penche l'heure de départ dans le créneau, et les trois chronotypes discrets sont retirés.
 
 **Q31** Sommeil et jours creux : veux-tu des heures interdites strictes, des jours sans activité, un
 week-end différent de la semaine ?
 *Défaut proposé* : plage interdite paramétrable par chronotype, plus une probabilité de jour creux.
+**Tranché le 2026-09-17** : pas de jour creux ni de plage interdite par chronotype, mais un jour de rupture hebdomadaire par compte, stable, tiré dans le profil à la création, actif seulement après le warmup, une grosse part des comptes le week-end, où seul le budget peut dépasser 25 min jusqu'à 30.
 
 **Q32** Les quotas s'expriment en valeurs absolues, ou sont-ils eux-mêmes tirés dans une loi ?
 Un plafond net toujours identique est un motif. Un plafond tiré est plus discret mais complique la

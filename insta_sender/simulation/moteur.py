@@ -18,6 +18,11 @@ Le journal distingue cinq raisons de ne pas agir. Cette distinction est ce qui
 permet de comprendre pourquoi un compte n'a rien fait : capacite non debloquee,
 garde fausse, quota atteint, delai non ecoule, ou tirage defavorable.
 
+La personnalite du compte entre par les `AjustementsJour` : lois deplacees,
+probabilites decalees sur l'echelle logit, poids de branches et d'activites
+multiplies par les sensibilites declarees, table de vitesse inclinee. Elle ne
+touche ni aux capacites, ni aux quotas, ni aux interdictions.
+
 Pour derouler un compte sur plusieurs jours, passer par `simuler_compte`, dans
 `insta_sender.simulation.parcours`.
 """
@@ -30,7 +35,9 @@ from enum import StrEnum
 from typing import Any
 
 from insta_sender.comportement.aleatoire import Aleatoire
-from insta_sender.scenario.modeles import ModeleBase, Reference, expression
+from insta_sender.compte.etat import HistoriqueQuotas
+from insta_sender.scenario.modeles import ModeleBase, Reference, decaler_logit, expression
+from insta_sender.scenario.personnalite import AjustementsJour
 from insta_sender.scenario.plan_journee import SessionPlanifiee
 from insta_sender.scenario.programme import JourEffectif
 from insta_sender.scenario.schema import (
@@ -87,33 +94,6 @@ class Evenement:
 
 
 @dataclass
-class HistoriqueQuotas:
-    """Memoire des quotas et des delais d'un compte, d'un jour sur l'autre.
-
-    Un quota sur plusieurs jours ne peut pas vivre dans un compteur recree chaque
-    matin : il repartirait de zero tous les jours, et "trois notes par semaine"
-    deviendrait silencieusement "trois notes par jour". Cet objet appartient au
-    COMPTE, pas a la journee, et se passe a chaque `CompteurQuotas` du compte.
-
-    Il porte aussi l'aleatoire des plafonds de fenetre. Tire avec l'aleatoire du
-    jour, le plafond d'une semaine dependait du premier jour qui le demandait : un
-    simple affichage des plafonds suffisait a changer le comportement simule.
-
-    Il retient enfin, pour chaque action soumise a un delai minimal, l'instant
-    avant lequel elle ne peut pas se reproduire. Le client demande d'espacer les
-    abonnements, et la session suivante ne doit pas l'oublier.
-    """
-
-    alea: Aleatoire
-    horodatages: dict[str, list[float]] = field(default_factory=dict)
-    """Pour chaque quota, l'instant de chaque consommation, en minutes depuis le jour 0."""
-    plafonds: dict[tuple[str, int], int] = field(default_factory=dict)
-    """Plafond tire, par quota et par tranche de fenetre."""
-    reprises: dict[str, float] = field(default_factory=dict)
-    """Pour chaque action a delai, l'instant avant lequel elle reste bloquee."""
-
-
-@dataclass
 class CompteurQuotas:
     """Decide si un quota, ou un delai, autorise encore une action.
 
@@ -132,7 +112,8 @@ class CompteurQuotas:
     fenetre le tire une fois par tranche de sa longueur, avec l'aleatoire du compte.
 
     Sans `historique`, rien ne survit a la journee : suffisant pour un quota
-    quotidien, faux pour les autres. `simuler_compte` le passe toujours.
+    quotidien, faux pour les autres. `derouler_journee` le passe toujours, depuis
+    l'etat du compte. `HistoriqueQuotas` vit dans `insta_sender.compte.etat`.
     """
 
     regles: ReglesWarmup
@@ -243,12 +224,17 @@ class MoteurSession:
         jour: JourEffectif,
         alea: Aleatoire,
         quotas: CompteurQuotas,
+        ajustements: AjustementsJour | None = None,
         perception: PerceptionSimulee | None = None,
     ) -> None:
         self.regles = regles
         self.jour = jour
         self.alea = alea
         self.quotas = quotas
+        self.ajustements = ajustements or AjustementsJour.neutre()
+        self.vitesse = regles.gestes.categorie_vitesse.inclinee(
+            self.ajustements.inclinaison_vitesse
+        )
         self.perception = perception or PerceptionSimulee()
         self.contexte: dict[str, Any] = {
             "jour_protocole": jour.jour,
@@ -292,8 +278,9 @@ class MoteurSession:
         self.contexte["creneau_horaire"] = session.creneau
 
         alea_plan = self.alea.derive("enchainement")
-        etats = list(plan.enchainement.etat_initial)
-        courant = alea_plan.choisir(etats, [plan.enchainement.etat_initial[e] for e in etats])
+        enchainement = plan.enchainement
+        etats = list(enchainement.etat_initial)
+        courant = alea_plan.choisir(etats, self._poids_activites(enchainement.etat_initial))
 
         # La session dure le temps PLANIFIE : on enchaine les activites tant qu'il
         # en reste. S'arreter apres un petit nombre fixe d'activites faisait finir
@@ -309,13 +296,28 @@ class MoteurSession:
             self.contexte["memoire_taille"] = 0
             self.contexte["precedent_temps_visionnage_s"] = 0.0
             self._executer_activite(self.regles.activites[courant], courant)
-            transitions = plan.enchainement.transitions.get(courant)
+            transitions = enchainement.transitions.get(courant)
             if not transitions:
                 break
             suivants = list(transitions)
-            courant = alea_plan.choisir(suivants, [transitions[s] for s in suivants])
+            courant = alea_plan.choisir(suivants, self._poids_activites(transitions))
 
         return self.journal
+
+    def _poids_activites(self, table: dict[str, float]) -> list[float]:
+        """Poids d'une table d'activites, penches par les sensibilites declarees."""
+        assert self.jour.plan_journee is not None
+        sensibilites = self.regles.plans_journee[
+            self.jour.plan_journee
+        ].enchainement.sensibilites
+        return [
+            poids * self.ajustements.sensibilite(sensibilites.get(activite, {}))
+            for activite, poids in table.items()
+        ]
+
+    def _loi(self, valeur: Any) -> Any:
+        """Resout une loi du fichier, deplacee par la personnalite si elle la vise."""
+        return self.ajustements.loi(self.regles, valeur)
 
     def _executer_activite(self, activite: Activite, nom: str, profondeur: int = 0) -> None:
         precedente, self._activite = self._activite, nom
@@ -374,7 +376,7 @@ class MoteurSession:
             for enfant in noeud.sequence:
                 self._executer(enfant, profondeur)
         elif noeud.boucle is not None:
-            loi = resoudre_loi(self.regles, noeud.boucle.nb_iterations)
+            loi = self._loi(noeud.boucle.nb_iterations)
             for _ in range(max(0, loi.tirer_entier(self.alea.derive("boucles")))):
                 if self._minute >= self._fin:
                     break
@@ -402,8 +404,12 @@ class MoteurSession:
         if not eligibles:
             return
         # Le poids peut etre une constante ou un modele evalue dans le contexte,
-        # ce qui permet a un melange de deriver au fil des jours.
-        poids = [self._resoudre_probabilite(b.poids) for b in eligibles]
+        # ce qui permet a un melange de deriver au fil des jours. La personnalite
+        # le multiplie ensuite, selon les sensibilites que la branche declare.
+        poids = [
+            self._resoudre_probabilite(b.poids) * self.ajustements.sensibilite(b.sensibilites)
+            for b in eligibles
+        ]
         if sum(poids) <= 0:
             poids = [1.0] * len(eligibles)
         branche = self.alea.derive("branches").choisir(eligibles, poids)
@@ -417,14 +423,14 @@ class MoteurSession:
 
         repetitions = 1
         if noeud.repetitions is not None:
-            loi = resoudre_loi(self.regles, noeud.repetitions)
+            loi = self._loi(noeud.repetitions)
             repetitions = max(1, loi.tirer_entier(alea_durees))
 
         # La duree est tiree UNE FOIS PAR REPETITION et non une fois puis
         # multipliee. Sans cela, deux passes sur un meme reel durent exactement
         # le meme temps, ce qui est un motif parfaitement regulier.
         if noeud.duree is not None:
-            loi = resoudre_loi(self.regles, noeud.duree)
+            loi = self._loi(noeud.duree)
             tirages = [loi.tirer(alea_durees) for _ in range(repetitions)]
         elif noeud.consomme_du_temps:
             tirages = [
@@ -469,14 +475,14 @@ class MoteurSession:
         # Le delai minimal est tire a chaque emission et court a partir de cet
         # instant : l'ecart entre deux abonnements n'est jamais deux fois le meme.
         if noeud.delai_depuis_precedent_min is not None:
-            loi = resoudre_loi(self.regles, noeud.delai_depuis_precedent_min)
+            loi = self._loi(noeud.delai_depuis_precedent_min)
             delai = loi.tirer(self.alea.derive("delais"))
             self.quotas.imposer_delai(noeud.action, self._minute, delai)
 
         self._mettre_a_jour_contexte(noeud, sum(tirages))
 
         if noeud.pause_apres is not None:
-            loi = resoudre_loi(self.regles, noeud.pause_apres)
+            loi = self._loi(noeud.pause_apres)
             self._minute += loi.tirer(alea_durees) / 60.0
 
     def _mettre_a_jour_contexte(self, noeud: Noeud, duree: float) -> None:
@@ -512,8 +518,12 @@ class MoteurSession:
         if isinstance(probabilite, int | float):
             return float(probabilite)
         if isinstance(probabilite, Reference):
+            # Un modele nomme peut etre vise par un trait : la probabilite est
+            # alors decalee sur l'echelle logit, zero et un restant intouches.
             modele = resoudre_modele(self.regles, probabilite)
-            return modele.evaluer(self.contexte, self._fonctions())
+            valeur = modele.evaluer(self.contexte, self._fonctions())
+            nom = probabilite.ref.partition(".")[2]
+            return decaler_logit(valeur, self.ajustements.decalages_logit.get(nom, 0.0))
         if isinstance(probabilite, ModeleBase):
             return probabilite.evaluer(self.contexte, self._fonctions())
         raise TypeError(f"probabilite non resolvable : {probabilite!r}")
@@ -534,7 +544,7 @@ class MoteurSession:
         if noeud.geste is not None:
             categorie = noeud.geste.categorie_vitesse
             if categorie is None:
-                categorie = self.regles.gestes.categorie_vitesse.tirer(
+                categorie = self.vitesse.tirer(
                     self.alea.derive("vitesse"), self.contexte, self.memoire_vitesse
                 )
             morceaux.append(f"{noeud.geste.type_geste} / {categorie}")

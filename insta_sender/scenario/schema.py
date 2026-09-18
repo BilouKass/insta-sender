@@ -1,14 +1,19 @@
 """Schema pydantic du fichier de regles.
 
 Porte depuis le prototype, debarrasse des lois qui font doublon avec
-`insta_sender.comportement.distributions`, et etendu aux cinq sections
-qu'exige le protocole client :
+`insta_sender.comportement.distributions`, et etendu aux sections qu'exige le
+protocole client :
 
     interdictions   liste noire absolue qu'aucune probabilite ne peut lever
     contraintes     non-repetition dans le temps, decorrelation entre comptes
     plans_journee   budget quotidien de minutes decoupe en 2 a 4 sessions
     programme       le calendrier J0 a J11, avec heritage entre jours
     maintien        le regime permanent apres la fin du warmup
+
+et, depuis le 2026-09-17, a ce qui distingue un compte d'un autre :
+
+    personnalite    facteurs latents, traits et humeur, lois de population
+    rupture         le jour de repos hebdomadaire, apres le warmup seulement
 
 PRINCIPE : le fichier ne contient ni pixel, ni milliseconde de geste, ni code.
 Uniquement des lois, des probabilites, des enchainements et un calendrier.
@@ -23,6 +28,7 @@ from pydantic import ConfigDict, Field, model_validator
 from insta_sender.comportement.contraintes import (
     ContrainteDisjonction,
     ContrainteEcartMin,
+    ContrainteEtendueMin,
     ContrainteProfilDifferent,
 )
 from insta_sender.comportement.distributions import Dirichlet, Loi
@@ -59,7 +65,7 @@ class Meta(Base):
 
 
 # ---------------------------------------------------------------------------
-# 2. Creneaux et chronotypes
+# 2. Creneaux, personnalite et jour de repos
 # ---------------------------------------------------------------------------
 
 
@@ -72,11 +78,133 @@ class Creneau(Base):
     poids: float = Field(gt=0, default=1.0)
 
 
-class Chronotype(Base):
-    """Personnalite horaire d'un compte : a quels moments de la journee il est actif."""
+class CibleLoi(Base):
+    """Le trait deplace une loi de `distributions`, de `amplitude` par unite de trait.
+
+    Dans l'unite de la loi : des minutes pour le budget, une inclinaison des
+    poids pour une categorielle. Voir `ajuster_loi`.
+    """
+
+    type: Literal["loi"]
+    distribution: str
+    amplitude: float
+
+
+class CibleModeles(Base):
+    """Le trait deplace des modeles de probabilite sur l'echelle logit.
+
+    Un `sinon: 0.0` reste a zero : un trait ne rend jamais possible une action
+    que le modele interdit.
+    """
+
+    type: Literal["modeles"]
+    modeles: list[str] = Field(min_length=1)
+    amplitude: float
+
+
+class CibleCreneaux(Base):
+    """Le trait penche le choix des creneaux : poids multiplie par exp(trait x sensibilite).
+
+    C'est le chronotype, continu : un trait negatif tire vers le matin, un trait
+    positif vers le soir, et chaque compte a le sien. `etalement` fait aussi
+    glisser l'heure de depart A L'INTERIEUR de chaque creneau : un compte du soir
+    demarre tard dans sa fenetre, un compte du matin tot. A zero, l'heure est
+    uniforme dans le creneau.
+    """
+
+    type: Literal["creneaux"]
+    sensibilites: dict[str, float]
+    etalement: float = Field(ge=0, default=0.0)
+
+
+class CibleVitesse(Base):
+    """Le trait penche les tables de `gestes.categorie_vitesse` vers les categories rapides."""
+
+    type: Literal["vitesse"]
+    amplitude: float
+
+
+class CibleBranches(Base):
+    """Le trait n'agit que la ou une branche ou un enchainement declare une `sensibilite`.
+
+    Ce sont les branches de `choix_pondere` et les activites d'un enchainement
+    markovien : leur poids est multiplie par exp(trait x sensibilite).
+    """
+
+    type: Literal["branches"]
+
+
+CibleTrait = Annotated[
+    CibleLoi | CibleModeles | CibleCreneaux | CibleVitesse | CibleBranches,
+    Field(discriminator="type"),
+]
+
+
+class Trait(Base):
+    """Un trait de personnalite : sa loi de population et ce qu'il module.
+
+    Le trait vaut la somme de ses chargements sur les facteurs latents, plus un
+    bruit propre au compte. Tous sont sans unite, autour de zero. `borne` limite
+    la valeur absolue : un trait extreme ferait d'un compte une anomalie a lui seul.
+    """
 
     description: str | None = None
-    poids_creneaux: dict[str, float]
+    facteurs: dict[str, float] = Field(default_factory=dict)
+    ecart_type_propre: float = Field(ge=0, default=0.0)
+    borne: float = Field(gt=0, default=2.5)
+    cible: CibleTrait
+
+
+class Humeur(Base):
+    """L'etat qui relie une journee a la veille, par facteur latent.
+
+    Chaque jour, l'humeur garde `memoire` fois celle de la veille et recoit une
+    innovation. `ecart_type` est son ecart-type stationnaire, en unites de
+    facteur : une humeur a 0,4 pese moins que le facteur lui-meme, a 1.
+    """
+
+    memoire: float = Field(ge=0, lt=1)
+    ecart_type: float = Field(ge=0)
+
+
+class Personnalite(Base):
+    """Ce qui distingue un compte d'un autre, et ses journees entre elles.
+
+    Les facteurs sont tires une fois par compte, N(0, 1) chacun. Les traits en
+    derivent, correles entre eux par construction : un compte engage aime plus
+    ET ouvre plus de profils. Voir `scenario/personnalite.py` pour le tirage.
+    """
+
+    facteurs: list[str] = Field(min_length=1)
+    humeur: Humeur
+    traits: dict[str, Trait]
+
+    @model_validator(mode="after")
+    def _facteurs_uniques(self) -> Personnalite:
+        if len(set(self.facteurs)) != len(self.facteurs):
+            raise ValueError(f"facteurs declares plusieurs fois : {self.facteurs}")
+        return self
+
+
+class Rupture(Base):
+    """Le jour de repos hebdomadaire d'un compte, apres le warmup seulement.
+
+    Tranche avec Baptiste le 2026-09-17. Le jour est tire a la creation du
+    compte et ne bouge plus : une part des comptes sur le week-end, les autres un
+    jour de semaine. Ce qui varie, c'est l'intensite, parfois nulle. Ce jour-la,
+    et lui seul, le budget peut depasser le maximum ordinaire, de peu : GeeLark
+    facture a la minute.
+    """
+
+    part_week_end: float = Field(ge=0, le=1)
+    ancrage_week_end: dict[Literal["samedi", "dimanche", "les_deux"], float]
+    p_par_semaine: float = Field(ge=0, le=1)
+    intensite: LoiOuRef
+    distribution_minutes: str
+    minutes_supplementaires: float = Field(ge=0)
+    minutes_max: float = Field(gt=0)
+    decalages_traits: dict[str, float] = Field(default_factory=dict)
+    """Decalage de chaque trait a intensite 1, par exemple vers le soir et vers la patience."""
 
 
 # ---------------------------------------------------------------------------
@@ -87,7 +215,10 @@ class Chronotype(Base):
 # Les classes declarees sont celles de la couche comportement, qui appliquent la
 # contrainte. Les redeclarer ici dupliquait chaque champ et chaque borne.
 ContrainteDecl = Annotated[
-    ContrainteEcartMin | ContrainteProfilDifferent | ContrainteDisjonction,
+    ContrainteEtendueMin
+    | ContrainteEcartMin
+    | ContrainteProfilDifferent
+    | ContrainteDisjonction,
     Field(discriminator="mode"),
 ]
 
@@ -246,11 +377,16 @@ class Branche(Base):
     Le poids peut etre une constante, ou un modele evalue dans le contexte. Cette
     seconde forme sert a faire DERIVER un melange au fil des jours : la part de
     reels dans le fil augmente a mesure que le compte montre qu'il en consomme.
+
+    `sensibilites` donne prise a la personnalite : le poids est multiplie par
+    exp(trait x sensibilite) pour chaque trait cite. C'est ainsi qu'un compte
+    patient abandonne moins souvent un reel.
     """
 
     nom: str
     poids: float | Reference | ModeleProbabilite = Field(default=1.0)
     si: str | None = None
+    sensibilites: dict[str, float] = Field(default_factory=dict)
     sequence: list[Noeud] = Field(default_factory=list)
 
     @model_validator(mode="after")
@@ -285,12 +421,18 @@ Noeud.model_rebuild()
 
 
 class EnchainementMarkov(Base):
-    """Graphe pondere d'activites : la part markovienne du format."""
+    """Graphe pondere d'activites : la part markovienne du format.
+
+    `sensibilites` donne prise a la personnalite, par activite d'arrivee : son
+    poids, dans l'etat initial comme dans chaque transition, est multiplie par
+    exp(trait x sensibilite). C'est ainsi qu'un compte prefere le fil aux reels.
+    """
 
     type: Literal["markov"]
     max_activites: int = Field(ge=1)
     etat_initial: dict[str, float]
     transitions: dict[str, dict[str, float]]
+    sensibilites: dict[str, dict[str, float]] = Field(default_factory=dict)
 
 
 class PlanJournee(Base):
@@ -412,7 +554,8 @@ class ReglesWarmup(Base):
     meta: Meta
     interdictions: list[str] = Field(default_factory=list)
     creneaux_horaires: list[Creneau] = Field(min_length=1)
-    chronotypes: dict[str, Chronotype]
+    personnalite: Personnalite
+    rupture: Rupture | None = None
     distributions: dict[str, Loi]
     modeles_probabilite: dict[str, ModeleProbabilite]
     contraintes: Contraintes = Contraintes()

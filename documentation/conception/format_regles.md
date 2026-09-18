@@ -13,7 +13,7 @@ client ne peut pas s'y exprimer, le format est incomplet.
 
 ---
 
-## 1. Les seize sections
+## 1. Les dix-sept sections
 
 | Section | Rôle |
 |---|---|
@@ -21,7 +21,8 @@ client ne peut pas s'y exprimer, le format est incomplet.
 | `meta` | nom, version du jeu de règles, langue d'interface |
 | `interdictions` | liste noire absolue qu'aucune autre section ne peut lever |
 | `creneaux_horaires` | fenêtres horaires nommées, en heure locale du compte |
-| `chronotypes` | personnalité horaire : quand un compte est actif |
+| `personnalite` | ce qui distingue un compte d'un autre et relie ses journées : facteurs, humeur, traits |
+| `rupture` | le jour de repos hebdomadaire d'un compte, après le warmup seulement |
 | `distributions` | bibliothèque de lois nommées et réutilisables |
 | `modeles_probabilite` | probabilités conditionnelles, avec modulateurs et bornes |
 | `contraintes` | non-répétition dans le temps, décorrélation entre comptes |
@@ -34,8 +35,123 @@ client ne peut pas s'y exprimer, le format est incomplet.
 | `profils` | surcharges nommées par chemins pointés |
 | `variantes` | bras A/B pondérés |
 
-Il y en avait dix-sept jusqu'au 2026-09-15. La section `plans_session` a été supprimée : les actions
-`ouvrir_application` et `fermer_application` qu'elle déclarait n'étaient jamais exécutées.
+Le compte a bougé deux fois. Le 2026-09-15, la section `plans_session` a été supprimée : les actions
+`ouvrir_application` et `fermer_application` qu'elle déclarait n'étaient jamais exécutées. Il en
+restait seize. Le 2026-09-17, la section `chronotypes` a été supprimée à son tour et deux sections
+sont arrivées, `personnalite` et `rupture`. Les trois chronotypes discrets, `standard`, `couche_tard`
+et `matinal`, faisaient trois grappes de comptes. Le chronotype est devenu continu : c'est le trait
+`heure_de_pointe` du profil de chaque compte.
+
+### 1.1 La personnalité
+
+Ajoutée le 2026-09-17. Sans elle, tous les comptes tiraient dans les mêmes lois : une seule personne
+répétée avec du bruit. Mesuré le 2026-09-15 sur soixante comptes en maintien, la part de variance due
+au compte était nulle sur tout le comportement, et aucune journée ne ressemblait à la veille.
+
+La section a trois parties, implémentées dans `insta_sender/scenario/personnalite.py`.
+
+**Les facteurs.** `facteurs: [energie, engagement]`, deux variables latentes N(0, 1) tirées une fois
+par compte, à la création, et jamais retirées. Les traits en dérivent, donc sont corrélés : un compte
+engagé aime plus **et** ouvre plus de profils. Tirés séparément, les traits feraient des personnes
+incohérentes.
+
+**L'humeur.** `humeur: {memoire: 0.6, ecart_type: 0.9}`, un état par facteur, avancé chaque jour :
+l'humeur garde `memoire` fois celle de la veille et reçoit une innovation, dont l'écart-type est
+réduit pour que l'écart-type stationnaire reste celui déclaré. C'est ce qui relie une journée à la
+veille sans la rendre identique. L'innovation dérive de la date, donc un compte repris depuis le dépôt
+retrouve exactement l'humeur qu'il aurait eue.
+
+**Les traits.** Chaque trait vaut la somme de ses chargements sur (facteur + humeur), plus un bruit
+propre au compte d'écart-type `ecart_type_propre`, le tout borné à ±2,5 (`borne`, par défaut). Un
+trait est sans unité, autour de zéro, d'écart-type proche de un. Il déclare une **cible**, qui dit
+sur quoi il agit et dans quelle unité.
+
+| Type de cible | Ce que le trait déplace | Traits du fichier |
+|---|---|---|
+| `loi` | une loi de `distributions`, de `amplitude` par unité de trait, dans l'unité de la loi | `assiduite` sur `minutes_par_jour`, `fractionnement` sur `nb_sessions_jour` |
+| `modeles` | des modèles de probabilité nommés, sur l'échelle logit | `curiosite` sur `p_visiter_profil`, `p_regarder_stories_a_la_une`, `p_consulter_abonnements` ; `enthousiasme` sur `p_aimer_contenu`, `p_sauvegarder_contenu`, `p_republier_contenu` |
+| `creneaux` | le poids de chaque créneau, multiplié par exp(trait × sensibilité), et l'heure de départ dans le créneau par `etalement` | `heure_de_pointe` |
+| `vitesse` | les tables de `gestes.categorie_vitesse`, penchées vers les catégories rapides | `vitesse` |
+| `branches` | rien par lui-même : le trait n'agit que là où une branche ou un enchaînement déclare une sensibilité | `patience`, `gout_du_fil` |
+
+Une branche d'un `choix_pondere` accepte `sensibilites: {trait: coefficient}` : son poids est
+multiplié par exp(trait × coefficient). C'est ainsi qu'un compte patient abandonne moins souvent un
+reel, par les sensibilités déclarées sur les six branches de `visionner_reel`. Un enchaînement markov
+accepte `sensibilites: {activite: {trait: coefficient}}`, appliqué à l'activité d'arrivée dans l'état
+initial comme dans chaque transition. C'est ainsi qu'un compte préfère le fil aux reels.
+
+```yaml
+personnalite:
+  facteurs: [energie, engagement]
+  humeur: {memoire: 0.6, ecart_type: 0.9}
+  traits:
+    heure_de_pointe:
+      ecart_type_propre: 1.0
+      cible:
+        type: creneaux
+        sensibilites: {matin: -2.0, midi: -0.7, apres_midi: 0.7, soir: 2.0}
+        etalement: 1.5
+    assiduite:
+      facteurs: {energie: 0.8}
+      ecart_type_propre: 0.6
+      cible: {type: loi, distribution: minutes_par_jour, amplitude: 2.6}
+    patience:
+      facteurs: {energie: -0.35, engagement: 0.6}
+      ecart_type_propre: 0.7
+      cible: {type: branches}
+```
+
+Le point qui fait tenir les bornes du client : un trait agit sur **l'échelle naturelle** de sa cible.
+En minutes sur une normale tronquée, dont la moyenne glisse mais dont `min` et `max` ne bougent pas.
+En logit sur une probabilité, où 0 et 1 restent 0 et 1 : un `sinon: 0.0` reste à zéro, un trait ne
+rend jamais possible une action que le modèle interdit. En facteur multiplicatif sur un poids. Et un
+trait ne lève jamais un quota, une capacité ni une interdiction. Le déplacement d'une loi est fait
+par `ajuster_loi` dans `comportement/distributions.py` : normale tronquée, uniforme, log-normale,
+constante et catégorielle, dont les poids penchent vers les grandes valeurs si le décalage est positif.
+
+Le chargeur vérifie que chaque trait cite des facteurs déclarés, que chaque cible vise une
+distribution, un modèle ou un créneau existant, et que chaque sensibilité de branche ou
+d'enchaînement cite un trait déclaré.
+
+Ce que la personnalité doit produire a été arbitré avec Baptiste le 2026-09-17. Ce sont des cibles, à
+lire dans `tests/test_variabilite.py` et à mesurer par `uv run python outils/mesure_variabilite.py`.
+Une part de variance due au compte entre 0,4 et 0,8 sur ce que le client ne borne pas : horaires,
+patience, part fil/reels, curiosité, vitesse des gestes. Sur ce que le client borne, le maximum permis
+par les bornes : 0,3 à 0,6 sur le budget de minutes, 0,2 à 0,5 sur le nombre de sessions, puisque
+« plutôt en 3 fois » impose une majorité de journées à trois sessions. Une corrélation d'une journée
+avec la veille entre 0,1 et 0,3 sur ce que l'humeur porte, et aucune alternance. Une synchronie
+résiduelle sous 0,15, et aucune métrique à 0,8 ou plus.
+
+### 1.2 Le jour de rupture
+
+Tranché avec Baptiste le 2026-09-17. Une personne a un jour de la semaine où elle a plus de temps pour
+Instagram. Le jour est tiré **une fois à la création du compte** et ne bouge jamais : 65 % des
+comptes sur le week-end, samedi, dimanche ou les deux selon `ancrage_week_end`, les autres sur un
+jour de semaine. Ce qui varie d'une semaine à l'autre est l'intensité, tirée dans une Beta(2, 2), et
+nulle avec une probabilité de 0,25 : certaines semaines le jour ne se manifeste pas.
+
+```yaml
+rupture:
+  part_week_end: 0.65
+  ancrage_week_end: {samedi: 0.40, dimanche: 0.35, les_deux: 0.25}
+  p_par_semaine: 0.75
+  intensite: {type: beta, alpha: 2.0, beta: 2.0}
+  distribution_minutes: minutes_par_jour
+  minutes_supplementaires: 8
+  minutes_max: 30
+  decalages_traits: {heure_de_pointe: 1.0, fractionnement: -1.2, patience: 0.6}
+```
+
+Le jour de rupture n'existe qu'**après le warmup**, en maintien : pendant le programme, du jour 0 au
+jour 11, l'intensité vaut zéro. À ne pas confondre avec `repos: true` du jour 0, qui est un jour du protocole
+sans aucune activité.
+
+Ce jour-là, et lui seul, le budget peut dépasser les 25 minutes du client : la moyenne de
+`minutes_par_jour` glisse de `minutes_supplementaires` × intensité, et sa borne haute devient
+`minutes_max`, 30. Les trois traits cités dans `decalages_traits` sont décalés à proportion de
+l'intensité : plus tard dans la journée, en moins de sessions, plus de temps sur chaque contenu.
+Aucune de ces trois choses n'ajoute une minute. Le coût GeeLark de ce dépassement est consigné dans
+`decisions.md`.
 
 ---
 
@@ -77,26 +193,48 @@ Ce n'est pas une loi, c'est un **rejet appliqué par-dessus une loi**.
 
 | Mode | Effet | Phrase du client |
 |---|---|---|
-| `ecart_min` | la valeur diffère d'au moins N des K dernières | « jamais 15min, re 15min, re 15min » |
+| `etendue_min` | les K dernières valeurs et la nouvelle ne tiennent pas toutes dans un écart de N | « jamais 15min, re 15min, re 15min » |
+| `ecart_min` | la valeur diffère d'au moins N de chacune des K dernières | la même, jusqu'au 2026-09-17 |
 | `profil_different` | la répartition ne reproduit pas celle des K derniers jours | « jamais 3 abonnements juste sur la session du matin » |
 | `disjoint` | l'ensemble tiré ne croise aucun ensemble des comptes frères | « jamais similaire entre les comptes » |
+
+`etendue_min` refuse la **série**, pas la valeur. Avec `fenetre_jours: 2` et `ecart_min: 1.0`, les
+deux derniers budgets et celui du jour ne tiennent jamais tous dans une minute. Deux jours proches
+restent possibles, ce qui est humain. `ecart_min` obligeait chaque jour à fuir chacun des trois
+précédents, et sur une plage étroite cela force une alternance : voir la section 7. Il reste déclaré
+pour `nb_sessions_jour` et `follows_par_jour`, où il n'est pas appliqué. Les classes sont
+`ContrainteEtendueMin` et `ContrainteEcartMin` dans `comportement/contraintes.py`, toutes deux
+conformes au protocole `ContrainteScalaire` qu'attend `tirer_sous_contrainte`.
 
 Le rejet est **borné**. Après un nombre fini de tentatives, on garde le candidat le plus éloigné et on
 signale que la contrainte a été relâchée. Un relâchement fréquent veut dire que la contrainte est
 incompatible avec la loi, et il vaut mieux le voir dans les statistiques que tourner en rond sur un
 téléphone facturé à la minute.
 
-Aujourd'hui, le moteur n'applique que la contrainte sur les minutes par jour. Les autres sont déclarées
-et validées, pas appliquées : voir la section 8.
+Aujourd'hui, le moteur n'applique que la contrainte sur les minutes par jour, en mode `etendue_min`.
+Les autres sont déclarées et validées, pas appliquées : voir la section 8.
 
 ### 2.5 Le plan de journée
 
 Étage que le prototype n'avait pas. Le client raisonne en journées, pas en sessions isolées.
 
-1. Tirer le budget de minutes du jour, sous contrainte de non-répétition.
-2. Tirer le nombre de sessions.
+1. Tirer le budget de minutes du jour, sous contrainte de non-répétition. La loi est d'abord
+   déplacée par le profil et l'humeur du compte : le trait `assiduite` fait glisser la moyenne de
+   `minutes_par_jour`, dans ses bornes. Un jour de rupture y ajoute `minutes_supplementaires` ×
+   intensité et remplace la borne haute par `minutes_max` : c'est le seul cas où le budget dépasse
+   25 minutes.
+2. Tirer le nombre de sessions, dans la loi `nb_sessions_jour` penchée par le trait `fractionnement`.
 3. Découper le budget en parts inégales, **avec un plancher par session**.
 4. Placer chaque session dans un créneau de forte fréquentation, avec un écart minimal entre deux.
+   Le poids de chaque créneau est celui des règles, multiplié par l'heure de pointe du compte, un
+   chronotype continu. Le même trait penche l'heure de départ **dans** le créneau, par `etalement` :
+   le tirage uniforme est élevé à la puissance exp(-inclinaison), donc plus tard pour un compte du
+   soir, plus tôt pour un compte du matin. Trois sessions sur quatre créneaux laissent peu de choix au
+   trait : c'est l'étalement qui distingue les comptes.
+
+Depuis le 2026-09-17, `planifier_journee(regles, plan, ajustements, alea, historique_minutes)` reçoit
+les `AjustementsJour` du compte, calculés une fois par jour à partir du profil, de l'humeur et de la
+rupture. `AjustementsJour.neutre()` planifie pour la population telle quelle.
 
 ### 2.6 Les poids qui dérivent
 
@@ -331,8 +469,11 @@ de trois sur sept jours : `notes_semaine` le garantit, et `test_la_note_reste_ra
 zéro tous les jours. Le défaut existait déjà pour les likes de commentaire, sans se voir, parce que leur
 probabilité était trop basse pour atteindre le plafond.
 
-`HistoriqueQuotas` appartient au compte et se passe au compteur de chaque journée. Le comptage se fait
-sur une fenêtre **glissante**, et l'unité de la fenêtre fixe ce qu'on compte.
+`HistoriqueQuotas` appartient au compte et se passe au compteur de chaque journée. Depuis le
+2026-09-17, il vit dans `insta_sender/compte/etat.py` comme champ de `EtatCompte` et se sérialise
+avec lui : consommations, plafonds déjà tirés et échéances de délai survivent à un arrêt du
+programme, un fichier JSON par compte derrière le dépôt. Le comptage se fait sur une fenêtre
+**glissante**, et l'unité de la fenêtre fixe ce qu'on compte.
 
 | Unité | Ce qui est compté | Exemple |
 |---|---|---|
@@ -428,7 +569,10 @@ une clé mal orthographiée est une erreur et non un champ ignoré en silence.
 
 **Sémantique**, par `valider_semantique`. Références résolvables, sommes de poids égales à 1, créneaux
 et quotas cités existants, capacités jamais débloquées, héritages sans cycle, expressions compilables,
-et le contrôle des interdictions décrit plus haut. Le chargeur refuse aussi qu'une action citée dans
+et le contrôle des interdictions décrit plus haut. Depuis le 2026-09-17, la personnalité et la
+rupture aussi : facteurs, distributions, modèles et créneaux visés par les traits, traits cités par
+les sensibilités des branches et des enchaînements, somme de `ancrage_week_end` égale à 1,
+distribution et traits cités par la rupture. Le chargeur refuse aussi qu'une action citée dans
 `interdits_explicites` d'un jour soit débloquée ce même jour : la liste est une garantie, pas un
 commentaire. Les erreurs portent un **numéro de ligne YAML**, grâce à ruamel.
 
@@ -474,7 +618,24 @@ qui n'en fait que 10.
 | 3 jours | 2,0 min | 3,7 % |
 | 4 jours | 1,5 min | 2,0 % |
 
-Retenu : **3 jours, 2 minutes**. Plus fidèle au client, qui parle de jours consécutifs.
+Retenu à l'époque : **3 jours, 2 minutes**. Plus fidèle au client, qui parle de jours consécutifs.
+
+Ce réglage a tenu jusqu'au 2026-09-17, et la mesure du 2026-09-15 a montré ce qu'il coûtait. En
+obligeant chaque jour à s'écarter de 2 minutes de **chacun** des trois précédents, sur une plage qui
+n'en fait que 10, la contrainte forçait une alternance jour haut, jour bas : corrélation de -0,30
+d'un jour au suivant sur le budget. Elle plafonnait aussi à 0,3 la part de variance due au compte,
+quels que soient ses traits. Un compte qui alterne 17 et 23 minutes est aussi reconnaissable qu'un
+compte qui fait 19 tous les jours.
+
+Retenu depuis : **mode `etendue_min`, fenêtre de 2 jours, 1 minute**. La phrase du client est lue
+comme « trois budgets consécutifs ne tiennent jamais tous dans une minute », et c'est ce que vérifie
+`test_conformite_protocole`. Deux jours proches restent possibles. Dans le même mouvement,
+l'écart-type de `minutes_par_jour` est passé de 3,2 à 1,8 : c'est désormais le bruit d'**un** compte
+d'un jour à l'autre, hors humeur, et la personnalité déplace la moyenne de chaque compte dans la
+plage. Les 15 à 25 minutes du client valent pour les journées ordinaires : le jour de rupture, en
+maintien seulement, peut monter à 30. Les cibles de part de variance et de corrélation d'un jour au
+suivant sont dans `tests/test_variabilite.py`, la mesure dans `uv run python
+outils/mesure_variabilite.py`.
 
 ### Les sessions pouvaient durer vingt secondes
 
@@ -542,8 +703,30 @@ section 8 de `boucle_perception.md` : deux captures, la barre de progression, un
 audience française, la section 2 des réponses du client demande une audience américaine anglophone. Le
 champ `orientation` porte le choix mais ne peut pas porter les deux.
 
+**Les valeurs des traits sont des choix, pas des mesures.** Chargements sur les facteurs,
+écarts-types propres, amplitudes, sensibilités des branches, mémoire et écart-type de l'humeur :
+aucune de ces valeurs n'a été observée sur de vrais comptes. Elles ont été réglées pour atteindre les
+cibles arbitrées le 2026-09-17, et rien de plus. Elles vivent dans `personnalite`, elles se corrigent
+en une ligne, et un profil déjà tiré garde sa `version_regles` pour dire avec quelles lois il l'a été.
+
+**Le lien entre le like et la patience est arbitré, pas résolu.** Le taux de like est borné par le
+client à 20 à 30 % par compte, mais la garde « pas passé trop vite » le lie mécaniquement au temps
+passé sur chaque reel : un compte patient aime plus, sans qu'aucun trait ne le vise. L'amplitude de
+`enthousiasme` a été rendue presque nulle pour ne rien y ajouter. Tranché avec Baptiste le
+2026-09-17 : la patience et la curiosité gardent leur cible, et le like les suit, vers 0,4 de part
+de variance due au compte, soit des moyennes par compte d'environ 18 à 36 % pour une flotte à 27 %.
+Réduire la patience ramenait le like vers 0,3 mais faisait tomber le temps par reel et les profils
+ouverts sous leur plancher. Si le client exige 20 à 30 % pour chaque compte, c'est la patience qu'il
+faudra resserrer, en acceptant des comptes moins distincts.
+
+**Le plafond du jour de rupture est un premier réglage.** 30 minutes au plus, 8 de plus à intensité
+pleine, un jour par semaine, ou les deux jours du week-end pour une part des comptes, et chaque jour
+trois semaines sur quatre. C'est le seul cas où le budget sort des 15 à
+25 minutes du client. Le coût GeeLark est consigné dans `decisions.md`. Si le client refuse tout dépassement, `minutes_max: 25` le supprime sans toucher au
+reste de la rupture, qui continue de déplacer l'horaire, le nombre de sessions et la patience.
+
 **Trois contraintes de non-répétition sont déclarées mais pas appliquées.** Seule celle sur
-`minutes_par_jour` agit. Celles sur `nb_sessions_jour`, `follows_par_jour` et
+`minutes_par_jour` agit, en mode `etendue_min`. Celles sur `nb_sessions_jour`, `follows_par_jour` et
 `repartition_follows_par_creneau` sont déclarées et validées, puis ignorées par le moteur. La dernière
 porte pourtant une phrase du client : « jamais 3 abonnements juste sur la session du matin ». C'est du
 travail restant de V1.

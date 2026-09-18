@@ -45,6 +45,18 @@ def expression(source: str) -> ExpressionCompilee:
     return compilee
 
 
+def decaler_logit(probabilite: float, decalage: float) -> float:
+    """Deplace une probabilite sur l'echelle logit, l'echelle naturelle d'un trait.
+
+    Zero et un restent zero et un : une action impossible le reste, quelle que
+    soit la personnalite. C'est ce qui garantit qu'un `sinon: 0.0` tient.
+    """
+    if decalage == 0.0 or probabilite <= 0.0 or probabilite >= 1.0:
+        return probabilite
+    logit = math.log(probabilite / (1.0 - probabilite)) + decalage
+    return 1.0 / (1.0 + math.exp(-logit))
+
+
 class Base(BaseModel):
     """Ancetre commun : immuable et strict sur les cles inconnues."""
 
@@ -306,6 +318,27 @@ class CategorielleConditionnelle(Base):
                 manquantes = categories - set(table)
                 raise ValueError(f"table {nom!r} : categories manquantes {sorted(manquantes)}")
         return self
+
+    def inclinee(self, inclinaison: float) -> CategorielleConditionnelle:
+        """Copie dont chaque table penche vers ses dernieres categories.
+
+        L'ordre des categories dans une table est un ordre de vitesse, de la plus
+        lente a la plus rapide. Chaque poids est multiplie par
+        exp(inclinaison x rang centre) : a inclinaison positive, un compte vif ;
+        a inclinaison negative, un compte pose. La persistance est conservee.
+        """
+        if inclinaison == 0.0:
+            return self
+        tables: dict[str, dict[str, float]] = {}
+        for nom, table in self.tables.items():
+            centre = (len(table) - 1) / 2
+            penches = {
+                categorie: poids * math.exp(inclinaison * (rang - centre))
+                for rang, (categorie, poids) in enumerate(table.items())
+            }
+            total = sum(penches.values())
+            tables[nom] = {categorie: poids / total for categorie, poids in penches.items()}
+        return self.model_copy(update={"tables": tables})
 
     def tirer(
         self,

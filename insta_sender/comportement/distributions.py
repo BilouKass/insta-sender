@@ -298,6 +298,50 @@ ComposanteMelange.model_rebuild()
 Melange.model_rebuild()
 
 
+def ajuster_loi(loi: Loi, decalage: float, plafond: float | None = None) -> Loi:
+    """Copie de la loi, deplacee de `decalage` dans son unite naturelle.
+
+    C'est par la qu'une personnalite agit sur une loi de population sans la
+    modifier : les lois sont immuables, on en derive une copie.
+
+        normale tronquee   la moyenne glisse, bornee par min et max, qui restent
+        uniforme           les deux bornes glissent
+        log-normale        mu glisse : un decalage de 0,1 multiplie la mediane par 1,1
+        constante          la valeur glisse
+        categorielle       les poids penchent vers les grandes valeurs si le decalage
+                           est positif, vers les petites sinon, chaque poids etant
+                           multiplie par exp(decalage x ecart de la valeur a la moyenne)
+
+    `plafond` remplace la borne haute d'une loi bornee. C'est ce qui permet a un
+    jour de repos de depasser le maximum ordinaire, et a lui seul. Les autres
+    lois sont rendues telles quelles.
+    """
+    if decalage == 0 and plafond is None:
+        return loi
+    if isinstance(loi, NormaleTronquee):
+        maximum = loi.max if plafond is None else max(plafond, loi.min + 1e-9)
+        moyenne = min(max(loi.moyenne + decalage, loi.min), maximum)
+        return loi.model_copy(update={"moyenne": moyenne, "max": maximum})
+    if isinstance(loi, Uniforme):
+        haut = loi.haut + decalage if plafond is None else plafond
+        bas = loi.bas + decalage
+        return loi.model_copy(update={"bas": bas, "haut": max(haut, bas + 1e-9)})
+    if isinstance(loi, LogNormale):
+        plafond_log: float | None = loi.max if plafond is None else plafond
+        return loi.model_copy(update={"mu": loi.mu + decalage, "max": plafond_log})
+    if isinstance(loi, Constante):
+        return loi.model_copy(update={"valeur": loi.valeur + decalage})
+    if isinstance(loi, Categorielle) and decalage != 0:
+        moyenne = sum(valeur * poids for valeur, poids in loi.valeurs.items())
+        penches = {
+            valeur: poids * math.exp(decalage * (valeur - moyenne))
+            for valeur, poids in loi.valeurs.items()
+        }
+        total = sum(penches.values())
+        return loi.model_copy(update={"valeurs": {v: p / total for v, p in penches.items()}})
+    return loi
+
+
 class Dirichlet(BaseModel):
     """Repartition d'un total en parts inegales dont la somme vaut 1.
 

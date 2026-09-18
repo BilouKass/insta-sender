@@ -25,6 +25,7 @@ from itertools import pairwise
 import pytest
 
 from insta_sender.comportement.aleatoire import Aleatoire, graine_compte
+from insta_sender.scenario.personnalite import AjustementsJour
 from insta_sender.scenario.plan_journee import planifier_journee
 from insta_sender.scenario.schema import ReglesWarmup
 from insta_sender.simulation.lecture import ContenuVu, contenus_du_journal
@@ -34,7 +35,6 @@ from insta_sender.simulation.parcours import simuler_compte
 NB_COMPTES = 40
 JOURS = range(1, 12)
 DEBUT = date(2026, 9, 12)
-CHRONOTYPES = ("standard", "couche_tard", "matinal")
 _MINUTES_PAR_JOUR = 1440
 
 # Toutes les etapes d'une note, de l'ouverture de l'editeur au partage.
@@ -79,8 +79,7 @@ def _simuler_tout(regles: ReglesWarmup) -> list[JourSimule]:
     resultats: list[JourSimule] = []
     for index in range(NB_COMPTES):
         identifiant = f"compte_us_{index:04d}"
-        chronotype = CHRONOTYPES[index % len(CHRONOTYPES)]
-        for journee in simuler_compte(regles, identifiant, JOURS, DEBUT, chronotype):
+        for journee in simuler_compte(regles, identifiant, JOURS, DEBUT):
             assert journee.plan is not None
             actions: Counter = Counter()
             saturations: Counter = Counter()
@@ -248,7 +247,10 @@ def test_les_capacites_du_jour_quatre_servent(journees: list[JourSimule]) -> Non
 
 
 def test_entre_quinze_et_vingt_cinq_minutes(journees: list[JourSimule]) -> None:
-    """Client : "chaque jour il faut faire entre 15 a 25 minutes de warm up"."""
+    """Client : "chaque jour il faut faire entre 15 a 25 minutes de warm up".
+
+    Pendant le warmup, sans exception : le jour de rupture n'existe qu'en maintien.
+    """
     for journee in journees:
         assert 15.0 <= journee.minutes <= 25.0
 
@@ -269,6 +271,7 @@ def test_le_temps_reellement_passe_suit_le_budget(journees: list[JourSimule]) ->
 def test_jamais_deux_fois_la_meme_duree(journees: list[JourSimule]) -> None:
     """Client : "jamais a chaque fois le meme nombre de minutes".
 
+    Lu comme : trois budgets consecutifs ne tiennent jamais tous dans une minute.
     On tolere un faible taux de relachement : la contrainte est appliquee par
     rejet borne, et un rejet impossible est signale plutot que boucle.
     """
@@ -277,12 +280,12 @@ def test_jamais_deux_fois_la_meme_duree(journees: list[JourSimule]) -> None:
     for journee in journees:
         par_compte.setdefault(journee.compte, []).append(journee.minutes)
     for valeurs in par_compte.values():
-        for index in range(1, len(valeurs)):
-            for recul in range(1, min(4, index + 1)):
-                total += 1
-                if abs(valeurs[index] - valeurs[index - recul]) < 2.0:
-                    violations += 1
-    assert violations / total < 0.05, f"{violations}/{total} durees trop proches"
+        for index in range(2, len(valeurs)):
+            total += 1
+            trio = valeurs[index - 2 : index + 1]
+            if max(trio) - min(trio) < 1.0:
+                violations += 1
+    assert violations / total < 0.02, f"{violations}/{total} series de trois budgets serres"
 
 
 def test_jamais_une_seule_session_par_jour(journees: list[JourSimule]) -> None:
@@ -592,7 +595,7 @@ def test_les_horaires_ne_sont_pas_tous_identiques(regles: ReglesWarmup) -> None:
     for index in range(60):
         graine = graine_compte(f"compte_us_{index:04d}")
         journee = planifier_journee(
-            regles, plan, "standard", Aleatoire(graine).derive("plan"), []
+            regles, plan, AjustementsJour.neutre(), Aleatoire(graine).derive("plan"), []
         )
         debuts.add(round(journee.sessions[0].debut_minutes))
     assert len(debuts) > 45

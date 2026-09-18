@@ -149,10 +149,15 @@ plus lent, qui ne change pas la décision en cours mais nourrit les suivantes.
 Il est prévu que le journal des actions alimente l'historique de non-répétition et le registre partagé
 des cibles. Aujourd'hui, le moteur compte chaque quota au moment où il émet l'action, et journalise
 cette action en parallèle. Seule la contrainte de non-répétition sur les minutes par jour est appliquée.
-Elle lit les budgets planifiés des jours précédents, pas le journal. Les autres contraintes de
-non-répétition sont déclarées, pas appliquées. Les contraintes de flotte, prévues pour V5, supposent un
-registre partagé entre comptes et ne sont pas appliquées. Plus tard, hors périmètre V1, le journal alimentera aussi la réestimation
-des distributions et le choix du contenu par les performances.
+Elle lit les budgets planifiés des jours précédents, conservés dans l'état du compte, pas le journal.
+Depuis le 2026-09-17, elle est en mode `etendue_min` : les deux derniers budgets et celui du jour ne
+tiennent jamais tous dans une minute. L'ancien mode, deux minutes d'écart avec chacun des trois
+derniers jours, forçait une alternance jour haut, jour bas. Les autres contraintes de non-répétition
+sont déclarées, pas appliquées. Les contraintes de flotte, prévues pour V5, supposent un registre
+partagé entre comptes et ne sont pas appliquées. L'état du compte porte aussi l'humeur de la veille et
+les quotas consommés : c'est le second circuit qui existe déjà, du jour au lendemain. Plus tard, hors
+périmètre V1, le journal alimentera aussi la réestimation des distributions et le choix du contenu par
+les performances.
 
 C'est pour cela que le journal enregistre le résultat vérifié et non l'intention. Un système qui
 journalise ce qu'il a voulu faire plutôt que ce qui s'est passé produit des statistiques fausses, et une
@@ -397,10 +402,16 @@ compteur d'actions emises : elle dit ce que l'algorithme a compris, pas ce que l
 bot a fait.
 
 **C'est aussi un risque a surveiller.** Si tous les comptes du parc convergent
-vers exactement la meme composition, c'est un point commun de plus entre eux. Les
-chronotypes décorrèlent déjà le placement des sessions. Les personnalités gestuelles
-décorrèleront les gestes quand le pilote existera. Rien ne décorrèle aujourd'hui la
-composition du fil.
+vers exactement la meme composition, c'est un point commun de plus entre eux. La
+personnalité de chaque compte décorrèle déjà, depuis le 2026-09-17, le placement des
+sessions par l'heure de pointe, le temps passé sur chaque reel par la patience, la
+part de fil et de reels par le goût du fil, les profils ouverts par la curiosité et
+la vitesse des gestes par le trait `vitesse`. Elle ne touche pas à la composition
+du fil elle-même, qui reste un modèle en paliers commun à tous. Les personnalités
+gestuelles décorrèleront les gestes quand le pilote existera. La cible, pour ce que
+le client ne borne pas, est une part de variance due au compte entre 0,4 et 0,8 ;
+la mesure vit dans `uv run python outils/mesure_variabilite.py` et les cibles dans
+`tests/test_variabilite.py`.
 
 ### Sources
 

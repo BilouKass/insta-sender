@@ -7,6 +7,7 @@ et que ce qu'il imprime dit ce que les tests du simulateur verifient.
 
 from __future__ import annotations
 
+import re
 import runpy
 from datetime import date
 from pathlib import Path
@@ -121,3 +122,38 @@ def test_la_vue_de_flotte_verifie_les_deux_regles(
     assert _total(sortie, "meme source le meme jour sur deux comptes") == 0
     assert _total(sortie, "publications sans source") == 0
     assert _total(sortie, "publications") == 84  # 28 par compte, de J3 a J11
+
+
+def test_chaque_action_faite_a_sa_couleur(
+    outil: dict[str, Any], regles: ReglesWarmup, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Vert publication, rouge like, bleu abonnement, blanc visite de profil, gris le reste."""
+    outil["activer_couleurs"](True)
+    try:
+        outil["simuler"](regles, nouvel_etat(regles, "compte_demo"), [8], DEBUT, False, None)
+    finally:
+        outil["activer_couleurs"](False)
+    lignes = capsys.readouterr().out.splitlines()
+
+    def couleurs_de(action: str) -> set[str]:
+        """Le debut des lignes de session, horodatees, qui portent l'action."""
+        return {
+            ligne[:5]
+            for ligne in lignes
+            if re.search(r"\d\d:\d\d:\d\d", ligne)
+            and (f" {action} " in ligne or f">> {action}" in ligne)
+        }
+
+    assert couleurs_de("publier_post") == {"\033[92m"}
+    assert couleurs_de("aimer_contenu") == {"\033[91m"}
+    assert couleurs_de("suivre_compte") == {"\033[94m"}
+    assert couleurs_de("ouvrir_profil_auteur") == {"\033[97m"}
+    assert couleurs_de("regarder_reel") == {"\033[90m"}
+    assert any(ligne.startswith(" couleurs : ") for ligne in lignes)
+
+
+def test_sans_couleur_la_sortie_reste_du_texte_brut(
+    outil: dict[str, Any], regles: ReglesWarmup, capsys: pytest.CaptureFixture[str]
+) -> None:
+    outil["simuler"](regles, nouvel_etat(regles, "compte_demo"), [8], DEBUT, False, None)
+    assert "\033[" not in capsys.readouterr().out

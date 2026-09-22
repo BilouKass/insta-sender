@@ -31,6 +31,9 @@ Ce que la sortie montre, et qu'il faut lire dans cet ordre :
   11 s'ajoute le premier reel ; en maintien, un carrousel et un reel ;
 - a l'interieur de chaque session, l'enchainement reel des activites et des
   actions, avec la raison des actions non faites faute de capacite ou de quota.
+  Dans un terminal, chaque action faite a sa couleur : vert pour une publication,
+  rouge pour un like, bleu pour un abonnement, blanc pour une visite de profil,
+  gris pour le scroll et les actions de base. --sans-couleur les coupe.
   Les publications y sont marquees `>>`, avec la source tiree dans la
   bibliotheque et sa legende, apres deux a quatre minutes de scroll et avant une
   a trois ; la visite du profil qui lit les stats de la session precedente aussi.
@@ -69,6 +72,8 @@ qu'on lit ici est exactement ce que les tests verifient.
 from __future__ import annotations
 
 import argparse
+import os
+import sys
 from collections import Counter
 from collections.abc import Iterator, Sequence
 from datetime import date, timedelta
@@ -168,6 +173,85 @@ def titre(texte: str, caractere: str = "=") -> None:
 
 def _signes(valeurs: dict[str, float]) -> str:
     return ", ".join(f"{nom} {valeur:+.2f}" for nom, valeur in valeurs.items())
+
+
+# ---------------------------------------------------------------------------
+# Couleurs
+# ---------------------------------------------------------------------------
+
+# Codes ANSI, en version claire : lisibles sur un fond sombre comme sur un clair.
+_CODES = {
+    "vert": "\033[92m",
+    "gris": "\033[90m",
+    "rouge": "\033[91m",
+    "bleu": "\033[94m",
+    "blanc": "\033[97m",
+}
+_REINITIALISER = "\033[0m"
+
+# Couleur de chaque action faite. Ce qui n'y figure pas est gris : scroll et
+# actions de base. Les publications sont vertes par leur activite, voir `couleur_de`.
+_COULEUR_DES_ACTIONS = {
+    "aimer_contenu": "rouge",
+    "aimer_commentaire": "rouge",
+    "suivre_compte": "bleu",
+    # La visite de profil : l'ouvrir, puis ce qu'on y regarde.
+    "ouvrir_profil_auteur": "blanc",
+    "regarder_stories_a_la_une": "blanc",
+    "parcourir_posts_recents": "blanc",
+    "consulter_abonnements": "blanc",
+}
+
+_LEGENDE = (
+    ("vert", "publication"),
+    ("rouge", "like"),
+    ("bleu", "abonnement"),
+    ("blanc", "visite de profil, le sien compris pour les stats"),
+    ("gris", "scroll et actions de base"),
+)
+
+_couleurs_actives = False
+
+
+def activer_couleurs(actives: bool) -> None:
+    """Active ou coupe les couleurs. Coupees par defaut : les tests lisent du texte brut.
+
+    Sous Windows, active aussi l'interpretation des codes ANSI par la console.
+    """
+    global _couleurs_actives
+    _couleurs_actives = actives
+    if actives and sys.platform == "win32":
+        _activer_ansi_windows()
+
+
+def _activer_ansi_windows() -> None:
+    """Demande a la console Windows d'interpreter les codes ANSI. Sans effet si elle refuse."""
+    try:
+        import ctypes
+
+        noyau = ctypes.windll.kernel32  # type: ignore[attr-defined]
+        sortie = noyau.GetStdHandle(-11)
+        mode = ctypes.c_uint32()
+        if noyau.GetConsoleMode(sortie, ctypes.byref(mode)):
+            noyau.SetConsoleMode(sortie, mode.value | 0x0004)
+    except (AttributeError, OSError):
+        return
+
+
+def couleur_de(evenement: Evenement) -> str:
+    """La couleur d'une action faite : vert, rouge, bleu, blanc, ou gris par defaut."""
+    if _est_publication(evenement):
+        return "vert"
+    if evenement.activite == ACTIVITE_STATS:
+        return "blanc"
+    return _COULEUR_DES_ACTIONS.get(evenement.libelle, "gris")
+
+
+def colorer(texte: str, couleur: str) -> str:
+    """Le texte dans sa couleur, ou tel quel si les couleurs sont coupees."""
+    if not _couleurs_actives:
+        return texte
+    return f"{_CODES[couleur]}{texte}{_REINITIALISER}"
 
 
 def _est_publication(evenement: Evenement) -> bool:
@@ -389,8 +473,11 @@ def afficher_session(
                 if publication is not None:
                     detail += f"  {_decrire_media(publication)}"
             print(
-                f"    {horloge(evenement.minute)}  {evenement.activite:<20}"
-                f" {marge}{libelle:<26} {duree_txt}{detail}"
+                colorer(
+                    f"    {horloge(evenement.minute)}  {evenement.activite:<20}"
+                    f" {marge}{libelle:<26} {duree_txt}{detail}",
+                    couleur_de(evenement),
+                )
             )
         elif evenement.issue in (Issue.SANS_CAPACITE, Issue.QUOTA_SATURE):
             # Une capacite non debloquee, ou un quota atteint, se represente a
@@ -453,6 +540,9 @@ def simuler(
         print(" medias : aucun, seul le temps passe a publier est simule")
     else:
         print(f" medias : modele {contenu.modele}, sources tirees dans la bibliotheque")
+    if _couleurs_actives:
+        legende = ", ".join(colorer(nom, couleur) for couleur, nom in _LEGENDE)
+        print(f" couleurs : {legende}")
     afficher_profil(regles, etat)
     minutes_max = regles.rupture.minutes_max if regles.rupture else None
     fin_warmup = max(jour.jour for jour in regles.programme)
@@ -693,6 +783,11 @@ def principal() -> None:
     )
     analyseur.add_argument("--modele", default="modele_a", help="modele du compte")
     analyseur.add_argument(
+        "--sans-couleur",
+        action="store_true",
+        help="texte brut, sans couleur ; implicite hors terminal ou si NO_COLOR est defini",
+    )
+    analyseur.add_argument(
         "--bibliotheque",
         default=None,
         help="dossier <modele>/<type>/<source>/ ; par defaut, une bibliotheque fictive",
@@ -715,6 +810,9 @@ def principal() -> None:
         help="avec --comptes, jours entre le lancement de deux comptes",
     )
     arguments = analyseur.parse_args()
+    activer_couleurs(
+        not arguments.sans_couleur and sys.stdout.isatty() and "NO_COLOR" not in os.environ
+    )
     if arguments.comptes > 1 and (arguments.depot or arguments.sans_medias):
         analyseur.error("--comptes ne se combine ni avec --depot ni avec --sans-medias")
     if arguments.comptes < 1:

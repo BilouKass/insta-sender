@@ -253,6 +253,8 @@ insta_sender/
                     programme J0-J11, plan de journee
                     personnalite.py, profil du compte, humeur,
                     jour de rupture, ajustements du jour
+                    placement_publications.py, les publications
+                    du jour dans les sessions
   compte/           etat.py, l'etat d'un compte entre deux  [ecrit]
                     journees : profil, humeur, derniers
                     budgets, memoire des quotas, dernier jour
@@ -260,11 +262,14 @@ insta_sender/
                     parcours.py, un compte jour apres jour,
                     l'etat mis a jour en place
                     lecture.py, relecture du journal par contenu
+                    flotte.py, les comptes d'un modele date par date
                     variabilite.py, ce qui distingue un compte et
                     relie ses journees
   persistance/      depot.py, interface DepotComptes et     [ecrit]
                     DepotFichiers, un JSON par compte ;
                     SQLite derriere la meme interface       [a venir]
+  contenu/          bibliotheque, registre JSON, moulinette [ecrit]
+                    et publicateur simules, choix de la source
   action/           catalogue metier                        [a venir]
   perception/       capteurs, selecteurs, classificateur    [a venir]
   geste/            trajectoires, pilotes                   [a venir]
@@ -275,7 +280,8 @@ insta_sender/
 regles/             warmup_client.yaml, le protocole J0-J11 encode
                     schema_regles.json, genere pour l'autocompletion
 tests/              dont conftest.py, test_architecture.py, test_conformite_protocole.py,
-                    test_personnalite.py, test_persistance.py et test_variabilite.py
+                    test_personnalite.py, test_persistance.py, test_variabilite.py,
+                    test_publication.py et test_contenu.py
 outils/             sonde_appareil.sh, demonstration_journee.py, mesure_variabilite.py
 documentation/      cadrage, decisions, conception, feuille de route
 ```
@@ -307,7 +313,7 @@ limiteur de débit doit vivre en base, pas en mémoire d'un processus.
 
 ```bash
 uv sync
-uv run pytest                    # 218 tests
+uv run pytest                    # 283 tests
 uv run python outils/demonstration_journee.py --jours 0,3,4
 ```
 
@@ -321,18 +327,35 @@ saturé. L'option `--tout` ajoute les gardes fausses, les délais non écoulés 
 défavorables. Il signale aussi une contrainte relâchée, sur le budget du jour ou sur le placement des
 sessions.
 
+À partir du jour 3, il montre les publications du jour : la session et la minute visées pour chacune,
+sa durée, la répartition du jour et celle de la veille, qu'elle ne reproduit jamais. Dans les
+sessions, chaque publication est marquée `>>` avec la source tirée dans la bibliothèque et sa
+légende. Les stories du jour 8 sont signalées épinglées à la une, le reel s'ajoute au jour 11, le
+carrousel arrive en maintien. Chaque publication a lieu après 2 à 4 minutes de scroll et en laisse 1 à
+3 après elle ; la visite du profil qui lit les stats de la session précédente est marquée `>>` aussi.
+Chaque jour se termine par son coût en minutes GeeLark facturées, et le total sépare le budget prévu,
+les minutes ajoutées aux sessions pour que les publications tiennent, le dépassement et l'allumage. Par défaut, les médias viennent d'une bibliothèque fictive en mémoire,
+neuf sources par type ; `--bibliotheque DOSSIER` lit une vraie bibliothèque rangée en
+`<modele>/<type>/<source>/`, et `--sans-medias` ne simule que le temps passé à publier.
+
 ```bash
 uv run python outils/demonstration_journee.py --jours 2,3,4,5 --tout
 uv run python outils/demonstration_journee.py --compte compte_us_007 --profil prudent
 uv run python outils/demonstration_journee.py --jours 12,13,14 --depot etats_demo
 uv run python outils/demonstration_journee.py --jours 15,16 --depot etats_demo
+uv run python outils/demonstration_journee.py --jours 3,8,11
+uv run python outils/demonstration_journee.py --comptes 3 --jours 3,4,5,6,7,8,9,10,11
 ```
 
 `--profil` désigne un profil de surcharge du fichier de règles, pas le profil du compte. Avec
 `--depot DOSSIER`, l'état du compte est relu dans le dossier avant de commencer et enregistré après
 chaque journée, un fichier JSON par compte : la seconde commande ci-dessus reprend là où la première
 s'est arrêtée, avec le même profil, la même humeur et les mêmes quotas, et un jour déjà vécu n'est
-pas rejoué. Le démonstrateur passe par `derouler_journee`, la même fonction que les tests.
+pas rejoué. Le registre des sources publiées est tenu dans `DOSSIER/contenu/registre.json` : une
+source n'est jamais republiée d'un lancement à l'autre. `--comptes N` déroule N comptes du même modèle
+ensemble et imprime un tableau des sources publiées par jour et par compte, puis vérifie qu'aucune
+source ne passe deux fois sur un compte ni le même jour sur deux comptes ; `--decalage J` échelonne
+leurs lancements. Le démonstrateur passe par `derouler_journee`, la même fonction que les tests.
 
 Ces démonstrations ne sont pas décoratives : elles ont déjà fait corriger quatre réglages du fichier de
 règles, détaillés en section 7 de `documentation/conception/format_regles.md`.
@@ -379,19 +402,23 @@ uv run mypy                      # comportement, scenario, compte, persistance, 
 
 | Version | Contenu | État |
 |---|---|---|
-| V1 | moteur de programme et simulateur, sans téléphone, personnalité et état persistant par compte | **fait**, sauf ligne de commande, dépôt SQLite (le dépôt JSON par fichier est écrit), contraintes de non-répétition autres que les minutes, interfaces de publication, simulateur à dix mille comptes et histogrammes |
+| V1 | moteur de programme et simulateur, sans téléphone, personnalité et état persistant par compte | **fait**, sauf ligne de commande, dépôt SQLite (le dépôt JSON par fichier est écrit), contraintes de non-répétition autres que les minutes, simulateur à dix mille comptes et histogrammes. Publication simulée écrite le 2026-09-21 |
 | V0 | client API, sonde, banc de latence | en attente du compte GeeLark |
 | V2 | perception et premier contact réel | à venir |
 | V3 | engagement complet | à venir |
+| V3 bis | publication réelle du warmup : posts, stories et épinglage à la une, reels, carrousels | à venir, simulée depuis le 2026-09-21 |
 | V4 | gestes réels, corpus de dix donneurs | à venir |
 | V5 | flotte, budget, incidents | à venir |
-| V6 | publication, texte généré | **hors périmètre V1**, interfaces spécifiées |
+| V6 | texte généré, Insights, régime au-delà de mille abonnés | **hors périmètre V1** |
 
-La publication est volontairement sortie du périmètre. En V1, elle se réduira à une classe
-`PublicateurInactif` qui journalisera ce qu'elle aurait publié. Cette classe est spécifiée dans
-`documentation/conception/specifications.md`, comme `SourceContenu`, `Moulinette` et `Publicateur`.
-Aucune des quatre n'est encore écrite. Le programme déclare déjà ses publications jour par jour, et les tests vérifient la
-propriété des neuf posts. Activer la publication plus tard consistera à substituer une implémentation.
+La publication fait partie du warmup depuis la révision du 2026-09-21 : un malentendu l'avait sortie
+du périmètre le 2026-09-12. Le compte publie un post et deux stories par jour de J3 à J11, épingle à
+la une les deux stories du jour 8 et publie son premier reel à J11. Notre exécuteur publie tout, sans
+tâche GeeLark. La partie hors ligne est écrite : `scenario/placement_publications.py` place les
+publications dans les sessions, le moteur les émet entre deux activités, et `insta_sender/contenu/`
+choisit la source de chaque publication dans une bibliothèque, sous le contrôle d'un registre JSON.
+Reste la publication sur téléphone, en V3 bis. Calendrier, règles de placement et contrats en section
+1 bis de `documentation/conception/specifications.md`.
 
 Les contraintes de non-répétition sont déclarées et validées. Seule celle sur les minutes par jour est
 appliquée. Depuis le 2026-09-17, elle est en mode `etendue_min` : les deux derniers budgets et celui

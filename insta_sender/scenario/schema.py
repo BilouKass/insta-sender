@@ -9,6 +9,9 @@ protocole client :
     plans_journee   budget quotidien de minutes decoupe en 2 a 4 sessions
     programme       le calendrier J0 a J11, avec heritage entre jours
     maintien        le regime permanent apres la fin du warmup
+    publication     types de publication, placement dans la journee, reutilisation
+                    des sources, consultation des stats
+    facturation     prix d'une minute de telephone, pour l'estimation du cout
 
 et, depuis le 2026-09-17, a ce qui distingue un compte d'un autre :
 
@@ -21,6 +24,7 @@ Uniquement des lois, des probabilites, des enchainements et un calendrier.
 
 from __future__ import annotations
 
+from enum import StrEnum
 from typing import Annotated, Any, Literal
 
 from pydantic import ConfigDict, Field, model_validator
@@ -458,6 +462,28 @@ class PlanJournee(Base):
 # ---------------------------------------------------------------------------
 
 
+class TypePublication(StrEnum):
+    """Ce que le compte publie lui-meme. Le contenu d'autrui, lui, s'appelle `contenu`.
+
+    Liste FERMEE, tranche avec Baptiste le 2026-09-22 : c'est ce que l'executeur sait
+    publier, et un nouveau type demandera de toute facon un nouveau parcours sur le
+    telephone. Tout le reste d'un type, fichiers, legende, epinglage, ordre dans la
+    journee, duree, se declare dans `publication.types` du fichier de regles.
+
+    L'ordre de declaration est celui dans lequel un jour enumere ses publications.
+    Une story a la une n'est pas un type : c'est une story, epinglee en plus.
+    """
+
+    POST = "post"
+    STORY_MODELE = "story_modele"
+    STORY_LIFESTYLE = "story_lifestyle"
+    REEL = "reel"
+    CARROUSEL = "carrousel"
+
+
+NombrePublications = Annotated[int, Field(ge=0)]
+
+
 class ContrainteTelephone(Base):
     """Regle du client : 48 h minimum entre deux creations sur le meme telephone."""
 
@@ -493,19 +519,135 @@ class JourProgramme(Base):
     quotas_actifs_ajoutes: list[str] = Field(default_factory=list)
     quotas_actifs_retires: list[str] = Field(default_factory=list)
 
-    publications: list[str] = Field(default_factory=list)
+    publications: dict[TypePublication, NombrePublications] | None = None
+    """Ce que le jour publie, par type. Absolu : remplace l'heritage."""
+    publications_ajoutees: dict[TypePublication, NombrePublications] = Field(
+        default_factory=dict
+    )
+    """Delta : s'ajoute a ce que le jour herite, comme le premier reel du jour 11."""
+    stories_a_la_une: dict[TypePublication, NombrePublications] = Field(default_factory=dict)
+    """Combien de stories du jour epingler en plus sur le profil, par type. Jamais
+    heritees, comme une action unique : une story a la une est une story publiee
+    puis epinglee."""
     contrainte_telephone: ContrainteTelephone | None = None
     marque_fin_warmup: bool = False
 
 
 class Maintien(Base):
-    """Regime permanent, une fois le warmup termine."""
+    """Regime permanent, une fois le warmup termine.
+
+    Le regime au-dela de mille abonnes, reels d'essai puis deux reels par jour,
+    suppose de lire les Insights. Il est hors V1 et n'est pas declare ici.
+    """
 
     herite_de: int
     capacites_ajoutees: list[str] = Field(default_factory=list)
     capacites_retirees: list[str] = Field(default_factory=list)
     quotas_actifs_ajoutes: list[str] = Field(default_factory=list)
-    publications_par_jour: dict[str, list[str]] = Field(default_factory=dict)
+    publications: dict[TypePublication, NombrePublications] | None = None
+    """Ce que le compte publie chaque jour de maintien, par type. Obligatoire : le
+    chargeur refuse un maintien qui ne le dit pas, `{}` declare qu'il ne publie rien."""
+
+
+# ---------------------------------------------------------------------------
+# 7 bis. La publication, independante du jour
+# ---------------------------------------------------------------------------
+
+
+class ProprietesType(Base):
+    """Ce qu'est un type de publication. Section 1 bis.2 des specifications.
+
+    Tout ce qui distingue un type vit ici, et nulle part dans le code : la
+    bibliotheque y lit le nombre de fichiers et la regle de legende, le placement
+    l'ordre dans la journee, le chargeur ce qu'on peut epingler.
+    """
+
+    fichiers: tuple[int, int]
+    """Nombre de fichiers d'une source, minimum et maximum."""
+    legende: Literal["requise", "interdite", "facultative"]
+    epinglable: bool = False
+    """Vrai pour ce qu'on peut epingler a la une : les stories."""
+    precede: list[TypePublication] = Field(default_factory=list)
+    """Types qui, le meme jour, passent toujours apres celui-ci."""
+    lettre: str = Field(min_length=1, max_length=1)
+    """Lettre du type dans les tableaux du demonstrateur."""
+    duree_s: LoiOuRef
+    """Duree d'un parcours de publication. Comptee dans le budget du jour."""
+
+    @model_validator(mode="after")
+    def _fichiers_ordonnes(self) -> ProprietesType:
+        minimum, maximum = self.fichiers
+        if not 1 <= minimum <= maximum <= 10:
+            raise ValueError(
+                f"fichiers : attendu 1 <= minimum <= maximum <= 10, lu {self.fichiers}"
+            )
+        return self
+
+
+class PlacementPublications(Base):
+    """Ou tombent les publications dans la journee. Section 1 bis.3 des specifications.
+
+    Chaque publication tire sa session, poids proportionnel a la duree de la
+    session, multiplie par `penalite_meme_session` pour chaque publication que la
+    session porte deja. Elle part apres `consommation_avant_min` de consommation,
+    depuis le debut de la session ou l'element precedent, et en laisse au moins
+    `consommation_apres_min` avant la fin de la session. Client, 2026-09-22 :
+    scroller deux a quatre minutes avant, une a trois apres.
+
+    Publier passe avant la duree de la session, tranche le 2026-09-22 : si aucun
+    tirage ne tient, la session est allongee, de `allongement_max_min` au plus, et
+    les minutes ajoutees sont comptees a part dans l'estimation du cout.
+    """
+
+    penalite_meme_session: float = Field(ge=0, le=1)
+    consommation_avant_min: LoiOuRef
+    consommation_apres_min: LoiOuRef
+    repartition_differente_de_la_veille: bool = True
+    allongement_max_min: float = Field(ge=0)
+    tentatives: int = Field(ge=1, default=40)
+
+
+class ConsultationStats(Base):
+    """Aller voir, dans la session suivante, les chiffres de ce qu'on a publie.
+
+    Client, 2026-09-22 : verifier les stats du precedent post, pour la remontee
+    d'information. Une seule visite du profil par session, qui passe sur chaque
+    publication en attente.
+    """
+
+    types: list[TypePublication]
+    ouverture_profil_s: LoiOuRef
+    par_publication_s: LoiOuRef
+    consommation_avant_min: LoiOuRef
+    consommation_apres_min: LoiOuRef
+    delai_max_story_h: float = Field(gt=0)
+    """Au-dela, les vues d'une story ne se lisent plus : la consultation la saute."""
+
+
+class SourcesPublication(Base):
+    """Reutilisation des sources entre comptes. Section 1 bis.4 des specifications."""
+
+    ecart_min_jours_entre_comptes_du_modele: int = Field(ge=1)
+    """1 : jamais la meme source le meme jour sur deux comptes du meme modele."""
+
+
+class Publication(Base):
+    """Ce qui, dans la publication, ne depend pas du jour."""
+
+    types: dict[TypePublication, ProprietesType]
+    placement: PlacementPublications
+    sources: SourcesPublication
+    duree_epinglage_s: LoiOuRef
+    """Temps ajoute a une story pour l'epingler a la une."""
+    consultation_stats: ConsultationStats | None = None
+
+
+class Facturation(Base):
+    """Ce que coute une minute de telephone. Sert a l'estimation, pas au comportement."""
+
+    prix_minute_usd: float = Field(ge=0)
+    minutes_allumage_par_session: float = Field(ge=0)
+    """Temps facture pour allumer et eteindre le telephone, a mesurer en V0."""
 
 
 # ---------------------------------------------------------------------------
@@ -565,6 +707,8 @@ class ReglesWarmup(Base):
     plans_journee: dict[str, PlanJournee]
     programme: list[JourProgramme] = Field(min_length=1)
     maintien: Maintien | None = None
+    publication: Publication | None = None
+    facturation: Facturation | None = None
     profils: dict[str, Profil] = Field(default_factory=dict)
     variantes: Variantes = Variantes()
 
@@ -584,3 +728,10 @@ def resoudre_loi(regles: ReglesWarmup, valeur: LoiOuRef) -> Loi:
 def resoudre_modele(regles: ReglesWarmup, renvoi: Reference) -> ModeleBase:
     """Resout un renvoi vers `modeles_probabilite`."""
     return regles.modeles_probabilite[renvoi.ref.partition(".")[2]]
+
+
+def types_epinglables(regles: ReglesWarmup) -> frozenset[TypePublication]:
+    """Les types qu'on peut epingler a la une, selon le fichier de regles."""
+    if regles.publication is None:
+        return frozenset()
+    return frozenset(t for t, p in regles.publication.types.items() if p.epinglable)

@@ -7,8 +7,11 @@ pouvoir reviser les regles sans bruler de comptes".
     uv run python outils/demonstration_journee.py
     uv run python outils/demonstration_journee.py --jours 2,3,4,5 --tout
     uv run python outils/demonstration_journee.py --compte compte_us_007 --profil prudent
-    uv run python outils/demonstration_journee.py --jours 12,13,14 --depot etats_demo
-    uv run python outils/demonstration_journee.py --jours 15,16 --depot etats_demo
+    uv run python outils/demonstration_journee.py --jours 3,8,11
+    uv run python outils/demonstration_journee.py --jours 11,12,13 --depot etats_demo
+    uv run python outils/demonstration_journee.py --jours 14,15 --depot etats_demo
+    uv run python outils/demonstration_journee.py --jours 3,4,5 --bibliotheque medias/
+    uv run python outils/demonstration_journee.py --comptes 3 --jours 3,4,5,6,7,8,9,10,11
 
 Ce que la sortie montre, et qu'il faut lire dans cet ordre :
 
@@ -21,18 +24,43 @@ Ce que la sortie montre, et qu'il faut lire dans cet ordre :
 - son decoupage en deux a quatre sessions placees aux heures de forte
   frequentation, penchees par l'heure de pointe du compte, de durees inegales et
   d'au moins trois minutes ;
+- les publications du jour, a partir du jour 3 : dans quelle session chacune
+  tombe, a quelle minute elle est visee, combien de temps elle prend, et la
+  repartition du jour, qui n'est jamais celle de la veille. Le post passe avant
+  les stories ; au jour 8, les deux stories sont epinglees a la une ; au jour
+  11 s'ajoute le premier reel ; en maintien, un carrousel et un reel ;
 - a l'interieur de chaque session, l'enchainement reel des activites et des
   actions, avec la raison des actions non faites faute de capacite ou de quota.
+  Les publications y sont marquees `>>`, avec la source tiree dans la
+  bibliotheque et sa legende, apres deux a quatre minutes de scroll et avant une
+  a trois ; la visite du profil qui lit les stats de la session precedente aussi.
   L'option --tout ajoute les gardes fausses, les delais non ecoules et les
   tirages defavorables ;
+- le cout de chaque journee en minutes GeeLark facturees, et a la fin le total,
+  qui separe le budget prevu, les minutes ajoutees aux sessions pour que les
+  publications tiennent, le depassement d'une action en cours et l'allumage ;
 - la montee en capacites : aucun like, enregistrement ni abonnement avant le
   jour 3 ; repost et note musicale a partir du jour 4 ; reactions aux stories a
   partir du jour 5.
 
+Les medias viennent d'une bibliotheque fictive en memoire, neuf sources par
+type, sauf avec --bibliotheque DOSSIER, qui lit une bibliotheque rangee en
+`<modele>/<type>/<source>/` avec un `legende.txt`. --sans-medias ne simule que le
+temps passe a publier, sans choisir de source.
+
 Avec --depot, l'etat du compte est relu dans le dossier avant de commencer et
-enregistre apres chaque journee : relancer la commande sur les jours suivants
-reprend la ou le compte en etait, avec le meme profil, la meme humeur et les
-memes quotas. Un jour deja vecu n'est pas rejoue.
+enregistre apres chaque journee, et le registre des sources publiees est tenu
+dans `<depot>/contenu/registre.json` : relancer la commande sur les jours
+suivants reprend la ou le compte en etait, avec le meme profil, la meme humeur,
+les memes quotas, et sans jamais republier une source. Un jour deja vecu n'est
+pas rejoue.
+
+Avec --comptes N, plusieurs comptes du meme modele avancent ensemble, date par
+date, sur la meme bibliotheque. La sortie devient un tableau des sources
+publiees par jour et par compte, suivi de la verification des deux regles :
+jamais deux fois la meme source sur un compte, jamais la meme source le meme
+jour sur deux comptes. --decalage J lance chaque compte J jours apres le
+precedent.
 
 La simulation passe par `derouler_journee`, la meme fonction que les tests : ce
 qu'on lit ici est exactement ce que les tests verifient.
@@ -42,27 +70,58 @@ from __future__ import annotations
 
 import argparse
 from collections import Counter
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from datetime import date, timedelta
 from pathlib import Path
 
 from insta_sender.compte.etat import EtatCompte, nouvel_etat
+from insta_sender.contenu.bibliotheque import (
+    Bibliotheque,
+    bibliotheque_fictive,
+    lire_bibliotheque,
+)
+from insta_sender.contenu.moulinette import MoulinetteSimulee
+from insta_sender.contenu.publicateur import PublicateurSimule
+from insta_sender.contenu.registre import RegistreDerivation, RegistreFichier, RegistreMemoire
+from insta_sender.contenu.source import SourceBibliotheque
 from insta_sender.persistance.depot import DepotComptes, DepotFichiers, charger_ou_creer
 from insta_sender.scenario.chargeur import charger_regles
 from insta_sender.scenario.personnalite import AjustementsJour, valeurs_traits
 from insta_sender.scenario.programme import JourEffectif
 from insta_sender.scenario.schema import ReglesWarmup
-from insta_sender.simulation.moteur import Evenement, Issue
-from insta_sender.simulation.parcours import derouler_journee
+from insta_sender.simulation.cout import CoutJournee, cumuler, estimer_cout
+from insta_sender.simulation.flotte import simuler_modele
+from insta_sender.simulation.moteur import (
+    ACTIVITE_PUBLICATION,
+    ACTIVITE_STATS,
+    Evenement,
+    Issue,
+)
+from insta_sender.simulation.parcours import (
+    ChaineContenu,
+    JourneeSimulee,
+    PublicationSimulee,
+    derouler_journee,
+)
 
 FICHIER_REGLES = Path(__file__).resolve().parent.parent / "regles" / "warmup_client.yaml"
+REGISTRE_DANS_LE_DEPOT = Path("contenu") / "registre.json"
+"""Dans un sous-dossier : le depot liste les `*.json` de sa racine comme des comptes."""
 
 LARGEUR = 92
 _JOURS_FR = ["lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche"]
 
-# Issues affichees par defaut : capacite non debloquee et quota atteint. Gardes
-# fausses, delais non ecoules et tirages defavorables attendent l'option --tout.
-_ISSUES_UTILES = {Issue.FAITE, Issue.SANS_CAPACITE, Issue.QUOTA_SATURE}
+# Issues affichees par defaut : capacite non debloquee, quota atteint et
+# publication sans source. Gardes fausses, delais non ecoules et tirages
+# defavorables attendent l'option --tout.
+_ISSUES_UTILES = {
+    Issue.FAITE,
+    Issue.SANS_CAPACITE,
+    Issue.QUOTA_SATURE,
+    Issue.SANS_SOURCE,
+    Issue.NON_EMISE,
+    Issue.RIEN_A_CONSULTER,
+}
 
 _CAPACITES_ENGAGEANTES = {
     "aimer_contenu",
@@ -109,6 +168,57 @@ def titre(texte: str, caractere: str = "=") -> None:
 
 def _signes(valeurs: dict[str, float]) -> str:
     return ", ".join(f"{nom} {valeur:+.2f}" for nom, valeur in valeurs.items())
+
+
+def _est_publication(evenement: Evenement) -> bool:
+    return evenement.activite == ACTIVITE_PUBLICATION
+
+
+def _est_intercale(evenement: Evenement) -> bool:
+    """Une publication ou une visite du profil pour les stats : marquees `>>`."""
+    return evenement.activite in (ACTIVITE_PUBLICATION, ACTIVITE_STATS)
+
+
+# ---------------------------------------------------------------------------
+# Chaine de contenu
+# ---------------------------------------------------------------------------
+
+
+def construire_chaine(
+    regles: ReglesWarmup,
+    modele: str,
+    bibliotheque: Bibliotheque,
+    registre: RegistreDerivation,
+) -> ChaineContenu:
+    """Assemble la source, la moulinette et le publicateur simules autour d'un registre."""
+    if regles.publication is None:
+        raise SystemExit("les regles n'ont pas de section publication")
+    return ChaineContenu(
+        modele=modele,
+        source=SourceBibliotheque(
+            bibliotheque,
+            registre,
+            MoulinetteSimulee(),
+            regles.publication.sources,
+        ),
+        publicateur=PublicateurSimule(),
+    )
+
+
+def _decrire_media(publication: PublicationSimulee) -> str:
+    """La source d'une publication, sa legende et le nombre de photos d'un carrousel."""
+    source = publication.media.source
+    texte = source.identifiant
+    if source.legende:
+        texte += f' "{source.legende}"'
+    if len(publication.media.fichiers) > 1:
+        texte += f" ({len(publication.media.fichiers)} photos)"
+    return texte
+
+
+# ---------------------------------------------------------------------------
+# Affichage d'un compte
+# ---------------------------------------------------------------------------
 
 
 def afficher_profil(regles: ReglesWarmup, etat: EtatCompte) -> None:
@@ -175,12 +285,70 @@ def afficher_entete_jour(
         )
     print(f"   budget          : {minutes:.1f} min reparties en {nb_sessions} sessions")
     print(f"   actions uniques : {', '.join(jour.actions_uniques) or '(aucune)'}")
-    print(f"   publications    : {', '.join(jour.publications) or '(aucune)'}")
     engageantes = sorted(jour.capacites & _CAPACITES_ENGAGEANTES)
     print(
         f"   capacites       : {len(jour.capacites)} debloquees, "
         f"dont engageantes : {', '.join(engageantes) or 'aucune'}"
     )
+
+
+def afficher_publications(journee: JourneeSimulee, signature_veille: str | None) -> None:
+    """Imprime le placement du jour : publications, consultations des stats, allongements.
+
+    Pour chaque publication, la session, la minute visee, sa duree, et la
+    consommation exigee avant et apres. Pour chaque consultation, ce qu'elle va
+    lire. Puis ce que publier a coute en minutes, et ce qui n'a pas pu etre place.
+    """
+    placement = journee.placement
+    if not placement.publications:
+        print("   publications    : (aucune)")
+    else:
+        print(
+            f"   publications    : {len(placement.publications)} prevues,"
+            f" repartition {placement.signature}"
+        )
+    for prevue in placement.publications:
+        epinglee = "   epinglee a la une" if prevue.a_la_une else ""
+        print(
+            f"     rang {prevue.rang}  {prevue.type.value:<16}"
+            f" session {prevue.session + 1}  vise {horloge(prevue.minute_visee)[:5]}"
+            f"  ~{prevue.duree_s:3.0f} s  scroll {prevue.avant_min:.1f} min avant,"
+            f" {prevue.apres_min:.1f} apres{epinglee}"
+        )
+    if signature_veille and placement.publications:
+        print(f"     la veille     : {signature_veille}")
+    for consultation in placement.consultations:
+        cibles = [f"rang {r}" for r in consultation.cibles_du_jour]
+        cibles += [f"{r.type.value} du {r.date.isoformat()}" for r in consultation.reportees]
+        print(
+            f"   stats           : session {consultation.session + 1}"
+            f"  vise {horloge(consultation.minute_visee)[:5]}  ~{consultation.duree_s:3.0f} s"
+            f"  lit {', '.join(cibles)}"
+        )
+    for expiree in placement.expirees:
+        print(
+            f"   stats expirees  : {expiree.type.value} du {expiree.date.isoformat()},"
+            " ses vues ne se lisent plus"
+        )
+    if placement.minutes_ajoutees > 0:
+        par_session = ", ".join(
+            f"session {index + 1} +{minutes:.1f}"
+            for index, minutes in sorted(placement.allongements.items())
+            if minutes > 0
+        )
+        print(
+            f"   ALLONGEMENT     : +{placement.minutes_ajoutees:.1f} min pour publier"
+            f" ({par_session}), facturees"
+        )
+    elif placement.minutes_deplacees > 0:
+        print(
+            f"   redistribution  : {placement.minutes_deplacees:.1f} min deplacees vers les"
+            " sessions qui publient, budget inchange"
+        )
+    for non_placee in placement.non_placees:
+        print(f"   NON PLACEE      : {non_placee.type.value}, n'aura pas lieu aujourd'hui")
+    if placement.repetition_relachee:
+        print("   ATTENTION : repartition de la veille reprise, faute d'autre tirage possible")
 
 
 def afficher_session(
@@ -191,8 +359,13 @@ def afficher_session(
     duree: float,
     journal: Sequence[Evenement],
     tout: bool,
+    medias: Iterator[PublicationSimulee] | None = None,
 ) -> None:
-    """Imprime le deroule d'une session."""
+    """Imprime le deroule d'une session.
+
+    `medias` rend, dans l'ordre, les publications emises de la journee avec leur
+    source : il avance a chaque publication faite, d'une session a la suivante.
+    """
     print()
     print(f"  SESSION {index + 1}/{total}   {creneau:<11} {horaire}   ({duree:.1f} min)")
 
@@ -200,6 +373,9 @@ def afficher_session(
 
     for evenement in (e for e in journal if tout or e.issue in _ISSUES_UTILES):
         marge = "  " * evenement.profondeur
+        libelle = evenement.libelle
+        if _est_intercale(evenement):
+            libelle = f">> {libelle}"
         if evenement.issue is Issue.FAITE:
             if not evenement.temps_consomme:
                 # La valeur decrit le contenu, pas le temps passe dessus.
@@ -208,23 +384,26 @@ def afficher_session(
             else:
                 duree_txt = f"{evenement.duree_s:5.1f}s" if evenement.duree_s else "      "
                 detail = f"  [{evenement.detail}]" if evenement.detail else ""
+            if _est_publication(evenement) and medias is not None:
+                publication = next(medias, None)
+                if publication is not None:
+                    detail += f"  {_decrire_media(publication)}"
             print(
                 f"    {horloge(evenement.minute)}  {evenement.activite:<20}"
-                f" {marge}{evenement.libelle:<26} {duree_txt}{detail}"
+                f" {marge}{libelle:<26} {duree_txt}{detail}"
             )
         elif evenement.issue in (Issue.SANS_CAPACITE, Issue.QUOTA_SATURE):
             # Une capacite non debloquee, ou un quota atteint, se represente a
             # chaque iteration de la boucle. Un plafond de repost a zero le jour
             # meme en produisait une ligne par reel. On les reporte en fin de
             # session, avec leur nombre, plutot que de noyer le fil.
-            libelle = evenement.libelle
             if evenement.issue is Issue.QUOTA_SATURE:
                 libelle = f"{libelle} ({evenement.detail})"
             reportes[(evenement.activite, libelle, evenement.issue)] += 1
         else:
             print(
                 f"    {horloge(evenement.minute)}  {evenement.activite:<20}"
-                f" {marge}{evenement.libelle:<26}   . {evenement.issue.value}"
+                f" {marge}{libelle:<26}   . {evenement.issue.value}"
                 f"{' : ' + evenement.detail if evenement.detail else ''}"
             )
 
@@ -232,10 +411,27 @@ def afficher_session(
         print(f"    {'':8}  {activite:<20} {libelle:<26}   . {issue.value}, {nombre} fois")
 
     faites = Counter(e.libelle for e in journal if e.issue is Issue.FAITE)
-    bilan = ", ".join(
-        f"{faites[action]} {nom}" for nom, action in _BILAN.items() if faites[action]
+    morceaux = [f"{faites[action]} {nom}" for nom, action in _BILAN.items() if faites[action]]
+    publiees = sum(1 for e in journal if _est_publication(e) and e.issue is Issue.FAITE)
+    if publiees:
+        morceaux.append(f"{publiees} publication{'s' if publiees > 1 else ''}")
+    if any(e.activite == ACTIVITE_STATS and e.issue is Issue.FAITE for e in journal):
+        morceaux.append("stats consultees")
+    print(f"    ---- bilan : {', '.join(morceaux)}")
+
+
+def afficher_cout(cout: CoutJournee) -> None:
+    """Imprime le cout d'une journee, en minutes facturees et en dollars."""
+    ajout = (
+        f", dont +{cout.minutes_ajoutees_publication:.1f} pour publier"
+        if cout.minutes_ajoutees_publication > 0
+        else ""
     )
-    print(f"    ---- bilan : {bilan}")
+    print()
+    print(
+        f"  ---- cout : {cout.minutes_facturees:.1f} min facturees{ajout},"
+        f" {cout.minutes_allumage:.0f} d'allumage, soit {cout.cout_usd:.3f} $"
+    )
 
 
 def simuler(
@@ -245,6 +441,7 @@ def simuler(
     debut: date,
     tout: bool,
     depot: DepotComptes | None,
+    contenu: ChaineContenu | None = None,
 ) -> None:
     """Deroule les journees demandees pour un compte et imprime tout."""
     titre(f"COMPTE {etat.identifiant}   graine {etat.graine}")
@@ -252,18 +449,31 @@ def simuler(
         f" regles : {regles.meta.nom} v{regles.meta.version},"
         f" interface {regles.meta.langue_interface}"
     )
+    if contenu is None:
+        print(" medias : aucun, seul le temps passe a publier est simule")
+    else:
+        print(f" medias : modele {contenu.modele}, sources tirees dans la bibliotheque")
     afficher_profil(regles, etat)
     minutes_max = regles.rupture.minutes_max if regles.rupture else None
     fin_warmup = max(jour.jour for jour in regles.programme)
 
     totaux: Counter[str] = Counter()
+    publications: Counter[str] = Counter()
+    epinglees = 0
+    sans_source = 0
+    sources: set[str] = set()
+    releves = 0
     minutes_cumulees = 0.0
+    couts: list[CoutJournee] = []
 
     for numero in sorted(set(jours_voulus)):
         if etat.dernier_jour is not None and numero <= etat.dernier_jour:
             print(f"\n JOUR {numero} deja vecu selon le depot : non rejoue.")
             continue
-        journee = derouler_journee(regles, etat, numero, debut + timedelta(days=numero))
+        signature_veille = etat.signature_publications
+        journee = derouler_journee(
+            regles, etat, numero, debut + timedelta(days=numero), contenu
+        )
         if depot is not None:
             depot.enregistrer(etat)
 
@@ -301,7 +511,9 @@ def simuler(
         if actifs:
             plafonds = ", ".join(f"{nom} <= {journee.quotas.plafond(nom)}" for nom in actifs)
             print(f"   quotas du jour  : {plafonds}")
+        afficher_publications(journee, signature_veille)
 
+        medias = iter(journee.publications) if contenu is not None else None
         for simulee in journee.sessions:
             session = simulee.session
             afficher_session(
@@ -312,8 +524,22 @@ def simuler(
                 session.duree_minutes,
                 simulee.journal,
                 tout,
+                medias,
             )
-        totaux.update(e.libelle for e in journee.evenements() if e.issue is Issue.FAITE)
+        evenements = list(journee.evenements())
+        totaux.update(e.libelle for e in evenements if e.issue is Issue.FAITE)
+        for evenement in (e for e in evenements if _est_publication(e)):
+            if evenement.issue is Issue.SANS_SOURCE:
+                sans_source += 1
+            elif evenement.issue is Issue.FAITE:
+                publications[evenement.libelle] += 1
+                epinglees += "a la une" in evenement.detail
+        sources.update(p.media.source.identifiant for p in journee.publications)
+        releves += sum(len(c.rangs_du_jour) + len(c.reportees) for c in journee.consultations)
+        if regles.facturation is not None:
+            cout = estimer_cout(journee, regles.facturation)
+            couts.append(cout)
+            afficher_cout(cout)
 
     print()
     titre("TOTAL SUR LA PERIODE", "=")
@@ -321,8 +547,126 @@ def simuler(
         if totaux[action]:
             print(f"   {action:<26} {totaux[action]:>5}")
     print(f"   {'minutes cumulees':<26} {minutes_cumulees:>5.0f}")
+    for libelle, nombre in sorted(publications.items()):
+        print(f"   {libelle:<26} {nombre:>5}")
+    if epinglees:
+        print(f"   {'stories epinglees a la une':<26} {epinglees:>5}")
+    if sans_source:
+        print(f"   {'publications sans source':<26} {sans_source:>5}")
+    if contenu is not None and publications:
+        print(f"   {'sources distinctes':<26} {len(sources):>5}")
+    if releves:
+        print(f"   {'stats consultees':<26} {releves:>5}")
+    if couts:
+        total = cumuler(couts)
+        print()
+        print("   COUT ESTIME, en minutes GeeLark facturees")
+        print(f"   {'budget prevu':<34} {total.minutes_prevues:>7.1f}")
+        print(f"   {'ajoutees pour publier':<34} {total.minutes_ajoutees_publication:>7.1f}")
+        print(f"   {'depassement d une action en cours':<34} {total.minutes_depassement:>7.1f}")
+        allumage = f"allumage, {total.sessions} sessions"
+        print(f"   {allumage:<34} {total.minutes_allumage:>7.1f}")
+        print(
+            f"   {'total':<34} {total.minutes_facturees:>7.1f}"
+            f"   soit {total.cout_usd:.3f} $, dont {total.cout_publication_usd:.3f} $"
+            " pour les minutes ajoutees"
+        )
     if depot is not None:
         print(f"   etat enregistre dans le depot, dernier jour vecu : {etat.dernier_jour}")
+
+
+# ---------------------------------------------------------------------------
+# Plusieurs comptes d'un modele
+# ---------------------------------------------------------------------------
+
+
+def simuler_flotte(
+    regles: ReglesWarmup,
+    identifiants: list[str],
+    jours_voulus: list[int],
+    debut: date,
+    decalage: int,
+    contenu: ChaineContenu,
+) -> None:
+    """Deroule plusieurs comptes d'un modele ensemble et imprime les sources publiees.
+
+    Une ligne par date, une colonne par compte. Chaque publication s'ecrit avec la
+    lettre de son type, P, M, L, R ou C, et le rang de sa source dans la
+    bibliotheque ; un tiret signale une publication restee sans source.
+    """
+    debuts = {
+        identifiant: debut + timedelta(days=rang * decalage)
+        for rang, identifiant in enumerate(identifiants)
+    }
+    assert regles.publication is not None
+    titre(f"FLOTTE DU MODELE {contenu.modele}   {len(identifiants)} comptes")
+    for identifiant in identifiants:
+        print(f"   {identifiant:<20} jour 0 le {debuts[identifiant].isoformat()}")
+    print()
+    print(
+        "   "
+        + ", ".join(f"{p.lettre} {t.value}" for t, p in regles.publication.types.items())
+        + ","
+    )
+    print("   suivi du rang de la source dans la bibliotheque ; * epinglee a la une")
+
+    lettres = {t: p.lettre for t, p in regles.publication.types.items()}
+    par_date: dict[date, dict[str, str]] = {}
+    publiees: list[tuple[str, date, str]] = []
+    sans_source: Counter[str] = Counter()
+    for journee in simuler_modele(regles, debuts, jours_voulus, contenu):
+        morceaux = []
+        for publication in journee.publications:
+            rang = publication.media.source.identifiant.rsplit("/", 1)[-1]
+            etoile = "*" if publication.prevue.a_la_une else ""
+            morceaux.append(f"{lettres[publication.prevue.type]}{rang}{etoile}")
+            publiees.append(
+                (journee.compte, journee.date, publication.media.source.identifiant)
+            )
+        manques = sum(1 for e in journee.evenements() if e.issue is Issue.SANS_SOURCE)
+        sans_source[journee.compte] += manques
+        morceaux.extend("-" * manques)
+        par_date.setdefault(journee.date, {})[journee.compte] = " ".join(morceaux)
+
+    largeur = max(18, *(len(c) for ligne in par_date.values() for c in ligne.values()))
+    print()
+    print(f"   {'date':<11}" + "".join(f" {i[-largeur:]:<{largeur}}" for i in identifiants))
+    for jour_calendaire in sorted(par_date):
+        ligne = par_date[jour_calendaire]
+        print(
+            f"   {jour_calendaire.isoformat():<11}"
+            + "".join(f" {ligne.get(i, ''):<{largeur}}" for i in identifiants)
+        )
+
+    deux_fois = sum(n - 1 for n in Counter((c, s) for c, _, s in publiees).values() if n > 1)
+    meme_jour = sum(n - 1 for n in Counter((j, s) for _, j, s in publiees).values() if n > 1)
+    print()
+    titre("VERIFICATION", "=")
+    print(f"   {'publications':<44} {len(publiees):>5}")
+    print(f"   {'sources distinctes':<44} {len({s for _, _, s in publiees}):>5}")
+    print(f"   {'meme source deux fois sur un compte':<44} {deux_fois:>5}")
+    print(f"   {'meme source le meme jour sur deux comptes':<44} {meme_jour:>5}")
+    print(f"   {'publications sans source':<44} {sum(sans_source.values()):>5}")
+
+
+# ---------------------------------------------------------------------------
+# Point d'entree
+# ---------------------------------------------------------------------------
+
+
+def _registre(depot_dossier: str | None, identifiants: list[str]) -> RegistreDerivation:
+    """Le registre du depot s'il y en a un, sinon un registre en memoire."""
+    if depot_dossier is None:
+        return RegistreMemoire()
+    registre = RegistreFichier(Path(depot_dossier) / REGISTRE_DANS_LE_DEPOT)
+    connus = set(DepotFichiers(depot_dossier).identifiants()) | set(identifiants)
+    orphelins = sorted({e.compte for e in registre.entrees()} - connus)
+    if orphelins:
+        print(
+            " ATTENTION : le registre cite des comptes absents du depot :"
+            f" {', '.join(orphelins)}. Les sources qu'ils ont recues restent comptees."
+        )
+    return registre
 
 
 def principal() -> None:
@@ -337,7 +681,7 @@ def principal() -> None:
     analyseur.add_argument(
         "--depot",
         default=None,
-        help="dossier ou relire et enregistrer l'etat du compte, un JSON par compte",
+        help="dossier ou relire et enregistrer l'etat du compte et le registre des sources",
     )
     analyseur.add_argument(
         "--tout",
@@ -347,22 +691,76 @@ def principal() -> None:
             " et les tirages defavorables"
         ),
     )
+    analyseur.add_argument("--modele", default="modele_a", help="modele du compte")
+    analyseur.add_argument(
+        "--bibliotheque",
+        default=None,
+        help="dossier <modele>/<type>/<source>/ ; par defaut, une bibliotheque fictive",
+    )
+    analyseur.add_argument(
+        "--sans-medias",
+        action="store_true",
+        help="ne choisir aucune source, simuler seulement le temps passe a publier",
+    )
+    analyseur.add_argument(
+        "--comptes",
+        type=int,
+        default=1,
+        help="nombre de comptes du meme modele a derouler ensemble",
+    )
+    analyseur.add_argument(
+        "--decalage",
+        type=int,
+        default=0,
+        help="avec --comptes, jours entre le lancement de deux comptes",
+    )
     arguments = analyseur.parse_args()
+    if arguments.comptes > 1 and (arguments.depot or arguments.sans_medias):
+        analyseur.error("--comptes ne se combine ni avec --depot ni avec --sans-medias")
+    if arguments.comptes < 1:
+        analyseur.error("--comptes doit valoir au moins 1")
 
     regles = charger_regles(FICHIER_REGLES, profil=arguments.profil)
+    if regles.publication is None:
+        analyseur.error("les regles n'ont pas de section publication")
+    jours = [int(j) for j in arguments.jours.split(",")]
+    debut = date.fromisoformat(arguments.debut)
+    bibliotheque = (
+        lire_bibliotheque(arguments.bibliotheque, regles.publication.types)
+        if arguments.bibliotheque
+        else bibliotheque_fictive(arguments.modele, regles.publication.types)
+    )
+
+    if arguments.comptes > 1:
+        identifiants = [f"{arguments.compte}_{k + 1}" for k in range(arguments.comptes)]
+        contenu = construire_chaine(regles, arguments.modele, bibliotheque, RegistreMemoire())
+        simuler_flotte(regles, identifiants, jours, debut, arguments.decalage, contenu)
+        return
+
     depot = DepotFichiers(arguments.depot) if arguments.depot else None
     etat = (
         charger_ou_creer(depot, regles, arguments.compte)
         if depot is not None
         else nouvel_etat(regles, arguments.compte)
     )
+    contenu = (
+        None
+        if arguments.sans_medias
+        else construire_chaine(
+            regles,
+            arguments.modele,
+            bibliotheque,
+            _registre(arguments.depot, [etat.identifiant]),
+        )
+    )
     simuler(
         regles=regles,
         etat=etat,
-        jours_voulus=[int(j) for j in arguments.jours.split(",")],
-        debut=date.fromisoformat(arguments.debut),
+        jours_voulus=jours,
+        debut=debut,
         tout=arguments.tout,
         depot=depot,
+        contenu=contenu,
     )
 
 

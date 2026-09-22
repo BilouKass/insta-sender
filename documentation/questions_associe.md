@@ -234,3 +234,54 @@ savoir que cette limite existe.
 conclusion, et donc la vitesse à laquelle il peut apprendre.
 
 **9.8** Les légendes et les hashtags : tu les fournis avec les médias, ou le logiciel doit-il les écrire ?
+*Toujours sans réponse au 2026-09-21, et devenue bloquante : les posts du warmup ont une légende. Voir
+10.4.*
+
+---
+
+## 10. La publication pendant le warmup
+
+Ajoutée le 2026-09-21. Le compte publie pendant le warmup : un post et deux stories par jour de J3 à
+J11, les deux stories du jour 8 épinglées à la une, le premier reel au jour 11. Dix points restent
+à préciser. Pour la plupart, le logiciel applique un défaut en attendant ta réponse.
+
+**10.1** Au jour 11, le premier reel remplace-t-il le post du jour, ou s'y ajoute-t-il ?
+*Défaut :* il s'ajoute, donc un post photo et un reel ce jour-là.
+
+**10.2** Les deux stories quotidiennes continuent-elles le jour 11, et après le warmup ?
+*Défaut :* oui le jour 11, non après.
+
+**10.3** Après le warmup, « un carrousel + un reels pour commencer » : par jour, ou au total ?
+*Défaut :* par jour.
+
+**10.4** La petite description des posts : tu la fournis avec chaque photo, ou le logiciel l'écrit ?
+Et des hashtags ?
+*Défaut :* fournie avec la photo, sans hashtag.
+
+**10.5** Une musique sur les stories aussi, ou seulement sur les posts ?
+*Défaut :* seulement sur les posts.
+
+**10.6** Au jour 8, quelles stories épingler à la une, sous quels titres ? Et les stories des jours
+suivants, on les épingle aussi ?
+*Défaut :* les deux stories du jour 8, chacune dans sa story à la une, modèle et lifestyle, avec des
+titres que tu fournis pour chaque compte. Les jours suivants, rien n'est épinglé.
+
+**10.7** La photo de profil : ton protocole l'interdit au jour 0, puis ne dit plus quand la mettre.
+Quel jour ?
+*Pourquoi c'est important :* un compte qui publie neuf posts sans photo de profil détonne.
+*Défaut :* aucun. Il faut ta réponse.
+
+**10.8** Le temps passé à publier compte-t-il dans les 15 à 25 minutes du jour ?
+*Défaut :* oui. Chaque minute en plus est facturée par GeeLark.
+
+**10.9** Après le warmup, chaque compte publie un reel et un carrousel par jour, et ne republie jamais
+un média qu'il a déjà publié. Les comptes d'un même modèle peuvent se partager les médias, à des jours
+différents. Peux-tu fournir **au moins un reel et un carrousel neufs par modèle et par jour** ?
+*Pourquoi c'est important :* sans cela, les publications du maintien sont sautées faute de média.
+*Défaut :* aucun. Il faut ta réponse.
+
+**10.10** Tu demandes de scroller deux à quatre minutes avant chaque publication et une à trois après,
+et d'aller voir les stats dans la session suivante. Dans des sessions de quatre à sept minutes, ça ne
+tient pas toujours : deux jours sur trois, une session est allongée d'environ 2,4 minutes.
+*Pourquoi c'est important :* c'est à peu près 12 % de minutes GeeLark en plus, par compte.
+*Défaut :* on allonge, et le coût est affiché à part. Si c'est trop cher, on peut resserrer les marges.

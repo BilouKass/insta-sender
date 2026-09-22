@@ -129,26 +129,44 @@ insta_sender/
     plan_journee.py          budget de minutes du jour sous non-repetition, 2 a 4 sessions,
                              placement dans les creneaux de pointe penche par l'heure de pointe
                              du compte, plafond eleve le jour de rupture
+    placement_publications.py
+                             place les publications du jour et la consultation de leurs stats :
+                             2 a 4 min de scroll avant, 1 a 3 apres, ordre `precede` du YAML,
+                             jamais la repartition de la veille ; minutes deplacees a budget
+                             constant, puis sessions allongees si rien ne tient ; durees tirees
+                             d'avance
 
   compte/                                                           [ecrit]
     etat.py                  EtatCompte : identifiant, graine, profil, humeur, quatorze derniers
                              budgets, HistoriqueQuotas (deplace depuis simulation/moteur.py),
-                             dernier jour et derniere date ; vers_dict et depuis_dict ;
-                             nouvel_etat
+                             dernier jour et derniere date, repartition des publications de
+                             la veille ; vers_dict et depuis_dict ; nouvel_etat
 
   action/                                                           [a venir]
     action.py                interface : precondition, executer, post_condition
     navigation/              aller au feed, aux reels, a la recherche, a un profil
     consommation/            regarder un reel, boucler une video, remonter en arriere
     engagement/              suivre, aimer, aimer un commentaire, reagir a une story
-    profil/                  pseudo, username, passage en compte pro, bio, stories a la une
-    publication/             post, story, reel, carrousel
+    profil/                  pseudo, username, passage en compte pro, bio
+    publication/             post photo avec musique et legende, story et son epinglage a la
+                             une, reel, carrousel ; media pousse dans la galerie puis efface
     messagerie/              repondre a un commentaire, repondre a un DM
 
-  contenu/                                                          [a venir]
-    bibliotheque.py          medias par modele, etat consomme ou non, rotation
-    planificateur_posts.py   quoi publier quel jour, jamais deux fois le meme media
-    generateur_texte.py      legendes et reponses, contraintes dures, aucun lien
+  contenu/                                                          [ecrit, en JSON]
+    bibliotheque.py          Source, Bibliotheque : sources faites main par modele et par type,
+                             legendes fournies ; lire_bibliotheque depuis un dossier
+    moulinette.py            Protocol Moulinette, MoulinetteSimulee, MediaPret ; tirer_parametres
+                             derive de la graine du compte et de la source. La librairie ffmpeg
+                             de Baptiste n'est pas encore branchee
+    registre.py              registre de derivation : source, compte, type, date, parametres,
+                             issue, releves de stats ; liberer une source non publiee ;
+                             RegistreMemoire et RegistreFichier, un JSON pour le parc
+    source.py                SourceBibliotheque : jamais deux fois la meme source ni la meme
+                             legende sur un compte, jamais le meme jour sur deux comptes du
+                             modele ; rotation a partir d'un depart tire
+    publicateur.py           Protocol Publicateur, PublicateurSimule. PublicateurAppareil vivra
+                             dans action/publication/, en V3 bis
+    generateur_texte.py      reponses, et legendes si le client ne les fournit pas   [hors V1]
 
   orchestration/                                                    [a venir]
     planificateur.py         quel compte, quelle session, a quelle heure, sur quel telephone
@@ -174,7 +192,13 @@ insta_sender/
                              AjustementsJour (lois deplacees, logits decales, branches et
                              activites penchees, table de vitesse inclinee)
     parcours.py              derouler_journee : le seul pas quotidien, met l'EtatCompte a jour
-                             en place ; simuler_compte l'enchaine sur un etat neuf
+                             en place, place les publications et, avec une ChaineContenu, leur
+                             trouve une source et les publie ; simuler_compte l'enchaine sur un
+                             etat neuf
+    flotte.py                simuler_modele : plusieurs comptes d'un modele, date par date, sur
+                             un meme registre
+    cout.py                  estimer_cout : minutes facturees par origine, budget prevu, ajoutees
+                             pour publier, depassement, allumage ; cumuler
     lecture.py               contenus_du_journal : rattache like, enregistrement et repost
                              au contenu vu, avec sa surface
     variabilite.py           mesurer_flotte : part de variance due au compte, correlation d'un
@@ -183,15 +207,17 @@ insta_sender/
     rapport_simulation.py    histogrammes, quotas atteints, verification des regles  [a venir]
 
 regles/
-  warmup_client.yaml         le protocole J0..J11 encode, dix-sept sections dont personnalite
-                             et rupture
+  warmup_client.yaml         le protocole J0..J11 encode, dix-neuf sections dont personnalite,
+                             rupture, publication et facturation
   schema_regles.json         genere depuis le schema, pour l'autocompletion
 
 outils/
   demonstration_journee.py   seul demonstrateur : profil, humeur et jour de rupture du compte,
                              journees, sessions, actions faites, raisons des actions non faites
-                             (toutes avec --tout) ; --depot DOSSIER relit et enregistre l'etat
-                             entre deux lancements, un jour deja vecu n'est pas rejoue
+                             (toutes avec --tout), publications placees et leurs sources ;
+                             --depot DOSSIER relit et enregistre l'etat et le registre des
+                             sources entre deux lancements, un jour deja vecu n'est pas rejoue ;
+                             --bibliotheque, --sans-medias ; --comptes N pour un modele entier
   mesure_variabilite.py      ICC, autocorrelation a 1 et 7 jours, synchronie residuelle et
                              brute, identification d'une flotte simulee, part des comptes au
                              week-end, comptes simules en parallele
@@ -298,9 +324,12 @@ vitesse, trace complète en blob, paramètres ajustés. Voir `gestes.md`.
 
 **`donneur`** : personne enregistrée, paramètres de population ajustés. Un donneur réel ou synthétique.
 
-**`media`** : modèle, type, chemin, empreinte, état, compte et date de publication. L'empreinte empêche
-de republier deux fois le même fichier sur le même compte, et de publier le même fichier sur deux
-comptes qui pourraient se croiser.
+**`source`**, **`variante`**, **`publication`** : le registre de dérivation, révisé le 2026-09-21.
+Une source est un média fait main du client, avec sa légende ; une variante, son exemplaire transformé
+par la moulinette pour un compte ; une publication, ce qui a été publié, quand, par qui, et ce que la
+post-condition a relevé. Un compte ne reçoit jamais deux variantes de la même source, et deux comptes
+du même modèle ne publient jamais la même source le même jour. Schéma en section 3 de
+`specifications.md`.
 
 **`incident`** : compte, session, type, gravité, capture d'écran, dump. Alimente la quarantaine.
 
@@ -330,7 +359,11 @@ C'est le chemin critique du système. Chaque étape peut échouer et chaque éch
 7. **Exécution de l'arbre de comportement.** Les activités s'enchaînent selon la chaîne de Markov du
    plan de journée tant qu'il reste du temps, avec les ajustements du jour. Chaque action vérifie sa
    post-condition.
-8. **Publication** si le jour en prévoit une, placée à un moment non déterministe de la session.
+8. **Publications.** Pas une étape à part : le plan du jour les place dans les sessions, et l'arbre
+   de comportement les exécute entre deux activités de consommation, jamais deux d'affilée, le post
+   avant les stories. Le média est poussé dans la galerie juste avant, la publication vérifiée par
+   post-condition, puis le média effacé du téléphone. Une story à la une est une story du jour,
+   épinglée sur le profil juste après son partage. Règles en section 1 bis de `specifications.md`.
 9. **Relevé des statistiques** si le compte est en pro et si la fenêtre le prévoit.
 10. **Extinction du téléphone.** L'horloge s'arrête.
 11. **Écriture du journal**, mise à jour des quotas et des délais, avancement du jour de protocole, puis
@@ -377,10 +410,10 @@ par mois, ce qui est peu probable. Le mode à la minute avec extinction systéma
 Le client demande si GeeLark ne suffit pas. Réponse honnête, découpée.
 
 **Ce que GeeLark fait mieux que nous et qu'il faut lui laisser.**
-L'infrastructure, évidemment. Le premier login, déjà acté. Et surtout **la publication**, via leurs
-tâches de publication de reels et d'images. Publier est un parcours long, fragile, qui casse à chaque
-version, et qui n'a aucun besoin de cinématique humaine puisque personne ne regarde comment on tape sur
-un bouton d'envoi. Leur déléguer économise plusieurs semaines.
+L'infrastructure, évidemment. Le premier login, déjà acté. **Pas la publication**, tranché le
+2026-09-21. Leur API publie des reels, à partir de vidéos ou d'images, mais ni story ni story à la une,
+et elle ne choisit pas la musique dans les suggestions. Sa tâche de reel tournerait hors de nos
+sessions, donc hors de nos règles de placement et hors du budget du jour. Notre exécuteur publie tout.
 
 **Ce que GeeLark ne peut pas faire.**
 Leur moteur RPA est strictement sans code, et son aléatoire se réduit à de l'uniforme et à du Bernoulli à
@@ -391,9 +424,10 @@ phrases n'est exprimable dans leur éditeur. Le calendrier J0 à J11 avec action
 plus.
 
 **La frontière retenue.**
-GeeLark porte l'infrastructure, le login et la publication. Notre moteur porte le calendrier, la
-navigation, la consommation, l'engagement et toute la variabilité. C'est aussi la frontière la moins
-risquée : si leur RPA de publication change, nous perdons une fonction, pas le système.
+GeeLark porte l'infrastructure et le login. Notre moteur porte le calendrier, la navigation, la
+consommation, l'engagement, la publication et toute la variabilité. Le prix à payer : le parcours de
+publication, long et fragile d'une version d'Instagram à l'autre, est à nous. C'est le seul moyen de
+publier au milieu d'une session, jamais à la suite, avec une musique choisie comme un humain.
 
 ---
 

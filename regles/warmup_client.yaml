@@ -356,8 +356,9 @@ modeles_probabilite:
   # 20 a 30 % des reels regardes une fois le warmup installe. La premiere
   # redaction en aimait 2 a 3 %.
   #
-  # Vocabulaire : un CONTENU est soit une publication carree (photo, carrousel,
-  # video), soit un reel vertical. Les deux se rencontrent dans le fil, les
+  # Vocabulaire : un CONTENU est ce que publient les autres, soit un post carre
+  # du fil (photo, carrousel, video), soit un reel vertical. Une PUBLICATION est
+  # ce que le compte publie lui-meme, voir la section publication. Les deux se rencontrent dans le fil, les
   # reels ont en plus leur onglet. Les deux peuvent etre aimes, d'ou le nom
   # d'action `aimer_contenu` et non `aimer_publication`.
   #
@@ -553,7 +554,8 @@ contraintes:
     - {cle: heure_debut_session, mode: ecart_min, fenetre_jours: 1, ecart_min: 25.0}
     # Client : "jamais similaire entre les comptes".
     - {cle: cibles_abonnement, mode: disjoint, fenetre_jours: 7}
-    - {cle: media_publie, mode: disjoint, fenetre_jours: 30}
+    # La reutilisation des sources entre comptes est dans publication.sources :
+    # une disjonction sur trente jours interdisait de decliner une source.
 
 # ---------------------------------------------------------------------------
 # Politique de selection des gestes. Aucune cinematique ici.
@@ -914,7 +916,7 @@ activites:
         iteration:
           sequence:
             # Quel format s'affiche. Les reels sont fortement pousses dans le
-            # fil, les publications carrees le sont moins.
+            # fil, les posts carres le sont moins.
             - choix_pondere:
                 branches:
                   - nom: reel_dans_le_fil
@@ -1135,8 +1137,10 @@ programme:
       - sauvegarder_contenu
       - naviguer_messages
     quotas_actifs: [follows_jour, likes_jour, sauvegardes_jour]
-    # Declarees, pas executees en V1 : aucun publicateur n'est encore ecrit.
-    publications: [post_du_jour, story_modele, story_lifestyle]
+    # Client : "Premier post egalement [...] ensuite mettre une storie modele,
+    # et une storie lifestyle". Placees dans les sessions par la section
+    # publication, executees par le moteur.
+    publications: {post: 1, story_modele: 1, story_lifestyle: 1}
 
   - jour: 4
     description: identique au jour 3, plus le repost et les notes musicales
@@ -1161,7 +1165,9 @@ programme:
   - jour: 8
     description: identique au jour 7, plus les stories a la une
     herite_de: 7
-    actions_uniques: [creer_stories_a_la_une]
+    # Une story a la une est une story publiee, puis epinglee sur le profil.
+    # Les deux stories du jour sont epinglees, chacune dans la sienne.
+    stories_a_la_une: {story_modele: 1, story_lifestyle: 1}
 
   - jour: 9
     herite_de: 8
@@ -1172,7 +1178,8 @@ programme:
   - jour: 11
     description: fin du warmup, publication du premier reel
     herite_de: 10
-    publications: [post_du_jour, story_modele, story_lifestyle, premier_reel]
+    # "post du premier reels" : un reel en plus du post et des deux stories.
+    publications_ajoutees: {reel: 1}
     marque_fin_warmup: true
 
 # ---------------------------------------------------------------------------
@@ -1183,10 +1190,82 @@ maintien:
   # Client : "grandement baisser voire arreter : partager reels, commenter
   # stories". Le repost est le partage retenu, il s'arrete donc ici.
   capacites_retirees: [republier_contenu, reagir_story]
-  # Declare pour les versions suivantes, non lu en V1.
-  publications_par_jour:
-    avant_1000_abonnes: [carrousel, reel]
-    apres_1000_abonnes: [reel_test, reel, reel]
+  # Client, 1.3 : "un carrousel + un reels pour commencer", lu par jour.
+  # Au-dela de mille abonnes, "reels d'essaies + 2 reels normaux par jours" :
+  # suppose les Insights, hors V1, donc non declare.
+  publications: {carrousel: 1, reel: 1}
+
+# ---------------------------------------------------------------------------
+# Publication : ce qui ne depend pas du jour. Section 1 bis des specifications.
+# ---------------------------------------------------------------------------
+publication:
+  # Ce qu'est chaque type. La liste des types est fermee, dans le code ; tout le
+  # reste se regle ici. Durees de depart, a mesurer sur telephone, comptees dans
+  # le budget du jour.
+  types:
+    post:
+      fichiers: [1, 1]
+      legende: requise            # client : "un seul post avec music petite description"
+      # Client : "Premier post [...] ensuite mettre une storie modele, et une storie lifestyle".
+      precede: [story_modele, story_lifestyle]
+      lettre: P
+      duree_s: {type: lognormale, mu: 4.1, sigma: 0.3, min: 30, max: 180}      # ~60 s
+    story_modele:
+      fichiers: [1, 1]
+      legende: interdite
+      epinglable: true
+      lettre: M
+      duree_s: {type: lognormale, mu: 3.2, sigma: 0.3, min: 12, max: 75}       # ~25 s
+    story_lifestyle:
+      fichiers: [1, 1]
+      legende: interdite
+      epinglable: true
+      lettre: L
+      duree_s: {type: lognormale, mu: 3.2, sigma: 0.3, min: 12, max: 75}
+    reel:
+      fichiers: [1, 1]
+      legende: requise
+      lettre: R
+      duree_s: {type: lognormale, mu: 4.4, sigma: 0.3, min: 40, max: 200}      # ~80 s
+    carrousel:
+      fichiers: [2, 10]
+      legende: requise
+      lettre: C
+      duree_s: {type: lognormale, mu: 4.5, sigma: 0.3, min: 45, max: 220}      # ~90 s
+  placement:
+    # Chaque publication tire sa session, poids proportionnel a sa duree, multiplie
+    # par cette penalite pour chaque publication que la session porte deja. Une
+    # regle dure "sessions differentes" mettait le post en premiere session tous
+    # les jours a trois sessions : le motif robotique que le client interdit.
+    penalite_meme_session: 0.35
+    # Client, 2026-09-22 : jamais la premiere chose, jamais la derniere, scroller
+    # deux a quatre minutes avant et une a trois apres, dans une session existante.
+    consommation_avant_min: {type: uniforme, bas: 2.0, haut: 4.0}
+    consommation_apres_min: {type: uniforme, bas: 1.0, haut: 3.0}
+    repartition_differente_de_la_veille: true
+    # Publier passe avant la duree de la session : si rien ne tient, la session est
+    # allongee, et les minutes ajoutees sont comptees a part dans le cout.
+    allongement_max_min: 8.0
+  sources:
+    ecart_min_jours_entre_comptes_du_modele: 1
+  duree_epinglage_s: {type: lognormale, mu: 3.0, sigma: 0.3, min: 10, max: 60}  # ~20 s
+  # Client, 2026-09-22 : dans la session d'apres, aller voir les stats de ce qu'on a
+  # publie, pour la remontee d'information. Une visite du profil par session.
+  consultation_stats:
+    types: [post, story_modele, story_lifestyle, reel, carrousel]
+    ouverture_profil_s: {type: lognormale, mu: 1.6, sigma: 0.3, min: 2, max: 12}   # ~5 s
+    par_publication_s: {type: lognormale, mu: 2.7, sigma: 0.35, min: 5, max: 45}   # ~15 s
+    consommation_avant_min: {type: uniforme, bas: 1.0, haut: 2.0}
+    consommation_apres_min: {type: uniforme, bas: 0.5, haut: 1.5}
+    # Les vues d'une story ne se lisent que 24 h apres sa publication.
+    delai_max_story_h: 24
+
+# ---------------------------------------------------------------------------
+# Facturation : pour l'estimation du cout, sans effet sur le comportement.
+# ---------------------------------------------------------------------------
+facturation:
+  prix_minute_usd: 0.007           # GeeLark, allumage compris
+  minutes_allumage_par_session: 1.0  # ordre de grandeur, a mesurer en V0
 
 # ---------------------------------------------------------------------------
 # Profils : surcharges nommees du jeu de regles

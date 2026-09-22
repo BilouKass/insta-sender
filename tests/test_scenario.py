@@ -14,6 +14,7 @@ from pathlib import Path
 
 import pytest
 from pydantic import ValidationError
+from ruamel.yaml import YAML
 
 from insta_sender.comportement.aleatoire import Aleatoire
 from insta_sender.compte.etat import HistoriqueQuotas
@@ -35,7 +36,13 @@ from insta_sender.scenario.programme import (
     resoudre_maintien,
     resoudre_programme,
 )
-from insta_sender.scenario.schema import ErreurRegles, Noeud, Quota, ReglesWarmup
+from insta_sender.scenario.schema import (
+    ErreurRegles,
+    Noeud,
+    Quota,
+    ReglesWarmup,
+    TypePublication,
+)
 from insta_sender.simulation.moteur import CompteurQuotas
 
 NEUTRE = AjustementsJour.neutre()
@@ -147,26 +154,166 @@ def test_chaque_action_unique_du_client_arrive_une_seule_fois(regles: ReglesWarm
         "definir_nom_utilisateur": 1,
         "passer_en_compte_professionnel": 2,
         "definir_bio": 6,
-        "creer_stories_a_la_une": 8,
     }
     for action, jour_attendu in attendues.items():
         jours = [n for n, j in resolus.items() if action in j.actions_uniques]
         assert jours == [jour_attendu], f"{action} sur les jours {jours}"
 
 
+def test_les_stories_a_la_une_sont_epinglees_le_jour_huit_seulement(
+    regles: ReglesWarmup,
+) -> None:
+    """Client, jour 8 : "mise en place des stories a la une".
+
+    Une story a la une est une story publiee puis epinglee sur le profil : les
+    deux stories du jour 8, jamais heritees par les jours suivants.
+    """
+    resolus = resoudre_programme(regles)
+    jours = [n for n, j in resolus.items() if j.stories_a_la_une]
+    assert jours == [8]
+    assert resolus[8].stories_a_la_une == (
+        TypePublication.STORY_MODELE,
+        TypePublication.STORY_LIFESTYLE,
+    )
+    assert set(resolus[8].stories_a_la_une) <= set(resolus[8].publications)
+
+
 def test_les_publications_sont_heritees(regles: ReglesWarmup) -> None:
     """Client : jour 4 exactement la meme chose que le jour 3, donc post compris."""
     resolus = resoudre_programme(regles)
-    assert resolus[3].publications == resolus[4].publications
-    assert "post_du_jour" in resolus[7].publications
-    assert "premier_reel" in resolus[11].publications
+    assert resolus[3].publications == resolus[4].publications == resolus[10].publications
+    assert resolus[3].publications == (
+        TypePublication.POST,
+        TypePublication.STORY_MODELE,
+        TypePublication.STORY_LIFESTYLE,
+    )
 
 
-def test_neuf_publications_entre_j3_et_j11(regles: ReglesWarmup) -> None:
+def test_le_premier_reel_s_ajoute_au_jour_onze(regles: ReglesWarmup) -> None:
+    """Client : "Jour 11 : Fin de warms up + post du premier reels"."""
+    resolus = resoudre_programme(regles)
+    assert Counter(resolus[11].publications) == {
+        TypePublication.POST: 1,
+        TypePublication.STORY_MODELE: 1,
+        TypePublication.STORY_LIFESTYLE: 1,
+        TypePublication.REEL: 1,
+    }
+    assert all(TypePublication.REEL not in resolus[n].publications for n in range(11))
+
+
+def test_neuf_posts_entre_j3_et_j11_et_rien_avant(regles: ReglesWarmup) -> None:
     """Recapitulatif du client : j3 a j11, un post par jour, soit 9 posts."""
     resolus = resoudre_programme(regles)
-    jours_avec_post = [n for n in range(3, 12) if "post_du_jour" in resolus[n].publications]
-    assert len(jours_avec_post) == 9
+    posts = Counter(t for jour in resolus.values() for t in jour.publications)
+    assert posts[TypePublication.POST] == 9
+    assert posts[TypePublication.STORY_MODELE] == posts[TypePublication.STORY_LIFESTYLE] == 9
+    assert all(not resolus[n].publications for n in range(3))
+
+
+def test_le_maintien_publie_un_carrousel_et_un_reel(regles: ReglesWarmup) -> None:
+    """Client, 1.3 : "un carrousel + un reels pour commencer", lu par jour."""
+    assert regles.maintien is not None
+    maintien = resoudre_maintien(resoudre_programme(regles), regles.maintien)
+    assert maintien.publications == (TypePublication.REEL, TypePublication.CARROUSEL)
+    assert not maintien.stories_a_la_une
+
+
+def test_une_story_a_la_une_sans_story_du_jour_est_refusee(brut: dict) -> None:
+    donnees = copy.deepcopy(brut)
+    jour_deux = next(j for j in donnees["programme"] if j["jour"] == 2)
+    jour_deux["stories_a_la_une"] = {"story_modele": 1}
+    erreurs = _valider(donnees)
+    assert any("publiee(s) ce jour-la" in e for e in erreurs), erreurs
+
+
+def test_on_n_epingle_pas_plus_de_stories_qu_on_n_en_publie(brut: dict) -> None:
+    """Un nombre, plus un type : deux stories modele a epingler pour une seule publiee."""
+    donnees = copy.deepcopy(brut)
+    jour_huit = next(j for j in donnees["programme"] if j["jour"] == 8)
+    jour_huit["stories_a_la_une"] = {"story_modele": 2}
+    erreurs = _valider(donnees)
+    assert any("2 story(s) a la une" in e for e in erreurs), erreurs
+
+
+def test_seul_un_type_epinglable_s_epingle_a_la_une(brut: dict) -> None:
+    donnees = copy.deepcopy(brut)
+    jour_huit = next(j for j in donnees["programme"] if j["jour"] == 8)
+    jour_huit["stories_a_la_une"] = {"post": 1}
+    erreurs = _valider(donnees)
+    assert any("n'est pas epinglable" in e for e in erreurs), erreurs
+
+
+def test_un_type_publie_mais_non_declare_est_refuse(brut: dict) -> None:
+    """Tout ce qui distingue un type vit dans publication.types : il doit y etre."""
+    donnees = copy.deepcopy(brut)
+    del donnees["publication"]["types"]["carrousel"]
+    erreurs = _valider(donnees)
+    assert any("type publie mais non declare 'carrousel'" in e for e in erreurs), erreurs
+
+
+def test_un_cycle_dans_precede_est_refuse(brut: dict) -> None:
+    donnees = copy.deepcopy(brut)
+    donnees["publication"]["types"]["story_modele"]["precede"] = ["post"]
+    erreurs = _valider(donnees)
+    assert any("precede forme un cycle" in e for e in erreurs), erreurs
+
+
+def test_un_maintien_sans_publications_declarees_est_refuse(brut: dict) -> None:
+    """Oublier la cle ne doit pas faire publier rien en silence : {} le dit explicitement."""
+    donnees = copy.deepcopy(brut)
+    del donnees["maintien"]["publications"]
+    erreurs = _valider(donnees)
+    assert any("maintien : publications non declarees" in e for e in erreurs), erreurs
+    donnees["maintien"]["publications"] = {}
+    assert not _valider(donnees)
+
+
+def test_un_profil_peut_changer_un_jour_du_programme(tmp_path: Path, brut: dict) -> None:
+    """`programme.8.x` vise le jour 8, pas la position 8 de la liste.
+
+    Un ajout au jour 9 est herite par le jour 10, comme une capacite ajoutee.
+    """
+    donnees = copy.deepcopy(brut)
+    donnees["profils"]["sans_une"] = {
+        "surcharges": {
+            "programme.8.stories_a_la_une": {"story_modele": 1},
+            "programme.9.publications_ajoutees": {"reel": 1},
+        }
+    }
+    chemin = tmp_path / "regles.yaml"
+    YAML(typ="rt").dump(donnees, chemin)
+    resolus = resoudre_programme(charger_regles(chemin, profil="sans_une"))
+    assert resolus[8].stories_a_la_une == (TypePublication.STORY_MODELE,)
+    assert TypePublication.REEL in resolus[9].publications
+    assert TypePublication.REEL in resolus[10].publications
+    assert TypePublication.REEL not in resolus[8].publications
+
+
+def test_une_surcharge_vers_un_chemin_faux_nomme_le_profil(tmp_path: Path, brut: dict) -> None:
+    donnees = copy.deepcopy(brut)
+    donnees["profils"]["faux"] = {"surcharges": {"programme.42.publications": {}}}
+    chemin = tmp_path / "regles.yaml"
+    YAML(typ="rt").dump(donnees, chemin)
+    with pytest.raises(ErreurRegles, match=r"profil 'faux' : chemin programme\.42"):
+        charger_regles(chemin, profil="faux")
+
+
+def test_un_type_de_publication_inconnu_est_refuse(brut: dict) -> None:
+    donnees = copy.deepcopy(brut)
+    jour_trois = next(j for j in donnees["programme"] if j["jour"] == 3)
+    jour_trois["publications"] = {"post_du_jour": 1}
+    with pytest.raises(ValidationError):
+        ReglesWarmup.model_validate(donnees)
+
+
+def test_la_disjonction_des_medias_a_disparu(brut: dict) -> None:
+    """La reutilisation des sources vit dans publication.sources, plus dans les contraintes."""
+    donnees = copy.deepcopy(brut)
+    donnees["contraintes"]["decorrelation_flotte"].append(
+        {"cle": "media_publie", "mode": "disjoint", "fenetre_jours": 30}
+    )
+    erreurs = _valider(donnees)
+    assert any("media_publie" in e for e in erreurs), erreurs
 
 
 def test_le_jour_onze_marque_la_fin(regles: ReglesWarmup) -> None:

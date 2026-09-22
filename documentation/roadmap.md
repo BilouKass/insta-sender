@@ -4,6 +4,9 @@ Révisée le 2026-09-11 après la réponse du client. La version précédente su
 reprenait les comptes après le warmup. Le client demande l'inverse, une automatisation complète, ce qui
 ajoute la publication, la création de comptes et le texte généré au périmètre.
 
+Révisée le 2026-09-21 : la publication fait partie du warmup. Le gel du 2026-09-12 l'en avait
+sortie, sur un malentendu.
+
 Mainteneur unique. Les durées sont en semaines à temps partiel, à diviser par deux à plein temps.
 
 ---
@@ -13,24 +16,22 @@ Mainteneur unique. Les durées sont en semaines à temps partiel, à diviser par
 Les versions ci-dessous sont des étapes de construction. Ce que le client verra, ce sont ces quatre
 moments.
 
-**Périmètre gelé au 2026-09-12 : warmup seul.** La publication sort du périmètre et se réduit à un
-point de branchement : des interfaces spécifiées, et une implémentation inerte, encore à écrire, qui
-journalisera ce qu'elle aurait publié. Détail dans `conception/specifications.md`.
+**Périmètre révisé le 2026-09-21 : le warmup, publication comprise.** Le gel du 2026-09-12 avait
+sorti la publication du périmètre, sur un malentendu : le client publie dès le jour 3 de son
+protocole. Un post et deux stories par jour de J3 à J11, les stories à la une à J8, le premier reel à
+J11. Calendrier et règles en section 1 bis de `conception/specifications.md`.
 
 | Jalon | Ce qui marche | Versions nécessaires |
 |---|---|---|
 | **A** | Un compte réel déroule J0 à J2, pseudo et passage en pro compris | V0, V1, V2 |
-| **B** | Un compte réel déroule J0 à J11, publications journalisées mais non émises | + V3 |
+| **B** | Un compte réel déroule J0 à J11, publications comprises | + V3, V3 bis |
 | **C** | Même chose, avec une cinématique gestuelle crédible | + V4 |
 | **D** | Vingt comptes en parallèle, rapport du matin | + V5 |
 
 Le jalon A est atteignable sans corpus de gestes et sans publication. C'est le premier objectif.
 
-Ce que le gel du périmètre retire au protocole client : les neuf posts, les stories quotidiennes et le
-premier reel sont déclarés dans le programme, et seront journalisés mais pas émis une fois
-`PublicateurInactif` écrit. **Le jour 8 devient impossible**, puisque les stories à la une supposent des
-stories déjà publiées. J0, J1 et J2 restent complets. À dire au client
-plutôt qu'à lui faire découvrir à la démonstration.
+Le gel du 2026-09-12 retirait au protocole les neuf posts, les stories quotidiennes et le premier
+reel, et rendait le jour 8 impossible. Tout revient avec la révision du 2026-09-21.
 
 ---
 
@@ -51,9 +52,13 @@ rupture après le warmup, et un état qui survit à la journée, enregistré dan
 compte. Les cibles de variabilité sont dans `tests/test_variabilite.py`, les chiffres du jour se
 lisent avec `uv run python outils/mesure_variabilite.py`. Reste à écrire de V1 : la ligne de
 commande, et le dépôt SQLite derrière l'interface `DepotComptes` déjà en place. S'y ajoutent trois
-contraintes de non-répétition déclarées mais pas appliquées, et les interfaces de publication,
-spécifiées mais pas écrites. Le simulateur à dix mille comptes et ses histogrammes restent aussi à
-écrire. Détail en fin de section V1.
+contraintes de non-répétition déclarées mais pas appliquées. Le simulateur à dix mille comptes et ses
+histogrammes restent aussi à écrire. Détail en fin de section V1.
+
+La publication simulée est écrite depuis le 2026-09-21 : calendrier, placement des publications dans
+les sessions, bibliothèque de sources, registre de dérivation en JSON, choix de la source, moulinette
+et publicateur simulés, parc d'un modèle déroulé date par date. `tests/test_publication.py` et
+`tests/test_contenu.py` la vérifient.
 
 **Rappel du raisonnement, qui reste valable pour la suite : V1.** Le moteur de programme et le simulateur ne dépendent d'aucun
 téléphone, d'aucun compte GeeLark et d'aucun corpus. Et le simulateur transforme la prose du client en
@@ -135,8 +140,6 @@ visionnage. Détail en section 7 de `conception/format_regles.md`.
 - les contraintes de non-répétition restantes, sur le nombre de sessions, les abonnements par jour et
   la répartition des abonnements par créneau. Elles sont déclarées et validées au chargement, pas
   appliquées par le moteur ;
-- les interfaces de publication `SourceContenu`, `Moulinette`, `Publicateur` et `PublicateurInactif`.
-  Elles sont spécifiées dans `conception/specifications.md` mais pas écrites dans le code ;
 - le simulateur à dix mille comptes et ses histogrammes.
 
 ---
@@ -172,7 +175,33 @@ visionnage. Détail en section 7 de `conception/format_regles.md`.
 - Post-condition vérifiée sur chaque action engageante, parce qu'une limitation se manifeste souvent par
   un échec silencieux.
 
-**Sortie** : le jalon B. Un compte déroule J0 à J11, publications journalisées mais non émises.
+**Sortie** : un compte déroule J0 à J11, engagement compris. La publication vient en V3 bis.
+
+---
+
+## V3 bis. La publication du warmup
+
+*Prérequis : V2, la bibliothèque de sources du client et la moulinette. Effort : 3 à 4 semaines.*
+
+Ajoutée le 2026-09-21, quand la publication est revenue dans le warmup.
+
+- Envoi du média dans la galerie du téléphone, puis effacement après publication.
+- Post photo : galerie, musique choisie dans les suggestions, légende, partage. Post-condition : le
+  post apparaît dans la grille du profil.
+- Story modèle et story lifestyle, depuis la galerie. Post-condition : la story apparaît dans
+  l'anneau du compte.
+- Épinglage à la une au jour 8 : juste après le partage de la story, l'ajouter à une story à la
+  une sous le titre fourni. Post-condition : elle apparaît sous la bio.
+- Premier reel au jour 11 et carrousel du maintien, par notre exécuteur. Aucune tâche de publication
+  GeeLark, tranché le 2026-09-21.
+- `PublicateurAppareil` derrière l'interface `Publicateur` déjà écrite. Le placement, le registre et
+  le choix de la source sont écrits en V1 et ne bougent pas.
+- Branchement de la librairie ffmpeg de Baptiste derrière `Moulinette`.
+- Lecture des stats dans la session suivante : la perception lit vues, likes, commentaires, partages
+  et enregistrements sur le profil, et remplit les relevés que le simulateur laisse vides. Le
+  placement, le report au lendemain et le registre des relevés sont écrits depuis le 2026-09-22.
+
+**Sortie** : le jalon B. Un compte déroule J0 à J11, publications comprises, chacune vérifiée.
 
 ---
 
@@ -207,27 +236,22 @@ visionnage. Détail en section 7 de `conception/format_regles.md`.
 
 ---
 
-## V6. Hors périmètre V1 : publication, texte généré, régime permanent
+## V6. Hors périmètre V1 : texte généré, Insights, régime au-delà de mille abonnés
 
-*Prérequis : V5, et déblocage du périmètre par le client. Effort : 4 à 5 semaines.*
+*Prérequis : V5, et déblocage du périmètre par le client. Effort : 3 à 4 semaines.*
 
-Ce bloc est **hors périmètre V1**. Il est listé pour mémoire, parce que les interfaces sont
-spécifiées dès V1. Elles restent à écrire dans le code, au titre du travail restant de V1. Une fois
-écrites, l'activer consiste à substituer des implémentations, pas à réécrire.
+Ce bloc reste **hors périmètre V1**. La publication en est sortie le 2026-09-21 pour entrer dans
+V3 bis : elle fait partie du warmup.
 
-- Bibliothèque de sources faites main, moulinette ffmpeg fournie par Baptiste, registre de dérivation
-  qui enregistre routage et paramètres.
-- Publication des posts, stories, carrousels et reels, en déléguant à la RPA GeeLark.
-- Stories à la une au jour 8, qui redevient possible une fois les stories publiées.
 - Lecture des Insights.
 
 - Réponses aux commentaires reçus, sur les plus pertinents seulement.
 - Réponses rares aux messages, uniquement pour remercier, jamais de conversation longue.
 - Réactions courtes aux stories, à partir de J5.
-- Légendes des publications.
+- Légendes des publications, si le client ne les fournit pas avec ses médias.
 - Garde-fous durs : aucun lien, aucune mention de plateforme externe, longueur plafonnée, aucune relance.
-- Régime permanent : capacités retirées après le warmup, montée à deux reels par jour au-delà de mille
-  abonnés.
+- Régime au-delà de mille abonnés : reels d'essai, puis deux reels par jour si le compte performe. Il
+  suppose les Insights.
 
 ---
 
@@ -248,6 +272,6 @@ convertit jamais proprement en code piloté par des distributions, et le protoco
 détaillé pour être câblé. La tentation sera forte parce que le client veut aller vite, et c'est
 précisément pour cela que V1 doit venir avant.
 
-Réimplémenter la publication nous-mêmes en V3. C'est plusieurs semaines pour un parcours qui casse à
-chaque mise à jour, sans aucun gain de discrétion, puisque personne n'observe la cinématique d'un appui
-sur un bouton d'envoi.
+Déléguer la publication à GeeLark, même pour les reels. Tranché le 2026-09-21 : leur API ne publie ni
+story ni story à la une, ne choisit pas la musique dans les suggestions, et sa tâche tournerait hors de
+nos sessions, donc hors des règles de placement et du budget du jour. Notre exécuteur publie tout.

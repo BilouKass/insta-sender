@@ -50,6 +50,7 @@ files = [
     "insta_sender/compte",
     "insta_sender/persistance",
     "insta_sender/simulation",
+    "insta_sender/contenu",
 ]
 strict = true
 warn_unreachable = true

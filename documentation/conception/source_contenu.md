@@ -4,8 +4,9 @@ Mis à jour le 2026-09-15 après retour du client. Le contenu est **fait main** 
 modèle, puis passe dans une **moulinette** : une librairie construite sur ffmpeg, fournie par Baptiste,
 qui traite l'image pour que chaque exemplaire publié soit différent des autres.
 
-La publication reste hors du périmètre V1. Ce document fixe ce qui se branchera le jour où elle sera
-activée, pour que rien ne soit à reprendre.
+Révisé le 2026-09-21 : la publication fait partie du warmup. Un post et deux stories par jour de J3 à
+J11, le premier reel à J11, calendrier en section 1 bis de `specifications.md`. Ce document fixe
+d'où viennent les médias publiés.
 
 ---
 
@@ -47,13 +48,34 @@ flowchart LR
    du compte et de l'identifiant de la source. Deux comptes obtiennent donc deux jeux de paramètres
    différents, et le même compte retrouve toujours le même.
 4. La moulinette applique ces paramètres et produit la variante.
-5. Le publicateur la publie. En V1, ce rôle reviendra à `PublicateurInactif`, qui journalisera sans
-   rien émettre. Il est spécifié, pas encore écrit.
+5. Le publicateur la publie : notre exécuteur, pour tous les types, tranché le 2026-09-21. Dans le
+   simulateur, `PublicateurSimule` journalise sans rien émettre.
 6. Le registre enregistre la source, le compte, le jour, les paramètres et le résultat.
 
 Le tirage des paramètres reste chez nous pour une raison de principe. Le projet n'a qu'une source
 d'aléatoire, injectée et reproductible. Une librairie qui tirerait ses propres valeurs au hasard
 créerait une seconde source, invisible des tests et impossible à rejouer.
+
+Ce que la bibliothèque doit contenir, au minimum, pour le warmup d'un compte : 9 sources de post avec
+leur légende, 9 de story modèle, 9 de story lifestyle et 1 de reel, toutes distinctes. Avec 9 sources
+par type, jusqu'à neuf comptes du même modèle peuvent faire leur warmup en même temps. Au-delà, il
+faut une source de plus par type et par compte simultané. Le tableau de la question 9.2 de
+`questions_associe.md` ne comptait que les posts : les stories triplent le besoin en types, pas en
+volume, puisque la moulinette décline chaque source sur plusieurs comptes.
+
+Ces neuf sources ne suffisent que parce que le choix n'est pas un tirage au hasard à chaque
+publication. Mesuré le 2026-09-21 : un tirage glouton laissait des comptes sans source vers la fin du
+warmup, et il en fallait treize pour neuf comptes lancés le même jour. Le compte tire sa première
+source d'un type au hasard, puis prend la suivante dans la bibliothèque tant qu'elle est éligible. Des
+comptes lancés le même jour partent de sources forcément différentes et ne se rencontrent plus : c'est
+un carré latin. Contrepartie : ils parcourent les sources dans le même ordre, décalé d'un compte à
+l'autre, chaque exemplaire restant transformé par la moulinette.
+
+En maintien, le besoin ne s'arrête plus. Chaque compte publie chaque jour un reel et un carrousel qu'il
+n'a jamais publiés, et les comptes d'un modèle se partagent les sources à des jours différents. Après
+D jours de maintien, il faut au moins max(D, N) sources de reel et autant de carrousels, N étant le
+nombre de comptes du modèle en maintien. Autrement dit, **au moins un reel et un carrousel neufs par
+modèle et par jour**. Question 10.9 de `questions_associe.md`.
 
 ---
 
@@ -183,22 +205,32 @@ Et sous une dizaine de comptes, le mécanisme apprend trop lentement pour battre
 
 ## 8. Progression retenue
 
-V1 : les interfaces `SourceContenu` et `Moulinette` sont spécifiées dans ce document et dans
-`specifications.md`. `Publicateur` et `PublicateurInactif` le sont dans `specifications.md`. Aucune
-n'est encore écrite dans le code. `PublicateurInactif` est l'implémentation prévue pour V1 : il
-journalisera ce qui aurait été publié, sans rien émettre. Les écrire fait partie du travail restant de
-V1.
+Révisée le 2026-09-21, la publication étant revenue dans le warmup.
 
-Quand la publication sera activée, en V6 dans la feuille de route : bibliothèque de sources lue dans un
-dossier, moulinette appelée à la demande, registre avec paramètres. La sélection pilotée par les
-performances arrive en dernier, quand le parc est assez grand pour qu'elle apprenne quelque chose.
+V1, sans téléphone, **écrit le 2026-09-21** : bibliothèque de sources lue dans un dossier
+(`<modele>/<type>/<source>/`, avec `legende.txt`), registre de dérivation en JSON, tirage des
+paramètres, moulinette simulée, choix de la source, placement des publications dans le plan de
+journée, `PublicateurSimule`. Tout se teste hors ligne, dans `tests/test_contenu.py`.
+
+V3 bis, sur téléphone : publication réelle des posts, des stories et de leur épinglage à la une, des
+reels et des carrousels. Branchement de la librairie de Baptiste derrière `Moulinette`.
+
+La remontée d'information commence dans le registre, depuis le 2026-09-22. Dans la session qui suit
+une publication, le compte va voir ses chiffres ; chaque consultation ajoute un relevé à l'entrée de la
+variante publiée : vues, likes, commentaires, partages, enregistrements. En simulation les chiffres
+restent vides ; sur téléphone, la perception les remplira. `registre.releves(compte)` rend, par source,
+la suite des relevés : une courbe par publication, première matière de la sélection pilotée par les
+performances.
+
+La sélection pilotée par les performances arrive en dernier, en V6 avec les Insights, quand le parc
+est assez grand pour qu'elle apprenne quelque chose.
 
 ---
 
 ## 9. À préciser au moment de brancher la librairie
 
-Ces points relèvent de la librairie fournie par Baptiste. Ils ne bloquent rien avant l'activation de la
-publication.
+Ces points relèvent de la librairie fournie par Baptiste. Ils bloquent la publication réelle, V3 bis,
+pas le travail hors ligne de V1.
 
 - Sa forme : module Python, commande en ligne, ou suite de filtres ffmpeg à composer.
 - Les paramètres qu'elle expose, et leurs plages au-delà desquelles la qualité se dégrade visiblement.

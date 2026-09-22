@@ -14,21 +14,38 @@ ceux de conformite ne simulaient pas le meme compte.
 L'aleatoire de chaque journee derive de la graine du compte et de la date, jamais
 d'un generateur qui traverserait les jours : un compte repris depuis le depot
 deroule la meme suite qu'un compte simule d'une traite.
+
+Les publications du jour sont placees apres le decoupage en sessions, puis
+emises par le moteur entre deux activites. Sans `ChaineContenu`, seul le
+comportement est simule : le temps passe a publier, sans media. Avec elle, chaque
+publication recoit une source de la bibliotheque, reservee au registre avant les
+sessions, puis passe par le publicateur apres elles.
 """
 
 from __future__ import annotations
 
 from collections.abc import Iterable, Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, timedelta
 
 from insta_sender.comportement.aleatoire import Aleatoire, graine_session
 from insta_sender.compte.etat import EtatCompte, nouvel_etat
+from insta_sender.contenu.moulinette import MediaPret
+from insta_sender.contenu.publicateur import Publicateur, ResultatPublication
+from insta_sender.contenu.registre import ReleveStats
+from insta_sender.contenu.source import SourceContenu
 from insta_sender.scenario.personnalite import (
     AjustementsJour,
     ajustements_du_jour,
     avancer_humeur,
     intensite_rupture,
+)
+from insta_sender.scenario.placement_publications import (
+    AUCUNE_PUBLICATION,
+    PlacementJour,
+    PublicationAConsulter,
+    PublicationPrevue,
+    placer_publications,
 )
 from insta_sender.scenario.plan_journee import JourPlanifie, SessionPlanifiee, planifier_journee
 from insta_sender.scenario.programme import (
@@ -38,7 +55,30 @@ from insta_sender.scenario.programme import (
     resoudre_programme,
 )
 from insta_sender.scenario.schema import ReglesWarmup
-from insta_sender.simulation.moteur import CompteurQuotas, Evenement, MoteurSession
+from insta_sender.simulation.moteur import (
+    CompteurQuotas,
+    ConsultationEmise,
+    Evenement,
+    MoteurSession,
+)
+
+
+@dataclass(frozen=True)
+class ChaineContenu:
+    """Ce qu'il faut pour publier un vrai media : modele du compte, source, publicateur."""
+
+    modele: str
+    source: SourceContenu
+    publicateur: Publicateur
+
+
+@dataclass(frozen=True)
+class PublicationSimulee:
+    """Une publication du jour, son media et ce qu'en dit le publicateur."""
+
+    prevue: PublicationPrevue
+    media: MediaPret
+    resultat: ResultatPublication
 
 
 @dataclass(frozen=True)
@@ -65,6 +105,11 @@ class JourneeSimulee:
     quotas: CompteurQuotas | None
     sessions: tuple[SessionSimulee, ...]
     ajustements: AjustementsJour
+    placement: PlacementJour = AUCUNE_PUBLICATION
+    publications: tuple[PublicationSimulee, ...] = ()
+    """Vide sans `ChaineContenu` : aucun media n'a ete choisi."""
+    consultations: tuple[ConsultationEmise, ...] = ()
+    """Les visites du profil faites pour lire les stats, et ce qu'elles ont lu."""
 
     def evenements(self) -> Iterator[Evenement]:
         """Tous les evenements de la journee, dans l'ordre."""
@@ -73,14 +118,19 @@ class JourneeSimulee:
 
 
 def derouler_journee(
-    regles: ReglesWarmup, etat: EtatCompte, numero: int, date_jour: date
+    regles: ReglesWarmup,
+    etat: EtatCompte,
+    numero: int,
+    date_jour: date,
+    contenu: ChaineContenu | None = None,
 ) -> JourneeSimulee:
     """Deroule un jour du protocole pour un compte, et met son etat a jour.
 
     Dans l'ordre : l'humeur avance d'un jour, la rupture du jour est tiree si le
     compte est en maintien et que c'est son jour de repos, les ajustements du
-    jour sont calcules, la journee est planifiee puis deroulee session par
-    session. L'etat retient le budget, l'humeur, les quotas consommes et la date.
+    jour sont calcules, la journee est planifiee, ses publications placees, puis
+    elle est deroulee session par session. L'etat retient le budget, l'humeur,
+    les quotas consommes, la date et la repartition des publications.
 
     Raises:
         ErreurRegles: si le jour demande depasse le programme et qu'il n'existe
@@ -113,7 +163,39 @@ def derouler_journee(
         regles, alea_jour.derive("quotas"), jour=numero, historique=etat.quotas
     )
 
+    placement = placer_publications(
+        regles,
+        plan,
+        jour.publications,
+        jour.stories_a_la_une,
+        alea_jour.derive("publications"),
+        etat.signature_publications,
+        etat.stats_a_consulter,
+        date_jour,
+        regles.plans_journee[jour.plan_journee].duree_minimale_session_min,
+    )
+    if placement.signature is not None:
+        etat.signature_publications = placement.signature
+
+    # Les sources ne sont reservees que pour ce qui est place : une publication
+    # non placee n'a pas lieu, elle ne doit rien bloquer au registre.
+    medias: dict[int, MediaPret] = {}
+    if contenu is not None:
+        for prevue in placement.publications:
+            media = contenu.source.proposer(
+                etat.identifiant, contenu.modele, prevue.type, date_jour
+            )
+            if media is not None:
+                medias[prevue.rang] = media
+    sans_source = (
+        frozenset(p.rang for p in placement.publications) - set(medias)
+        if contenu is not None
+        else frozenset()
+    )
+
     sessions: list[SessionSimulee] = []
+    emises: list[PublicationPrevue] = []
+    consultations: list[ConsultationEmise] = []
     for session in plan.sessions:
         moteur = MoteurSession(
             regles,
@@ -122,12 +204,112 @@ def derouler_journee(
             quotas,
             ajustements,
         )
-        journal = moteur.derouler(session)
-        sessions.append(SessionSimulee(session, tuple(journal)))
+        # Publier passe avant la duree prevue : la session porte son allongement.
+        jouee = replace(
+            session,
+            duree_minutes=session.duree_minutes
+            + placement.allongements.get(session.index, 0.0),
+        )
+        journal = moteur.derouler(
+            jouee,
+            placement.de_la_session(session.index),
+            sans_source,
+            {p.rang for p in emises},
+        )
+        sessions.append(SessionSimulee(jouee, tuple(journal)))
+        emises.extend(moteur.publications_emises)
+        consultations.extend(moteur.consultations_emises)
+        if contenu is not None:
+            for element in moteur.elements_non_emis:
+                if isinstance(element, PublicationPrevue) and element.rang in medias:
+                    contenu.source.liberer(medias.pop(element.rang))
+
+    publications: list[PublicationSimulee] = []
+    if contenu is not None:
+        for prevue in emises:
+            media = medias[prevue.rang]
+            resultat = contenu.publicateur.publier(media, prevue)
+            contenu.source.marquer_publie(media, resultat)
+            publications.append(PublicationSimulee(prevue, media, resultat))
+        _noter_releves(contenu, etat.identifiant, date_jour, consultations, medias)
+    etat.stats_a_consulter = _a_consulter_ensuite(
+        regles, etat.stats_a_consulter, placement, emises, consultations, medias, date_jour
+    )
 
     return JourneeSimulee(
-        etat.identifiant, jour, date_jour, plan, quotas, tuple(sessions), ajustements
+        etat.identifiant,
+        jour,
+        date_jour,
+        plan,
+        quotas,
+        tuple(sessions),
+        ajustements,
+        placement,
+        tuple(publications),
+        tuple(consultations),
     )
+
+
+def _noter_releves(
+    contenu: ChaineContenu,
+    compte: str,
+    date_jour: date,
+    consultations: list[ConsultationEmise],
+    medias: dict[int, MediaPret],
+) -> None:
+    """Un releve par publication consultee : la remontee d'information.
+
+    Les chiffres restent vides en simulation. Une source que le registre ne
+    connait plus, un registre remplace entre deux lancements par exemple, est
+    sautee plutot que de faire echouer la journee.
+    """
+    for consultation in consultations:
+        sources = [
+            medias[r].source.identifiant for r in consultation.rangs_du_jour if r in medias
+        ]
+        sources += [r.source for r in consultation.reportees if r.source is not None]
+        for source in sources:
+            try:
+                contenu.source.noter_releve(source, compte, ReleveStats(date_jour))
+            except KeyError:
+                continue
+
+
+def _a_consulter_ensuite(
+    regles: ReglesWarmup,
+    deja_en_attente: list[PublicationAConsulter],
+    placement: PlacementJour,
+    emises: list[PublicationPrevue],
+    consultations: list[ConsultationEmise],
+    medias: dict[int, MediaPret],
+    date_jour: date,
+) -> list[PublicationAConsulter]:
+    """Ce qui reste a consulter apres la journee, pour la premiere session du lendemain.
+
+    Les publications emises que personne n'a consultees aujourd'hui, celles de la
+    derniere session d'abord, plus celles des jours precedents qu'aucune visite
+    n'a lues. Les stories dont les vues ne se lisent plus en sortent.
+    """
+    publication = regles.publication
+    if publication is None or publication.consultation_stats is None:
+        return []
+    consultables = set(publication.consultation_stats.types)
+    lues_du_jour = {r for c in consultations for r in c.rangs_du_jour}
+    lues_ou_expirees = [r for c in consultations for r in c.reportees]
+    lues_ou_expirees += list(placement.expirees)
+    restantes = [r for r in deja_en_attente if r not in lues_ou_expirees]
+    for prevue in emises:
+        if prevue.type in consultables and prevue.rang not in lues_du_jour:
+            media = medias.get(prevue.rang)
+            restantes.append(
+                PublicationAConsulter(
+                    type=prevue.type,
+                    date=date_jour,
+                    minute=prevue.minute_visee,
+                    source=media.source.identifiant if media is not None else None,
+                )
+            )
+    return restantes
 
 
 def simuler_compte(

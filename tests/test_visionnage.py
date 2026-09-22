@@ -197,8 +197,9 @@ def test_un_reel_long_vu_en_entier_est_plus_aime_qu_un_court(regles: ReglesWarmu
 #
 # Correction du 2026-09-12. Baptiste : "il y a un quiproquo sur les publications
 # et reels". Un REEL est vertical, il se boucle, et il apparait aussi bien dans
-# son onglet dedie que dans le fil. Une PUBLICATION est carree : photo, carrousel
-# ou video. Les deux peuvent etre aimes, d'ou l'action `aimer_contenu`.
+# son onglet dedie que dans le fil. Un POST du fil est carre : photo, carrousel
+# ou video. Les deux peuvent etre aimes, d'ou l'action `aimer_contenu`. Depuis le
+# 2026-09-21, "publication" designe ce que le compte publie lui-meme.
 # ---------------------------------------------------------------------------
 
 
@@ -218,11 +219,11 @@ def test_un_reel_se_rencontre_dans_les_deux_onglets(formats: Counter) -> None:
     assert formats["reel:fil"] > 0
 
 
-def test_une_publication_carree_ne_se_rencontre_que_dans_le_fil(formats: Counter) -> None:
+def test_un_post_carre_ne_se_rencontre_que_dans_le_fil(formats: Counter) -> None:
     """Baptiste : "quand tu scroll dans un reel tu n'as alors QUE des reels".
 
     L'onglet Reels et les resultats de recherche sont des files verticales
-    mono-format. Les publications carrees n'existent que dans le fil.
+    mono-format. Les posts carres n'existent que dans le fil.
     """
     for surface in ("reels", "recherche"):
         for format_carre in ("photo", "carrousel", "video"):

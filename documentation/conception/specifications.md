@@ -1,9 +1,13 @@
 # Spécifications. V1 warmup
 
-V1 désigne ici le périmètre warmup gelé, qui couvre V0 à V3 de la feuille de route.
+V1 désigne ici le périmètre warmup, qui couvre V0 à V3 bis de la feuille de route.
 
-Périmètre gelé au warmup. La publication sort du périmètre mais reste branchable, ce qui impose de
-définir ses interfaces maintenant et de livrer une implémentation inerte.
+**Révisé le 2026-09-21 : la publication fait partie du warmup.** Un malentendu avec le client avait
+fait croire que le compte ne publiait rien pendant le warmup, et la publication avait été sortie du
+périmètre le 2026-09-12. C'est faux : le client la programme dès le jour 3 de son protocole, et elle
+fait partie de ce qui installe le compte. Le compte publie un post et deux stories par jour de J3 à
+J11, épingle ses premières stories à la une à J8 et publie son premier reel à J11. Toutes ces
+publications passent par notre exécuteur. Calendrier et règles en section 1 bis.
 
 ---
 
@@ -36,8 +40,13 @@ définir ses interfaces maintenant et de livrer une implémentation inerte.
 - La note musicale à partir de J4 : une musique prise dans les suggestions d'Instagram, sans texte. Elle
   ne demande ni média du client ni génération de texte, c'est donc une action de warmup et non une
   publication.
-- Les actions uniques de profil réalisables sans publication : pseudo, nom d'utilisateur, passage en
-  compte professionnel, bio.
+- Les actions uniques de profil : pseudo et nom d'utilisateur à J1, passage en compte professionnel à
+  J2, bio à J6. Les textes viennent des données de profil fournies par le client pour chaque compte.
+- **La publication pendant le warmup** : un post, une story modèle et une story lifestyle par jour de J3
+  à J11, les stories du jour 8 épinglées à la une, le premier reel à J11, puis un carrousel et un reel
+  par jour en maintien. Calendrier et règles en section 1 bis.
+- **La source de contenu** : bibliothèque des sources faites main, moulinette ffmpeg fournie par
+  Baptiste, registre de dérivation. Détail dans `source_contenu.md`.
 - La perception : classification d'écran, catalogue de sélecteurs versionné, règles d'interruption.
 - Les gestes : trajectoires générées, pilote evdev ou repli, corpus et modèle de donneur.
 - L'orchestration : cycle de vie des téléphones, budget, incidents, file de travaux.
@@ -46,30 +55,231 @@ définir ses interfaces maintenant et de livrer une implémentation inerte.
 
 ### Hors périmètre, mais branché
 
-- **Publication** de posts, stories, carrousels et reels. Interfaces spécifiées en section 2,
-  implémentation inerte qui journalisera ce qu'elle aurait publié. Rien de cela n'est encore écrit dans
-  le code.
-- **Source de contenu** et **moulinette** de transformation, même traitement.
 - **Décorrélation de flotte**. Ses contraintes sont déclarées dans le fichier de règles mais pas
-  appliquées. Elles supposent un registre partagé entre comptes et relèvent de V5.
-- **Génération de texte** pour les réponses aux commentaires et aux messages.
+  appliquées. Elles supposent un registre partagé entre comptes et relèvent de V5. Une exception entre
+  dans le périmètre avec la publication : deux comptes du même modèle ne publient jamais la même source
+  le même jour. Sans elle, le parc publierait des jumeaux dès J3.
+- **Génération de texte** pour les réponses aux commentaires et aux messages, et pour les légendes si
+  le client ne les fournit pas. Par défaut, il les fournit avec ses médias.
 - **Lecture des Insights**. Le passage en compte professionnel est déclaré au jour 2 et sera exécuté.
   Rien ne sera lu en V1.
+- **Le rythme de publication au-delà de mille abonnés** : reels d'essai, puis deux reels par jour si le
+  compte performe. Il suppose de lire le nombre d'abonnés et les performances, donc les Insights. Le
+  rythme d'entrée en maintien, un carrousel et un reel par jour, est dans le périmètre.
 - **Création de comptes**. Un compte entre dans le système déjà créé et connecté.
 
-### Conséquence à assumer
+### Ce qui avait été retiré, et revient
 
-Sortir la publication ampute le protocole client de trois choses, et il faut le dire au client plutôt que
-de le découvrir à la démonstration.
+Le gel du 2026-09-12 retirait au protocole les neuf posts, les stories quotidiennes et le premier reel,
+et rendait le jour 8 impossible. Tout revient. Le jour 8 redevient possible : une story à la une est
+une story que le compte publie et qu'il épingle en plus sur son profil.
 
-| Élément du protocole | État en V1 |
-|---|---|
-| J3 à J11, un post par jour | déclaré, sera journalisé, non exécuté |
-| J3 à J11, stories quotidiennes | idem |
-| **J8, création des stories à la une** | **impossible**, elle suppose des stories déjà publiées |
-| J11, premier reel | déclaré, sera journalisé, non exécuté |
+---
 
-Tout le reste du protocole tournera réellement. J0, J1 et J2 seront complets.
+## 1 bis. Les règles de publication
+
+Chaque règle cite ce qui la fonde : « client » renvoie à `reponde_client.md`, « décidé » à
+`decisions.md`. Ce que le client n'a pas dit est marqué **défaut**, et repris dans les questions de la
+section 1 bis.6. Chaque défaut se change en une ligne du fichier de règles.
+
+### 1 bis.1 Le calendrier
+
+| Jour | Post | Story modèle | Story lifestyle | En plus | Fondement |
+|---|---|---|---|---|---|
+| J0 | 0 | 0 | 0 | aucune photo de profil | client, jour 0 : « ne pas mettre de pp » |
+| J1, J2 | 0 | 0 | 0 | | client : consommation seule |
+| J3 | 1 | 1 | 1 | | client : « Premier post également », « ensuite mettre une storie modèle, et une storie lifestyle » |
+| J4 à J7 | 1 | 1 | 1 | | client : « Exactement la même chose que le jour 3. Post / Stories modèle, life style » |
+| J8 | 1 | 1 | 1 | les deux stories du jour épinglées à la une | client : action unique du jour 8 |
+| J9, J10 | 1 | 1 | 1 | | client : « Exactement la même chose » |
+| J11 | 1 | 1 | 1 | premier reel | client : récapitulatif « j11 = 1 post » et « post du premier reels » |
+| **Total** | **9** | **9** | **9** | 1 reel, 2 stories à la une | client : « un total de 9 posts » |
+
+Soit 28 publications par compte pendant le warmup. Les stories à la une n'en ajoutent pas : ce sont
+deux des stories du jour 8, épinglées en plus sur le profil.
+
+Deux lectures sont des défauts, pas des citations.
+
+- **Les stories continuent à J11.** Le client écrit « exactement la même chose » de J4 à J10 et ne le
+  répète pas pour J11. On les garde, comme le programme le déclare déjà.
+- **À J11, le post et le premier reel sont deux publications.** Le récapitulatif compte un post à J11,
+  et le jour 11 ajoute « post du premier reels ». On lit un post photo plus un reel, comme
+  `decisions.md` depuis le 2026-09-12. L'autre lecture, où le reel est le post du jour, donnerait huit
+  posts photo et un reel.
+
+Après le warmup, en maintien :
+
+| Phase | Par jour | Fondement |
+|---|---|---|
+| Avant mille abonnés | 1 carrousel et 1 reel | client, 1.3 : « un carrousel + un reels pour commencer » |
+| Au-delà de mille abonnés, si le compte performe | des reels d'essai et 2 reels | client, 1.3 : « reels d'essaies + 2 reels normaux par jours » |
+
+« Par jour » est explicite pour les deux reels, pas pour « un carrousel + un reels » : **défaut**, on
+lit aussi par jour, comme le fichier de règles. Aucune story n'est mentionnée après J11 : **défaut**,
+aucune story imposée en maintien. Le passage au-delà de mille abonnés suppose les Insights, hors V1.
+
+### 1 bis.2 Ce qu'est chaque publication
+
+| Type | Contenu | Format | Musique | Légende |
+|---|---|---|---|---|
+| Post | une photo de la modèle | 4:5 ou carré | oui, choisie dans Instagram au moment de publier | oui, courte |
+| Story modèle | une photo ou une vidéo de la modèle | 9:16 | **défaut** : aucune | aucune |
+| Story lifestyle | une photo ou une vidéo d'ambiance, la modèle n'y est pas le sujet | 9:16 | **défaut** : aucune | aucune |
+| Premier reel | une vidéo | 9:16 | le son de la vidéo | **défaut** : courte, même règle que le post |
+| Carrousel, maintien | 2 à 10 photos | 4:5 | **défaut** : comme le post | **défaut** : comme le post |
+| Story à la une, J8 | une story du jour, publiée puis épinglée sur le profil sous un titre | comme la story | comme la story | titre fourni avec les données de profil |
+
+Fondements. Client, jour 3 : « un seul post avec music petite description », puis « une storie modèle,
+et une storie lifestyle ». La musique s'ajoute dans Instagram, pas dans le fichier : c'est déjà acté
+dans `source_contenu.md`. Les formats aussi, section 4 de ce document.
+
+**La musique d'un post** se choisit comme celle de la note musicale : parmi les suggestions
+d'Instagram, après avoir écouté quelques extraits, jamais systématiquement la première.
+
+**La légende** est courte et ne contient jamais de lien, de mention d'une autre plateforme, ni de
+démarchage (client, 1.5). **Défaut** : elle est fournie par le client avec chaque source, dans la
+bibliothèque ; le logiciel ne l'écrit pas en V1. Une même légende n'est jamais publiée deux fois par
+un compte, ni le même jour par deux comptes du même modèle. **Défaut** : aucun hashtag.
+
+**Une story à la une** est une story que le compte publie et qu'il épingle en plus sur son profil,
+sous la bio, où elle reste après les 24 heures de la story. Ce n'est pas une publication de plus : c'est
+une étape ajoutée au parcours de la story, juste après l'avoir partagée. **Défaut** : au jour 8, les
+deux stories du jour sont épinglées, chacune dans sa story à la une, modèle et lifestyle, sous un titre
+fourni par le client avec les données de profil. Les stories des jours suivants ne sont pas épinglées.
+
+### 1 bis.3 Quand publier dans la journée
+
+Le client, en tête de son protocole : « chaque actions spécifique cité plus bas doivent être faites à
+des moments différents et pas de manière robotique à la suite ». Et le 2026-09-22, pour toute
+publication, photo, carrousel, reel ou story : « jamais la 1er chose à faire, jamais la dernière
+(scroller qq minutes avant) », dans une session existante, deux à quatre minutes avant et une à trois
+minutes après. Ces consignes se traduisent en cinq règles dures et un tirage.
+
+**Les règles dures**, qu'aucun tirage ne peut violer :
+
+1. **Une publication a lieu dans une session déjà planifiée**, après **2 à 4 minutes** de
+   consommation depuis le début de la session ou l'élément précédent, et en laisse **1 à 3 minutes**
+   après elle, avant l'élément suivant ou la fin de la session. Les deux durées sont tirées pour
+   chaque publication, `placement.consommation_avant_min` et `consommation_apres_min`.
+2. **Deux publications ne se suivent jamais** : entre elles, le plus grand du temps exigé après la
+   première et avant la seconde.
+3. **L'ordre partiel du fichier de règles** : le post précède les stories du jour, déclaré par
+   `precede` sur le type post. Client : « Premier post [...] ensuite mettre une storie modèle, et une
+   storie lifestyle ». Le reste de l'ordre est tiré.
+4. **La répartition du jour n'est jamais celle de la veille.** La répartition, c'est quelle publication
+   va dans quelle session, et dans quel ordre. Si le tirage ne peut pas la tenir, elle est relâchée et
+   le relâchement est journalisé.
+5. **Les stats se consultent dans la session suivante**, section 1 bis.3 bis.
+
+**Le tirage.** Chaque publication tire sa session parmi celles qui ne précèdent pas la publication
+d'avant, avec un poids égal à la durée de la session, multiplié par une pénalité de 0,35 pour chaque
+publication qu'elle porte déjà, et par le nombre de sessions qui restent à partir d'elle. Dans sa
+session, la minute est tirée dans l'intervalle où elle tient. Sur les jours à trois sessions, le post
+tombe dans la première environ une fois sur deux.
+
+Pourquoi un tirage et pas « des sessions différentes tant que possible » : cette règle, avec la règle 3,
+mettait le post dans la première session presque chaque jour à trois sessions. C'était exactement le
+motif robotique que le client interdit.
+
+**Publier passe avant la durée de la session**, tranché avec Baptiste le 2026-09-22. Le placement
+essaie, dans l'ordre, du moins cher au plus cher :
+
+1. les sessions telles que le plan de journée les a découpées ;
+2. à budget constant, des minutes prises aux sessions qui ne portent rien, sans les faire passer sous
+   leur plancher de trois minutes ;
+3. en allongeant les sessions qui publient, de `allongement_max_min` au plus chacune, 8 minutes par
+   défaut, en retenant le tirage qui ajoute le moins.
+
+Les minutes ajoutées sont **facturées et comptées à part** dans l'estimation du coût,
+`simulation/cout.py`. Une publication qui ne tient même pas ainsi n'a pas lieu : elle est rendue
+« non placée », journalisée, aucune source n'est réservée pour elle, et elle n'est jamais rattrapée le
+lendemain.
+
+**Mesure du 2026-09-22**, cent vingt comptes de J3 à J14 : aucune publication non placée, mais deux
+jours sur trois allongent au moins une session, de 2,4 minutes en moyenne, soit environ **12 % de
+minutes facturées en plus**. Deux à quatre minutes avant, une à trois après, et la visite du profil
+pour les stats ne tiennent pas dans des sessions de 4 à 7 minutes. Le prix est dans le fichier de
+règles : resserrer les marges le fait baisser.
+
+### 1 bis.3 bis Consulter les stats
+
+Client, 2026-09-22 : « aller vérifier dans la session d'après les stats du précédent post (cela servira
+à faire une remontée d'info) ». Pour toute publication, stories comprises.
+
+- Les publications d'une session sont consultées dans la **session suivante** du même jour ; celles de
+  la dernière session, dans la **première session du lendemain**. L'état du compte les garde d'un
+  jour sur l'autre.
+- **Une seule visite du profil par session**, qui passe sur chaque publication en attente : environ
+  5 secondes pour ouvrir le profil, 15 par publication. Elle suit les mêmes règles qu'une publication :
+  jamais en première action, 1 à 2 minutes de consommation avant, 0,5 à 1,5 après.
+- Les vues d'une story ne se lisent que 24 heures : au-delà, la consultation la saute et la déclare
+  expirée.
+- Chaque consultation écrit un relevé dans le registre de dérivation : vues, likes, commentaires,
+  partages, enregistrements. **En simulation, les chiffres restent vides** ; la perception les lira
+  sur téléphone, en V3 bis. `registre.releves(compte)` est le point d'entrée de la remontée.
+
+### 1 bis.4 Quels médias
+
+Déjà tranché dans `source_contenu.md`, rappelé ici parce que la publication devient réelle.
+
+- **Uniquement le contenu fait main du client et de sa modèle.** Aucune reprise de contenu tiers.
+- **Chaque exemplaire passe par la moulinette**, avec des paramètres tirés par notre aléatoire, dérivé
+  de la graine du compte et de l'identifiant de la source.
+- **Un compte ne publie jamais deux fois la même source**, tous types confondus.
+- **Deux comptes du même modèle ne publient jamais la même source le même jour.** L'écart minimal, un
+  jour, est un paramètre du fichier de règles.
+
+Taille minimale de la bibliothèque, pour un compte : 9 sources de post avec leur légende, 9 de story
+modèle, 9 de story lifestyle et 1 de reel, toutes distinctes. Avec 9 sources par type, jusqu'à neuf
+comptes du même modèle peuvent faire leur warmup en même temps, chacun dans un ordre différent.
+Au-delà, il faut une source de plus par type et par compte simultané. Pour le reel de J11, autant de
+sources que de comptes du même modèle qui atteignent J11 le même jour.
+
+**En maintien, le besoin ne s'arrête plus.** Chaque compte consomme chaque jour un reel et un carrousel
+qu'il n'a jamais publiés. Les comptes d'un même modèle peuvent se partager les sources, à des jours
+différents. Le besoin se compte donc par modèle et non par compte : après D jours de maintien, il faut
+au moins max(D, N) sources de reel et autant de carrousels, N étant le nombre de comptes du modèle en
+maintien. En clair, **le client doit fournir au moins un reel et un carrousel neufs par modèle et par
+jour**, tant que des comptes de ce modèle sont en maintien. Une bibliothèque épuisée ne bloque rien : la
+publication est journalisée comme manquée, sans source, et le compte continue de consommer.
+
+### 1 bis.5 Qui publie
+
+**Notre exécuteur publie tout** : posts, stories, stories à la une, reels et carrousels, dans nos
+sessions, avec nos gestes et nos post-conditions. Tranché le 2026-09-21. C'est le seul moyen de tenir
+les règles de placement de la section 1 bis.3, de compter le temps de publication dans le budget du
+jour, et de choisir la musique dans les suggestions.
+
+L'API GeeLark a été vérifiée le même jour dans leur dépôt officiel `GeeLark/geelark-openapi`. Elle
+publie des reels, à partir de vidéos ou d'images, mais ni story ni story à la une, et elle ne choisit
+pas la musique dans les suggestions. Sa tâche de reel tournerait hors de nos sessions, hors de nos
+règles de placement et hors du budget du jour. Elle n'est pas retenue, même pour les reels.
+
+Chaque publication est vérifiée par post-condition : le post et le carrousel apparaissent dans la
+grille du profil, le reel dans l'onglet reels du profil, la story dans l'anneau du compte, et une story
+épinglée sous la bio. Une publication non vérifiée n'est pas comptée. Le média est effacé du téléphone
+après publication.
+
+### 1 bis.6 À confirmer avec le client
+
+Les défauts ci-dessus permettent d'avancer. Les mêmes questions sont posées au client en section 10 de
+`questions_associe.md`.
+
+1. À J11, le premier reel est-il le post du jour, ou un post photo plus un reel ?
+2. Les stories continuent-elles à J11, et en maintien ?
+3. En maintien, « un carrousel + un reels » s'entend-il par jour ?
+4. Les légendes : fournies avec les médias, ou à écrire par le logiciel ? Des hashtags ? C'est la
+   question 9.8 de `questions_associe.md`, toujours sans réponse.
+5. Une musique sur les stories ?
+6. Au jour 8, quelles stories épingler à la une, sous quels titres, et faut-il épingler aussi les
+   stories des jours suivants ?
+7. **La photo de profil.** Le jour 0 l'interdit, et aucun jour ne la programme ensuite. Un compte qui
+   publie neuf posts sans photo de profil détonne. À quel jour la mettre ?
+8. Le temps de publication compte-t-il dans les 15 à 25 minutes du jour ?
+9. En maintien, pouvez-vous fournir au moins un reel et un carrousel neufs par modèle et par jour ?
+10. Scroller 2 à 4 minutes avant et 1 à 3 après chaque publication, et consulter les stats dans la
+    session suivante, allonge deux jours sur trois d'environ 2,4 minutes : à peu près 12 % de minutes
+    GeeLark en plus. Est-ce accepté, ou faut-il resserrer les marges ?
 
 ---
 
@@ -403,45 +613,143 @@ que les lois de population ne changent pas. Le jour où on les change dans le fi
 recalculer changerait la personnalité de toute la flotte le même jour. Un profil enregistré ne bouge
 plus, et `version_regles` dit avec quelles lois il a été tiré.
 
-### Points de branchement de la publication
+### Publication
 
-Ces interfaces sont spécifiées ici et ne sont pas encore écrites dans le code. Aucun des types
-`SourceContenu`, `Moulinette`, `Publicateur` et `PublicateurInactif` n'existe aujourd'hui. Les écrire
-fait partie du travail restant de V1.
+Spécifiée le 2026-09-12 comme un simple point de branchement inerte, révisée le 2026-09-21 : la
+publication est réelle pendant le warmup. **Écrit le 2026-09-21** pour la partie hors ligne : types,
+placement, bibliothèque, registre, moulinette simulée, `PublicateurSimule`. Reste `PublicateurAppareil`,
+en V3 bis. Les signatures ci-dessous sont celles du code.
 
 ```python
+# scenario/schema.py
+class TypePublication(StrEnum):
+    """Liste FERMEE de ce que l'executeur sait publier, tranche le 2026-09-22. Tout le
+    reste d'un type se declare dans `publication.types` du fichier de regles."""
+
+    POST = "post"
+    STORY_MODELE = "story_modele"
+    STORY_LIFESTYLE = "story_lifestyle"
+    REEL = "reel"
+    CARROUSEL = "carrousel"  # maintien
+
+
+class ProprietesType(Base):
+    fichiers: tuple[int, int]
+    legende: Literal["requise", "interdite", "facultative"]
+    epinglable: bool = False
+    precede: list[TypePublication] = []
+    lettre: str
+    duree_s: LoiOuRef
+
+
+# scenario/placement_publications.py
+@dataclass(frozen=True)
+class PublicationPrevue:
+    type: TypePublication
+    rang: int  # rang dans la journee, aussi l'ordre chronologique
+    session: int  # index de la session qui la porte
+    minute_visee: float  # part a la premiere fin d'activite qui suit
+    duree_s: float  # tiree au placement, epinglage compris
+    avant_min: float = 0.0  # scroll exige avant, tire entre 2 et 4 minutes
+    apres_min: float = 0.0  # scroll exige apres, tire entre 1 et 3 minutes
+    a_la_une: bool = False
+
+
+@dataclass(frozen=True)
+class ConsultationPrevue:
+    session: int
+    minute_visee: float
+    ouverture_s: float
+    cibles_du_jour: tuple[int, ...]  # rangs emis dans la session precedente
+    reportees: tuple[PublicationAConsulter, ...]  # de la veille, en premiere session
+    durees_cibles_s: tuple[float, ...]
+    avant_min: float = 0.0
+    apres_min: float = 0.0
+
+
+def placer_publications(
+    regles: ReglesWarmup,
+    jour: JourPlanifie,
+    types: Sequence[TypePublication],
+    a_la_une: Sequence[TypePublication],  # une entree par story a epingler
+    alea: Aleatoire,
+    signature_veille: str | None,
+    a_consulter: Sequence[PublicationAConsulter] = (),
+    date_jour: date | None = None,
+    plancher_min: float = 3.0,
+) -> PlacementJour:
+    """PlacementJour porte les publications, les consultations, les `allongements`
+    par session, les `non_placees` et les stories `expirees`."""
+
+
+# simulation/cout.py
+def estimer_cout(journee: JourneeSimulee, facturation: Facturation) -> CoutJournee:
+    """Budget prevu, minutes ajoutees pour publier, depassement, allumage."""
+
+
+# contenu/source.py
 class SourceContenu(Protocol):
     def proposer(
-        self, compte: Compte, jour: int, type_attendu: TypeMedia
-    ) -> MediaPret | None: ...
-    def marquer_publie(
-        self, media: MediaPret, compte: Compte, resultat: ResultatPublication
-    ) -> None: ...
+        self, compte: str, modele: str, type_attendu: TypePublication, jour: date
+    ) -> MediaPret | None:
+        """Une source eligible, reservee au registre et passee a la moulinette. None si la
+        bibliotheque ne le permet pas : la publication est journalisee sans source."""
+
+    def marquer_publie(self, media: MediaPret, resultat: ResultatPublication) -> None: ...
+
+    def liberer(self, media: MediaPret) -> None:
+        """Rend la source d'une publication qui n'a jamais eu lieu."""
+
+    def noter_releve(self, source: str, compte: str, releve: ReleveStats) -> None:
+        """La remontee d'information : un releve par consultation des stats."""
 
 
+# contenu/moulinette.py
 class Moulinette(Protocol):
     """Librairie ffmpeg fournie par Baptiste. Parametres imposes, jamais tires en interne."""
 
     def transformer(
-        self, source: Path, parametres: ParametresVariante, destination: Path
-    ) -> VariantePreparee: ...
+        self, source: Source, parametres: Mapping[str, Any]
+    ) -> tuple[Path, ...]: ...
 
 
+# contenu/publicateur.py
 class Publicateur(Protocol):
-    def publier(self, media: MediaPret, compte: Compte) -> ResultatPublication: ...
+    """Publie un media prepare et verifie le resultat par post-condition."""
+
+    def publier(self, media: MediaPret, prevue: PublicationPrevue) -> ResultatPublication: ...
 
 
-class PublicateurInactif:
-    """Implementation V1. Journalise ce qui aurait ete publie et renvoie un resultat neutre.
+class PublicateurSimule:
+    """Pour le simulateur : retient ce qui aurait ete publie, reussit toujours."""
 
-    Le programme continue de declarer ses publications jour par jour, les tests du scenario
-    continuent de verifier la propriete des 9 posts, et activer la publication reelle plus tard
-    consiste a substituer cette classe. Rien d'autre ne bouge.
-    """
+
+class PublicateurAppareil:  # V3 bis, pas encore ecrit
+    """Pousse le media dans la galerie du telephone, deroule le parcours Instagram avec nos
+    gestes, choisit la musique dans les suggestions, saisit la legende, publie, epingle la
+    story a la une si `prevue.a_la_une`, verifie, puis efface le media du telephone. Posts,
+    stories, reels et carrousels."""
 ```
 
-C'est exactement ce que demande la mise hors périmètre : la structure du protocole reste intacte, seule
-l'exécution sera inerte.
+`ResultatPublication` porte l'issue (`reussie`, `echec_silencieux`, `bloquee`, `interrompue`), la
+preuve relevée par la post-condition et, si elle existe, l'adresse de la publication. Une publication
+restée sans source n'atteint pas le publicateur : le journal de session la note `aucune source
+disponible`, sans temps passé.
+
+Il n'y a plus de `PublicateurGeelark` : notre exécuteur publie tout, section 1 bis.5. Ni de fonction à
+part pour les stories à la une : épingler est une étape du parcours de la story.
+
+Le plan de journée découpe d'abord les sessions, puis `placer_publications` y place les publications
+du jour et la consultation de leurs stats, selon les sections 1 bis.3 et 1 bis.3 bis. Le moteur de
+session les émet entre deux activités, sous les activités `publication` et `stats`, avec leur durée.
+Un élément attendu garde la session ouverte : publier passe avant la durée prévue. Seul le garde-fou
+`max_activites` peut en laisser un en plan ; il est alors journalisé `prevue mais non emise`, et sa
+source est libérée au registre. Le simulateur déroule tout avec le même moteur, et
+`tests/test_publication.py` vérifie le calendrier, le scroll avant et après, et les consultations,
+sans téléphone.
+
+`SourceBibliotheque` reçoit `regles.publication.sources`, jamais un entier à part : une surcharge de
+profil de l'écart entre comptes est donc toujours prise en compte.
 
 La moulinette ne tirera pas ses paramètres. Ils viendront de l'aléatoire injecté, dérivé de la graine du
 compte et de l'identifiant de la source. Le registre de dérivation les enregistrera avec le routage.
@@ -643,13 +951,91 @@ CREATE TABLE travail (
 CREATE INDEX idx_travail_pret ON travail(etat, prevu_a);
 ```
 
-Deux tables restent à spécifier pour que la publication se branche sans migration : `media` et
-`publication_journal`. Leur schéma n'est pas encore écrit.
+La publication ajoute cinq tables, spécifiées le 2026-09-21. `source`, `source_fichier`, `variante`
+et `publication` forment le registre de dérivation de `source_contenu.md`. **Pour l'instant, on
+travaille en JSON** : le registre est un fichier pour tout le parc (`contenu/registre.py`,
+`RegistreFichier`), et la bibliothèque un dossier rangé par modèle, type et source
+(`contenu/bibliotheque.py`). Le schéma ci-dessous est la cible, derrière les mêmes interfaces.
+
+```sql
+CREATE TABLE source (
+    id            INTEGER PRIMARY KEY,
+    modele_id     INTEGER NOT NULL REFERENCES modele(id),
+    type          TEXT NOT NULL,      -- post | story_modele | story_lifestyle | reel | carrousel
+    legende       TEXT,               -- fournie par le client ; NULL pour une story
+    ajoutee_le    TEXT NOT NULL,
+    retiree_le    TEXT                -- une source retiree n'est plus proposee
+);
+
+-- Un fichier par source, sauf le carrousel : de deux a dix photos, dans l'ordre.
+CREATE TABLE source_fichier (
+    source_id     INTEGER NOT NULL REFERENCES source(id),
+    rang          INTEGER NOT NULL,
+    chemin        TEXT NOT NULL,
+    empreinte     TEXT NOT NULL UNIQUE,
+    PRIMARY KEY (source_id, rang)
+);
+
+CREATE TABLE variante (
+    id                   INTEGER PRIMARY KEY,
+    source_id            INTEGER NOT NULL REFERENCES source(id),
+    compte_id            INTEGER NOT NULL REFERENCES compte(id),
+    parametres           TEXT NOT NULL,   -- JSON, tires par notre aleatoire
+    parametres_appliques TEXT NOT NULL,   -- JSON, renvoyes par la moulinette
+    chemins              TEXT NOT NULL,   -- JSON : les fichiers de la variante, dans l'ordre
+    empreintes           TEXT NOT NULL,   -- JSON, meme ordre
+    creee_le             TEXT NOT NULL,
+    UNIQUE (source_id, compte_id)         -- jamais deux fois la meme source sur un compte
+);
+
+CREATE TABLE publication (
+    id              INTEGER PRIMARY KEY,
+    compte_id       INTEGER NOT NULL REFERENCES compte(id),
+    jour_protocole  INTEGER NOT NULL,
+    date_locale     TEXT NOT NULL,        -- date de calendrier du compte, porte la regle du meme jour
+    type            TEXT NOT NULL,
+    variante_id     INTEGER REFERENCES variante(id),  -- NULL si aucune source disponible
+    session_id      INTEGER REFERENCES session(id),
+    a_la_une        INTEGER NOT NULL DEFAULT 0,       -- story epinglee en plus sur le profil
+    publicateur     TEXT NOT NULL,        -- appareil | simule
+    prevue_a        TEXT NOT NULL,
+    publiee_a       TEXT,
+    resultat        TEXT,                 -- reussie | echec_silencieux | bloquee | interrompue
+    preuve          TEXT,                 -- JSON : ce que la post-condition a releve
+    adresse         TEXT
+);
+CREATE INDEX idx_publication_jour ON publication(date_locale, type);
+
+-- La remontee d'information : un releve par consultation des stats, NULL si non mesure.
+CREATE TABLE releve (
+    id              INTEGER PRIMARY KEY,
+    publication_id  INTEGER NOT NULL REFERENCES publication(id),
+    date_locale     TEXT NOT NULL,
+    vues            INTEGER,
+    likes           INTEGER,
+    commentaires    INTEGER,
+    partages        INTEGER,
+    enregistrements INTEGER
+);
+
+CREATE TABLE donnees_profil (
+    compte_id          INTEGER PRIMARY KEY REFERENCES compte(id),
+    pseudo             TEXT NOT NULL,
+    nom_utilisateur    TEXT NOT NULL,
+    bio                TEXT NOT NULL,
+    titres_stories_une TEXT NOT NULL      -- JSON : type de story -> titre
+);
+```
+
+La règle « jamais la même source le même jour sur deux comptes du même modèle » se vérifie par une
+jointure entre `publication`, `variante` et `compte` sur `date_locale`. Ce n'est pas une contrainte
+d'unicité, parce que l'écart minimal est un paramètre du fichier de règles.
 
 Toutes les dates seront en UTC, au format ISO 8601. La conversion en heure locale du compte se fera au
-moment du calcul circadien, jamais au stockage. Exception assumée : `EtatCompte.derniere_date` est une
-date de calendrier, pas un instant, en heure locale du compte, comme les graines de session et l'humeur
-qui en dérivent. Elle sera stockée telle quelle.
+moment du calcul circadien, jamais au stockage. Deux exceptions assumées, des dates de calendrier en
+heure locale du compte et non des instants : `EtatCompte.derniere_date`, comme les graines de session et
+l'humeur qui en dérivent, et `publication.date_locale`, qui porte la règle du même jour. Elles seront
+stockées telles quelles.
 
 ---
 
@@ -703,6 +1089,17 @@ elle sortira le compte de la file et le marquera perdu. Le coupe-circuit global 
 de brûler toute une fournée sur un problème systémique. Son seuil devra figurer dans le fichier de
 règles. Il n'y est pas encore.
 
+La publication ajoute cinq cas. Une publication qui ne tient dans aucune session, même allongée, est
+**non placée** : journalisée, aucune source réservée, jamais rattrapée. Une publication placée que le
+garde-fou empêche de partir est **non émise** : journalisée, sa source libérée. Puis trois cas
+opérationnels. Un envoi de fichier vers la galerie qui échoue est **technique** :
+on retente dans une session suivante du même jour, puis on journalise la publication comme manquée.
+Une bibliothèque épuisée n'est pas une erreur : la publication est journalisée sans source, sans temps
+passé, et le compte continue de consommer.
+Une publication refusée par Instagram, ou non vérifiée deux fois de suite, relève du **compte** : arrêt
+et quarantaine, comme pour un abonnement bloqué. Une publication manquée n'est jamais rattrapée le
+lendemain en doublant : le calendrier du lendemain reste celui du lendemain.
+
 ---
 
 ## 6. Critères d'acceptation
@@ -715,6 +1112,13 @@ figurant dans les interdictions.
 
 **Sur le simulateur.** Dix mille comptes simulés sur douze jours vérifient les propriétés tirées du
 protocole client, écrites dans `tests/test_conformite_protocole.py` et `tests/test_visionnage.py`.
+Depuis le 2026-09-21, `tests/test_publication.py` y ajoute le calendrier de publication et ses règles :
+neuf posts, neuf stories modèle et neuf stories lifestyle de J3 à J11, les deux stories du jour 8
+épinglées à la une, le premier reel à J11, aucune publication de J0 à J2 ; jamais de publication en
+première ni en dernière action, jamais deux d'affilée ; le post avant les stories du jour ; jamais la
+répartition de la veille ; le post pas toujours dans la première session. `tests/test_contenu.py`
+vérifie, sur un parc d'un modèle, aucune source deux fois sur un compte et aucune source le même jour sur
+deux comptes, avec neuf comptes lancés le même jour sur neuf sources par type.
 L'absence de cible d'abonnement partagée entre deux comptes du même modèle sur sept jours relève de la
 décorrélation de flotte. Elle attend V5.
 
@@ -732,9 +1136,14 @@ sans téléphone et sans compte. La couverture de cette voie est ce qui rend le 
 **Sur le réel.** Un compte déroule J0, J1 et J2 de bout en bout sur un téléphone GeeLark, avec pseudo,
 nom d'utilisateur et passage en compte professionnel effectivement réalisés et vérifiés par
 post-condition. Le téléphone est éteint à la fin, y compris si la session échoue en cours de route.
+Puis J3 à J11, publications comprises : chaque post, chaque story, l'épinglage à la une du jour 8 et le
+premier reel publiés et vérifiés par post-condition, le média effacé du téléphone après publication.
 
-**Sur le coût.** Les minutes facturées sont comptées par session et par compte. Une session qui dépasse
-son plafond est coupée. Aucun téléphone ne reste allumé après la fin d'un processus, même tué.
+**Sur le coût.** Les minutes facturées sont comptées par session et par compte, et rangées par origine
+dans `simulation/cout.py` : budget prévu, minutes ajoutées pour publier, dépassement d'une action en
+cours, allumage. Le démonstrateur les imprime par jour et en total. Une session qui dépasse
+son plafond est coupée. Aucun téléphone ne reste allumé après la fin d'un processus, même tué. Le
+temps de publication est compté dans le budget du jour.
 
 ---
 
@@ -754,9 +1163,13 @@ son plafond est coupée. Aucun téléphone ne reste allumé après la fin d'un p
    `compte/etat.py` (état de compte) s'intercalent ici : `parcours.py` déroule une journée à partir
    d'un état, pas d'un compte sans mémoire.
 9. `depot.py` et le schéma SQL. `persistance/depot.py` est écrit en JSON, un fichier par compte,
-   derrière l'interface `DepotComptes`. Reste le schéma SQL, derrière la même interface.
+   derrière l'interface `DepotComptes`. Reste le schéma SQL, derrière la même interface. `contenu/`
+   est écrit depuis le 2026-09-21, en JSON : bibliothèque de sources, registre de dérivation,
+   moulinette simulée, choix de la source, `PublicateurSimule`, et le placement des publications dans
+   `scenario/placement_publications.py`.
 10. `client_geelark.py` et `appareil_geelark.py`.
 11. `trajectoire.py`, `pilote_uiautomator2.py`, `pilote_rejeu.py`.
 12. `capteur_*`, `catalogue`, `classificateur_ecran.py`.
-13. Les actions réelles, en commençant par la navigation.
+13. Les actions réelles, en commençant par la navigation, puis la publication : envoi du média dans la
+    galerie, post avec musique et légende, stories et leur épinglage à la une, reel, carrousel.
 14. `executeur_session.py`, puis la ligne de commande.

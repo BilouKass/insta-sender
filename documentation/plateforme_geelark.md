@@ -77,13 +77,24 @@ Fichiers
 
 GeeLark expose déjà `/rpa/task/instagramWarmup` (« Instagram_AI_account_warmup »), plus
 `/rpa/task/instagramLogin`, `/rpa/task/instagramEdit`, `/rpa/task/instagramPubReels`,
-`/rpa/task/instagramMessage`, et un moteur de flux personnalisés (`/task/rpa/add`,
-`/task/flow/import`, `/task/flow/export`, `/task/flow/list`).
+`/rpa/task/instagramPubReelsImages`, `/rpa/task/instagramMessage`, et un moteur de flux
+personnalisés (`/task/rpa/add`, `/task/flow/import`, `/task/flow/export`, `/task/flow/list`).
+
+Vérifié le 2026-09-21 sur le dépôt officiel `GeeLark/geelark-openapi`. `instagramPubReels` publie un
+reel à partir d'une à dix vidéos, `instagramPubReelsImages` à partir d'une à dix images. Toutes deux
+demandent une légende, 2 200 caractères au plus, et une heure de publication, et savent reprendre le
+son d'un reel de référence (`sameStyleUrl`). Aucune ne publie de story ni de story à la une, et aucune
+ne choisit la musique dans les suggestions d'Instagram.
 
 À décider explicitement : ce projet **remplace** cette RPA (contrôle total de la cinématique et
 des distributions, ce que leur boîte noire ne donne pas) ou **la complète** (on leur laisse le
 login et la publication, on ne réécrit que le warmup). Le login Instagram en particulier est la
 partie la plus pénible et la plus risquée à réimplémenter.
+
+Tranché pour la publication le 2026-09-21 : **notre exécuteur publie tout**, reels compris. Les
+tâches `instagramPubReels` et `instagramPubReelsImages` ne sont pas retenues : elles tourneraient hors
+de nos sessions, donc hors de nos règles de placement et du budget du jour, et ne savent ni publier une
+story ni choisir une musique dans les suggestions.
 
 ## 6. Tarification — contrainte de conception, pas un détail
 

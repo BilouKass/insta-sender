@@ -16,13 +16,15 @@ ne serait qu'une probabilite basse, donc un evenement rare mais possible.
 from __future__ import annotations
 
 import math
+from collections import Counter
 from collections.abc import Iterable, Iterator
+from graphlib import CycleError, TopologicalSorter
 from pathlib import Path
 from typing import Any
 
 from ruamel.yaml import YAML
 
-from insta_sender.scenario.programme import resoudre_programme
+from insta_sender.scenario.programme import JourEffectif, resoudre_programme
 from insta_sender.scenario.schema import Activite, ErreurRegles, Noeud, ReglesWarmup
 
 _TOLERANCE = 1e-6
@@ -33,14 +35,42 @@ _TOLERANCE = 1e-6
 # ---------------------------------------------------------------------------
 
 
+def _element(courant: Any, morceau: str, precedent: str | None, chemin: str) -> Any:
+    """Descend d'un cran dans le document brut, ou leve une erreur qui nomme le chemin.
+
+    Dans `programme`, un nombre designe le jour qui porte ce numero, pas la
+    position dans la liste : `programme.8.stories_a_la_une` vise le jour 8, meme
+    si un jour est insere avant lui. Dans toute autre liste, un nombre est une
+    position.
+    """
+    if isinstance(courant, dict):
+        if morceau in courant:
+            return courant[morceau]
+    elif isinstance(courant, list) and morceau.isdigit():
+        if precedent == "programme":
+            jour = next((j for j in courant if j.get("jour") == int(morceau)), None)
+            if jour is not None:
+                return jour
+            raise ErreurRegles(f"chemin {chemin} : aucun jour {morceau} dans le programme")
+        if int(morceau) < len(courant):
+            return courant[int(morceau)]
+    raise ErreurRegles(f"chemin {chemin} : {morceau!r} introuvable")
+
+
 def resoudre_chemin(donnees: Any, chemin: str) -> Any:
     """Resout un chemin pointe dans le dictionnaire brut.
 
-    Exemple : `plans_journee.standard.duree_minimale_session_min`.
+    Exemples : `plans_journee.standard.duree_minimale_session_min`, et pour un jour
+    du programme, `programme.8.stories_a_la_une`.
+
+    Raises:
+        ErreurRegles: si un morceau du chemin n'existe pas.
     """
     courant = donnees
+    precedent: str | None = None
     for morceau in chemin.split("."):
-        courant = courant[morceau]
+        courant = _element(courant, morceau, precedent, chemin)
+        precedent = morceau
     return courant
 
 
@@ -48,11 +78,17 @@ def appliquer_surcharge(donnees: dict[str, Any], chemin: str, valeur: Any) -> No
     """Ecrit une valeur a l'emplacement designe par un chemin pointe.
 
     Refuse d'ecrire vers un chemin inexistant : une surcharge qui cree une cle
-    est presque toujours une faute de frappe dans le nom du chemin.
+    est presque toujours une faute de frappe dans le nom du chemin. Seule
+    exception, une cle facultative d'un jour du programme, comme
+    `programme.8.publications_ajoutees` : un jour ne declare que ce qui change.
+
+    Raises:
+        ErreurRegles: si le chemin n'existe pas.
     """
     *debut, dernier = chemin.split(".")
     parent = resoudre_chemin(donnees, ".".join(debut)) if debut else donnees
-    if dernier not in parent:
+    jour_du_programme = len(debut) == 2 and debut[0] == "programme"
+    if not isinstance(parent, dict) or (dernier not in parent and not jour_du_programme):
         raise ErreurRegles(f"surcharge vers un chemin inexistant : {chemin}")
     parent[dernier] = valeur
 
@@ -182,6 +218,25 @@ def valider_semantique(regles: ReglesWarmup, donnees: Any) -> list[str]:
                 if quota not in noms_quotas:
                     erreurs.append(f"{contexte} : quota inconnu {quota!r}")
 
+    if regles.publication is not None:
+        publication = regles.publication
+        lois = {f"types.{t}.duree_s": p.duree_s for t, p in publication.types.items()}
+        lois["duree_epinglage_s"] = publication.duree_epinglage_s
+        lois["placement.consommation_avant_min"] = publication.placement.consommation_avant_min
+        lois["placement.consommation_apres_min"] = publication.placement.consommation_apres_min
+        if publication.consultation_stats is not None:
+            consultation = publication.consultation_stats
+            for champ in (
+                "ouverture_profil_s",
+                "par_publication_s",
+                "consommation_avant_min",
+                "consommation_apres_min",
+            ):
+                lois[f"consultation_stats.{champ}"] = getattr(consultation, champ)
+        for champ, loi in lois.items():
+            if hasattr(loi, "ref"):
+                verifier_reference(loi.ref, f"publication.{champ}")
+
     # --- 3. Personnalite : chaque trait vise quelque chose qui existe ---
     noms_facteurs = set(regles.personnalite.facteurs)
     noms_traits = set(regles.personnalite.traits)
@@ -301,13 +356,15 @@ def valider_semantique(regles: ReglesWarmup, donnees: Any) -> list[str]:
             if quota not in noms_quotas:
                 erreurs.append(f"jour {jour.jour} : quota inconnu {quota!r}")
 
+    erreurs.extend(_valider_publications(regles, resolus))
+
     # --- 6. Contraintes et gestes ---
+    # `media_publie` n'est plus une cle disjointe depuis le 2026-09-21 : trente jours
+    # de disjonction interdisaient de decliner une source sur plusieurs comptes. La
+    # regle vit dans `publication.sources`.
     declarees = regles.contraintes.non_repetition + regles.contraintes.decorrelation_flotte
     for contrainte in declarees:
-        if contrainte.mode == "disjoint" and contrainte.cle not in {
-            "cibles_abonnement",
-            "media_publie",
-        }:
+        if contrainte.mode == "disjoint" and contrainte.cle not in {"cibles_abonnement"}:
             erreurs.append(
                 f"contraintes : mode disjoint sur une cle non prevue {contrainte.cle!r}"
             )
@@ -316,6 +373,65 @@ def valider_semantique(regles: ReglesWarmup, donnees: Any) -> list[str]:
         if creneau not in noms_creneaux:
             erreurs.append(f"gestes.categorie_vitesse : creneau inconnu {creneau!r}")
 
+    return erreurs
+
+
+def _valider_publications(regles: ReglesWarmup, resolus: dict[int, JourEffectif]) -> list[str]:
+    """Les publications du programme et du maintien, face a ce que `publication` declare.
+
+    Tout type publie, precede ou consulte doit etre declare dans
+    `publication.types` : c'est la que vit tout ce qui distingue un type. Une story
+    a la une doit etre d'un type epinglable, et publiee le jour meme en nombre
+    suffisant. Le maintien doit dire ce qu'il publie, `{}` compris.
+    """
+    erreurs: list[str] = []
+    if regles.maintien is not None and regles.maintien.publications is None:
+        erreurs.append("maintien : publications non declarees, ecrire {} pour aucune")
+
+    utilises = {t for jour in resolus.values() for t in jour.publications}
+    if regles.maintien is not None:
+        utilises |= set(regles.maintien.publications or {})
+    publication = regles.publication
+    if publication is None:
+        if utilises:
+            erreurs.append("publications declarees sans section publication")
+        return erreurs
+
+    declares = set(publication.types)
+    for type_publication in sorted(utilises - declares):
+        erreurs.append(
+            f"publication.types : type publie mais non declare {type_publication.value!r}"
+        )
+    for nom, proprietes in publication.types.items():
+        for suivant in sorted(set(proprietes.precede) - declares):
+            erreurs.append(
+                f"publication.types.{nom.value}.precede : type non declare {suivant.value!r}"
+            )
+    try:
+        TopologicalSorter({t: set(p.precede) for t, p in publication.types.items()}).prepare()
+    except CycleError as err:
+        cycle = " -> ".join(str(t) for t in err.args[1])
+        erreurs.append(f"publication.types : precede forme un cycle, {cycle}")
+    if publication.consultation_stats is not None:
+        for consulte in sorted(set(publication.consultation_stats.types) - declares):
+            erreurs.append(
+                f"publication.consultation_stats : type non declare {consulte.value!r}"
+            )
+
+    epinglables = {t for t, p in publication.types.items() if p.epinglable}
+    for jour in resolus.values():
+        publies = Counter(jour.publications)
+        for type_publication, nombre in sorted(Counter(jour.stories_a_la_une).items()):
+            if type_publication not in epinglables:
+                erreurs.append(
+                    f"jour {jour.jour} : {type_publication.value!r} n'est pas epinglable, "
+                    "on ne peut pas l'epingler a la une"
+                )
+            elif nombre > publies[type_publication]:
+                erreurs.append(
+                    f"jour {jour.jour} : {nombre} story(s) a la une {type_publication.value!r} "
+                    f"pour {publies[type_publication]} publiee(s) ce jour-la"
+                )
     return erreurs
 
 
@@ -355,14 +471,20 @@ def charger_regles(
             courant = donnees.get("profils", {}).get(courant, {}).get("herite_de")
         for nom in chaine:
             for chemin, valeur in donnees["profils"][nom].get("surcharges", {}).items():
-                appliquer_surcharge(donnees, chemin, valeur)
+                try:
+                    appliquer_surcharge(donnees, chemin, valeur)
+                except ErreurRegles as err:
+                    raise ErreurRegles(f"profil {nom!r} : {err}") from err
 
     if variante:
         bras = next((b for b in donnees["variantes"]["bras"] if b["nom"] == variante), None)
         if bras is None:
             raise ErreurRegles(f"bras de variante inconnu : {variante!r}")
         for chemin, valeur in bras.get("surcharges", {}).items():
-            appliquer_surcharge(donnees, chemin, valeur)
+            try:
+                appliquer_surcharge(donnees, chemin, valeur)
+            except ErreurRegles as err:
+                raise ErreurRegles(f"variante {variante!r} : {err}") from err
 
     regles = ReglesWarmup.model_validate(donnees)
 

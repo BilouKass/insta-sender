@@ -133,4 +133,10 @@ six mois plus tard.
 | `sauvegarder` | ranger un contenu dans ses collections, icône signet | `enregistrer_compte` et l'enregistrement des gestes |
 | `republier` | bouton Repost : le contenu rejoint le profil du compte | `sauvegarder`, qui reste privé |
 | `note` | bulle de 24 heures dans la boîte de messages, ici musicale et sans texte | une story |
+| `publication` | ce que le compte publie lui-même : post, story, reel, carrousel | `contenu`, ce que publient les autres et que le compte regarde |
+| `post` | publication du compte : une photo en 4:5 ou carrée, une musique choisie dans Instagram, une courte légende | un post du fil, contenu d'autrui |
+| `story` | publication de 24 heures, verticale, de type modèle ou lifestyle | `note`, `story à la une` |
+| `story à la une` | une story que le compte publie, puis épingle en plus sur son profil, sous la bio, où elle reste après 24 heures | une publication de plus : c'est une étape du parcours de la story |
+| `source` | un média fait main du client, dans la bibliothèque | `variante`, son exemplaire transformé |
+| `variante` | l'exemplaire d'une source transformé par la moulinette pour un compte | la `source` |
 | `moulinette` | la librairie ffmpeg qui transforme une source en variante | le registre de dérivation, qui dit où va la variante |

@@ -3,7 +3,8 @@
 Un compte n'est pas une suite de journees independantes. Il a un profil, tire une
 fois ; une humeur, qui vient de la veille ; un historique de budgets, pour ne pas
 se repeter ; et une memoire de quotas, pour que "trois notes par semaine" tienne
-d'un jour sur l'autre. Cet objet rassemble ces quatre choses.
+d'un jour sur l'autre. Cet objet rassemble ces quatre choses, plus la repartition
+des publications de la veille, que le jour suivant ne doit pas reproduire.
 
 Il se convertit en dictionnaire JSON et se relit tel quel, ce qui permet de
 l'enregistrer entre deux journees. Un compte repris depuis la base deroule
@@ -23,6 +24,7 @@ from typing import Any
 
 from insta_sender.comportement.aleatoire import Aleatoire, graine_compte
 from insta_sender.scenario.personnalite import ProfilCompte, humeur_initiale, tirer_profil
+from insta_sender.scenario.placement_publications import PublicationAConsulter
 from insta_sender.scenario.schema import ReglesWarmup
 
 JOURS_HISTORIQUE_MINUTES = 14
@@ -102,6 +104,12 @@ class EtatCompte:
     quotas: HistoriqueQuotas
     dernier_jour: int | None = None
     derniere_date: date | None = None
+    signature_publications: str | None = None
+    """Repartition des publications du dernier jour qui en avait : le placement
+    du lendemain ne doit pas la reproduire."""
+    stats_a_consulter: list[PublicationAConsulter] = field(default_factory=list)
+    """Publications de la derniere session d'un jour : leurs stats se lisent dans la
+    premiere session du jour suivant."""
 
     def noter_budget(self, minutes: float) -> None:
         """Retient le budget du jour, en oubliant les plus anciens."""
@@ -124,6 +132,8 @@ class EtatCompte:
             "quotas": self.quotas.vers_dict(),
             "dernier_jour": self.dernier_jour,
             "derniere_date": self.derniere_date.isoformat() if self.derniere_date else None,
+            "signature_publications": self.signature_publications,
+            "stats_a_consulter": [p.vers_dict() for p in self.stats_a_consulter],
         }
 
     @classmethod
@@ -148,6 +158,13 @@ class EtatCompte:
             if donnees.get("dernier_jour") is None
             else int(donnees["dernier_jour"]),
             derniere_date=date.fromisoformat(derniere_date) if derniere_date else None,
+            # Absente des etats enregistres avant la publication.
+            signature_publications=donnees.get("signature_publications"),
+            # Absent des etats enregistres avant le 2026-09-22.
+            stats_a_consulter=[
+                PublicationAConsulter.depuis_dict(p)
+                for p in donnees.get("stats_a_consulter", [])
+            ],
         )
 
 

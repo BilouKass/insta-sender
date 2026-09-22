@@ -13,7 +13,7 @@ client ne peut pas s'y exprimer, le format est incomplet.
 
 ---
 
-## 1. Les dix-sept sections
+## 1. Les dix-neuf sections
 
 | Section | Rôle |
 |---|---|
@@ -32,6 +32,8 @@ client ne peut pas s'y exprimer, le format est incomplet.
 | `plans_journee` | budget quotidien de minutes découpé en sessions |
 | `programme` | le calendrier J0 à J11 |
 | `maintien` | le régime permanent après le warmup |
+| `publication` | placement des publications dans la journée, réutilisation des sources, durées |
+| `facturation` | prix d'une minute de téléphone, pour l'estimation du coût, sans effet sur le comportement |
 | `profils` | surcharges nommées par chemins pointés |
 | `variantes` | bras A/B pondérés |
 
@@ -40,7 +42,8 @@ Le compte a bougé deux fois. Le 2026-09-15, la section `plans_session` a été 
 restait seize. Le 2026-09-17, la section `chronotypes` a été supprimée à son tour et deux sections
 sont arrivées, `personnalite` et `rupture`. Les trois chronotypes discrets, `standard`, `couche_tard`
 et `matinal`, faisaient trois grappes de comptes. Le chronotype est devenu continu : c'est le trait
-`heure_de_pointe` du profil de chaque compte.
+`heure_de_pointe` du profil de chaque compte. Le 2026-09-21, la section `publication` est arrivée
+avec la publication pendant le warmup, section 2.7, et le 2026-09-22 la section `facturation`.
 
 ### 1.1 La personnalité
 
@@ -155,7 +158,7 @@ Aucune de ces trois choses n'ajoute une minute. Le coût GeeLark de ce dépassem
 
 ---
 
-## 2. Les six mécanismes qui portent la demande du client
+## 2. Les sept mécanismes qui portent la demande du client
 
 ### 2.1 L'héritage entre jours
 
@@ -241,6 +244,97 @@ rupture. `AjustementsJour.neutre()` planifie pour la population telle quelle.
 Le poids d'une branche d'un `choix_pondere` peut être une constante **ou un modèle évalué dans le
 contexte**. C'est ce qui permet à un mélange d'évoluer au fil des jours, et c'est utilisé pour la
 composition du fil, voir la section 4.
+
+### 2.7 Les publications
+
+Révisé le 2026-09-22. Le calendrier, les règles de placement et la consultation des stats sont fixés en
+section 1 bis de `specifications.md`. Ce format est écrit et appliqué : le chargeur le valide,
+`placement_publications.py` place, le moteur émet, `simulation/cout.py` facture.
+
+**Ce qui se change dans ce fichier, sans une ligne de Python.** Tout ce qui distingue un type de
+publication, tout ce qui règle le placement et la consultation des stats, et le calendrier de chaque
+jour, y compris pour un seul profil. **Ce qui demande du Python** : un type nouveau, parce que la liste
+des types est fermée (`TypePublication`, tranché le 2026-09-22) ; un nouveau type demandera de toute
+façon un nouveau parcours sur le téléphone. Une fois la valeur ajoutée à l'énumération, il suffit de
+son bloc dans `publication.types`.
+
+Chaque jour déclare ce qu'il publie, en nombre par type, et en hérite comme du reste : `publications`
+remplace, `publications_ajoutees` s'ajoute, suivant la règle des deltas de la section 2.1. Un ajout est
+donc hérité par les jours suivants, comme une capacité. `stories_a_la_une` dit combien de stories du
+jour épingler, par type ; il n'est jamais hérité, comme une action unique. Le maintien doit déclarer ses
+publications : une clé oubliée est refusée, `{}` dit explicitement qu'il ne publie rien.
+
+```yaml
+programme:
+  - jour: 3
+    publications: {post: 1, story_modele: 1, story_lifestyle: 1}
+  - jour: 8
+    herite_de: 7
+    stories_a_la_une: {story_modele: 1, story_lifestyle: 1}
+  - jour: 11
+    herite_de: 10
+    publications_ajoutees: {reel: 1}
+
+maintien:
+  publications: {carrousel: 1, reel: 1}
+```
+
+La section `publication` porte ce qui ne dépend pas du jour :
+
+```yaml
+publication:
+  types:
+    post:
+      fichiers: [1, 1]                         # une source porte un fichier
+      legende: requise                         # requise | interdite | facultative
+      precede: [story_modele, story_lifestyle] # le post avant les stories du jour
+      lettre: P                                # dans les tableaux du demonstrateur
+      duree_s: {type: lognormale, mu: 4.1, sigma: 0.3, min: 30, max: 180}
+    story_modele: {fichiers: [1, 1], legende: interdite, epinglable: true, lettre: M, duree_s: ...}
+    carrousel: {fichiers: [2, 10], legende: requise, lettre: C, duree_s: ...}
+    # story_lifestyle, reel : meme forme
+  placement:
+    penalite_meme_session: 0.35
+    consommation_avant_min: {type: uniforme, bas: 2.0, haut: 4.0}   # scroll avant
+    consommation_apres_min: {type: uniforme, bas: 1.0, haut: 3.0}   # scroll apres
+    repartition_differente_de_la_veille: true
+    allongement_max_min: 8.0                  # publier passe avant la duree, dans cette limite
+  sources:
+    ecart_min_jours_entre_comptes_du_modele: 1
+  duree_epinglage_s: {type: lognormale, mu: 3.0, sigma: 0.3, min: 10, max: 60}
+  consultation_stats:
+    types: [post, story_modele, story_lifestyle, reel, carrousel]
+    ouverture_profil_s: {type: lognormale, mu: 1.6, sigma: 0.3, min: 2, max: 12}
+    par_publication_s: {type: lognormale, mu: 2.7, sigma: 0.35, min: 5, max: 45}
+    consommation_avant_min: {type: uniforme, bas: 1.0, haut: 2.0}
+    consommation_apres_min: {type: uniforme, bas: 0.5, haut: 1.5}
+    delai_max_story_h: 24
+
+facturation:
+  prix_minute_usd: 0.007
+  minutes_allumage_par_session: 1.0
+```
+
+`facturation` est la dix-neuvième section. Elle ne change aucun comportement : elle sert à
+l'estimation du coût.
+
+**Changer un jour pour un seul profil.** Un chemin de surcharge peut viser un jour du programme par son
+numéro, pas par sa position : `programme.8.stories_a_la_une` désigne le jour dont `jour: 8`. Une clé
+facultative d'un jour peut y être créée, comme `programme.9.publications_ajoutees`. Un chemin faux
+lève une erreur qui nomme le profil et le chemin.
+
+```yaml
+profils:
+  une_seule_story_a_la_une:
+    surcharges:
+      programme.8.stories_a_la_une: {story_modele: 1}
+      publication.placement.consommation_avant_min: {type: uniforme, bas: 1.5, haut: 3.0}
+```
+
+**Ce que le chargeur refuse** : un type publié, précédé ou consulté sans bloc dans `publication.types` ;
+un cycle dans `precede` ; l'épinglage d'un type qui n'est pas `epinglable`, ou de plus de stories que le
+jour n'en publie ; un maintien sans `publications` ; un nombre de fichiers hors de 1 à 10 ; un renvoi
+de loi vers une distribution inconnue ; la clé `media_publie`, disparue le 2026-09-21.
 
 ---
 
@@ -734,3 +828,7 @@ travail restant de V1.
 **La décorrélation de flotte attend V5.** Les contraintes de `decorrelation_flotte` portent sur
 plusieurs comptes à la fois. Elles supposent un registre partagé entre comptes, qui n'existe pas encore.
 Elles sont déclarées, pas appliquées.
+
+**La publication pendant le warmup laisse dix points au client.** Les défauts de la section 1 bis de
+`specifications.md` permettent d'avancer ; chacun se change en une ligne du fichier de règles, au format
+de la section 2.7. Liste en section 1 bis.6 de `specifications.md`.

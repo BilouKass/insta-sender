@@ -23,6 +23,20 @@ probabilites decalees sur l'echelle logit, poids de branches et d'activites
 multiplies par les sensibilites declarees, table de vitesse inclinee. Elle ne
 touche ni aux capacites, ni aux quotas, ni aux interdictions.
 
+Les publications du jour, et la visite du profil qui consulte leurs stats,
+arrivent deja placees, voir `placement_publications`. Le moteur les emet a la
+premiere fin d'activite qui suit leur echeance : leur minute visee, et au moins
+leur temps de consommation exige depuis le debut de la session ou l'element
+precedent. Jamais en premiere action, jamais deux de suite. Une activite en
+cours s'arrete a l'echeance, comme elle s'arrete a la fin de la session.
+
+Publier passe avant la duree de la session. Si une activite a deborde, et qu'un
+element attendu n'est pas encore parti a la fin prevue, la session continue
+jusqu'a lui, puis garantit la consommation qui doit le suivre. Ces minutes en
+plus sont visibles dans le journal et comptees par l'estimation du cout. Seul
+le garde-fou `max_activites` peut laisser un element en plan : il est alors
+journalise `prevue mais non emise`, jamais perdu en silence.
+
 Pour derouler un compte sur plusieurs jours, passer par `simuler_compte`, dans
 `insta_sender.simulation.parcours`.
 """
@@ -30,6 +44,7 @@ Pour derouler un compte sur plusieurs jours, passer par `simuler_compte`, dans
 from __future__ import annotations
 
 import math
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Any
@@ -38,6 +53,12 @@ from insta_sender.comportement.aleatoire import Aleatoire
 from insta_sender.compte.etat import HistoriqueQuotas
 from insta_sender.scenario.modeles import ModeleBase, Reference, decaler_logit, expression
 from insta_sender.scenario.personnalite import AjustementsJour
+from insta_sender.scenario.placement_publications import (
+    ConsultationPrevue,
+    ElementPlace,
+    PublicationAConsulter,
+    PublicationPrevue,
+)
 from insta_sender.scenario.plan_journee import SessionPlanifiee
 from insta_sender.scenario.programme import JourEffectif
 from insta_sender.scenario.schema import (
@@ -75,6 +96,36 @@ class Issue(StrEnum):
     QUOTA_SATURE = "quota sature"
     DELAI_NON_ECOULE = "delai non ecoule"
     TIRAGE_DEFAVORABLE = "tirage defavorable"
+    SANS_SOURCE = "aucune source disponible"
+    NON_EMISE = "prevue mais non emise"
+    RIEN_A_CONSULTER = "rien a consulter"
+
+
+ACTIVITE_PUBLICATION = "publication"
+"""Nom d'activite porte par les evenements de publication dans le journal."""
+
+ACTIVITE_STATS = "stats"
+"""Nom d'activite porte par la visite du profil qui consulte les stats."""
+
+LIBELLE_CONSULTATION = "consulter_stats"
+
+_ACTIVITES_INTERCALEES = frozenset({ACTIVITE_PUBLICATION, ACTIVITE_STATS})
+"""Ce qui n'est pas de la consommation : ni l'un ni l'autre ne compte comme tel."""
+
+
+def libelle_publication(prevue: PublicationPrevue) -> str:
+    """Libelle d'une publication dans le journal, par exemple `publier_post`."""
+    return f"publier_{prevue.type.value}"
+
+
+@dataclass(frozen=True)
+class ConsultationEmise:
+    """Une visite du profil faite, et ce qu'elle a vraiment consulte."""
+
+    prevue: ConsultationPrevue
+    rangs_du_jour: tuple[int, ...]
+    """Publications du jour consultees : celles de la liste qui ont bien ete emises."""
+    reportees: tuple[PublicationAConsulter, ...]
 
 
 @dataclass(frozen=True)
@@ -247,6 +298,15 @@ class MoteurSession:
         self._minute = 0.0
         self._fin = 0.0
         self._activite = ""
+        self._en_attente: list[ElementPlace] = []
+        self._a_consomme = False
+        self._fin_dernier_element = 0.0
+        self._apres_dernier_element = 0.0
+        self.publications_emises: list[PublicationPrevue] = []
+        """Les publications effectivement emises, sans celles restees sans source."""
+        self.consultations_emises: list[ConsultationEmise] = []
+        self.elements_non_emis: list[ElementPlace] = []
+        """Ce qui etait prevu et n'est pas parti : a liberer, jamais perdu en silence."""
 
     # -- fonctions exposees au mini-langage des gardes ----------------------
 
@@ -260,11 +320,27 @@ class MoteurSession:
 
     # -- deroulement --------------------------------------------------------
 
-    def derouler(self, session: SessionPlanifiee) -> list[Evenement]:
+    def derouler(
+        self,
+        session: SessionPlanifiee,
+        elements: Sequence[ElementPlace] = (),
+        sans_source: Collection[int] = (),
+        publiees_du_jour: Collection[int] = (),
+    ) -> list[Evenement]:
         """Deroule une session planifiee et renvoie son journal.
 
         Les activites s'enchainent selon la chaine de Markov du plan de journee du
-        jour, jusqu'a epuisement du temps planifie.
+        jour, jusqu'a epuisement du temps planifie. Les publications de la session,
+        et la visite du profil qui consulte les stats, s'intercalent entre deux
+        activites.
+
+        Args:
+            session: la session planifiee, allongee si le placement l'a demande.
+            elements: publications et consultation placees dans cette session.
+            sans_source: les rangs des publications pour lesquelles la
+                bibliotheque n'avait rien. Elles sont journalisees, pas emises.
+            publiees_du_jour: les rangs deja emis dans les sessions precedentes :
+                une consultation ne regarde que ce qui a vraiment ete publie.
 
         Raises:
             ValueError: si le jour n'a pas de plan de journee, un jour de repos par
@@ -277,6 +353,13 @@ class MoteurSession:
         self._fin = session.fin_minutes
         self.contexte["creneau_horaire"] = session.creneau
 
+        self._en_attente = sorted(elements, key=lambda e: e.minute_visee)
+        self._a_consomme = False
+        self._fin_dernier_element = session.debut_minutes
+        self._apres_dernier_element = 0.0
+        manquantes = frozenset(sans_source)
+        publiees = set(publiees_du_jour)
+
         alea_plan = self.alea.derive("enchainement")
         enchainement = plan.enchainement
         etats = list(enchainement.etat_initial)
@@ -288,7 +371,20 @@ class MoteurSession:
         # passees sous les quinze minutes du client. `max_activites` n'est plus
         # qu'un garde-fou contre une chaine d'activites qui ne consommerait rien.
         for _ in range(plan.enchainement.max_activites):
-            if self._minute >= self._fin:
+            if (
+                self._en_attente
+                and self._a_consomme
+                and self._minute >= self._echeance(self._en_attente[0])
+            ):
+                element = self._en_attente.pop(0)
+                if isinstance(element, PublicationPrevue):
+                    self._publier(element, element.rang in manquantes)
+                    publiees.update(p.rang for p in self.publications_emises)
+                else:
+                    self._consulter(element, publiees)
+            # Un element encore attendu garde la session ouverte : publier passe
+            # avant la duree prevue.
+            if self._minute >= self._fin and not self._en_attente:
                 break
             # La memoire du retour arriere est celle de la SURFACE, pas de la
             # session. En arrivant sur l'onglet Reels, le contenu precedent n'est
@@ -302,7 +398,88 @@ class MoteurSession:
             suivants = list(transitions)
             courant = alea_plan.choisir(suivants, self._poids_activites(transitions))
 
+        # Le garde-fou a coupe avant la fin : ce qui reste est journalise, et rendu
+        # a l'appelant, qui libere les sources reservees.
+        for element in self._en_attente:
+            self._noter_non_emis(element)
+        self._en_attente = []
         return self.journal
+
+    def _echeance(self, element: ElementPlace) -> float:
+        """Instant a partir duquel un element peut partir.
+
+        Sa minute visee, et au moins la consommation exigee depuis le debut de la
+        session ou l'element precedent : le plus grand du temps demande apres le
+        precedent et avant celui-ci. Une activite qui a deborde repousse donc
+        l'element, elle ne raccourcit jamais la consommation qui le precede.
+        """
+        ecart = max(element.avant_min, self._apres_dernier_element)
+        return max(element.minute_visee, self._fin_dernier_element + ecart)
+
+    def _borne(self) -> float:
+        """Instant ou l'activite en cours s'arrete : fin de session, ou element du."""
+        if self._en_attente:
+            return self._echeance(self._en_attente[0])
+        return self._fin
+
+    def _apres_element(self, apres_min: float) -> None:
+        """Retient la fin d'un element et garantit la consommation qui doit le suivre."""
+        self._a_consomme = False
+        self._fin_dernier_element = self._minute
+        self._apres_dernier_element = apres_min
+        self._fin = max(self._fin, self._minute + apres_min)
+
+    def _publier(self, prevue: PublicationPrevue, sans_source: bool) -> None:
+        """Emet une publication entre deux activites, puis garantit la consommation qui suit."""
+        precedente, self._activite = self._activite, ACTIVITE_PUBLICATION
+        detail = f"rang {prevue.rang}" + (", epinglee a la une" if prevue.a_la_une else "")
+        if sans_source:
+            self._noter(libelle_publication(prevue), Issue.SANS_SOURCE, 0, detail)
+        else:
+            self._noter(libelle_publication(prevue), Issue.FAITE, 0, detail, prevue.duree_s)
+            self.publications_emises.append(prevue)
+            self._minute += prevue.duree_s / 60.0
+            self._apres_element(prevue.apres_min)
+        self._activite = precedente
+
+    def _consulter(self, prevue: ConsultationPrevue, publiees: set[int]) -> None:
+        """Va sur son profil et lit les chiffres de ce qui a vraiment ete publie."""
+        precedente, self._activite = self._activite, ACTIVITE_STATS
+        nb_du_jour = len(prevue.cibles_du_jour)
+        gardees = [
+            (rang, duree)
+            for rang, duree in zip(
+                prevue.cibles_du_jour, prevue.durees_cibles_s[:nb_du_jour], strict=True
+            )
+            if rang in publiees
+        ]
+        duree_reportees = sum(prevue.durees_cibles_s[nb_du_jour:])
+        if not gardees and not prevue.reportees:
+            self._noter(LIBELLE_CONSULTATION, Issue.RIEN_A_CONSULTER, 0)
+        else:
+            duree = prevue.ouverture_s + sum(d for _, d in gardees) + duree_reportees
+            morceaux = [f"rang {rang}" for rang, _ in gardees]
+            morceaux += [f"{r.type.value} du {r.date.isoformat()}" for r in prevue.reportees]
+            self._noter(LIBELLE_CONSULTATION, Issue.FAITE, 0, ", ".join(morceaux), duree)
+            self.consultations_emises.append(
+                ConsultationEmise(prevue, tuple(r for r, _ in gardees), prevue.reportees)
+            )
+            self._minute += duree / 60.0
+            self._apres_element(prevue.apres_min)
+        self._activite = precedente
+
+    def _noter_non_emis(self, element: ElementPlace) -> None:
+        precedente = self._activite
+        if isinstance(element, PublicationPrevue):
+            self._activite = ACTIVITE_PUBLICATION
+            libelle = libelle_publication(element)
+            detail = f"rang {element.rang}"
+        else:
+            self._activite = ACTIVITE_STATS
+            libelle, detail = LIBELLE_CONSULTATION, ""
+        self._noter(libelle, Issue.NON_EMISE, 0, detail)
+        self.elements_non_emis.append(element)
+        self._activite = precedente
 
     def _poids_activites(self, table: dict[str, float]) -> list[float]:
         """Poids d'une table d'activites, penches par les sensibilites declarees."""
@@ -330,7 +507,7 @@ class MoteurSession:
         self._activite = precedente
 
     def _executer(self, noeud: Noeud, profondeur: int) -> None:
-        if profondeur > _PROFONDEUR_MAX or self._minute >= self._fin:
+        if profondeur > _PROFONDEUR_MAX or self._minute >= self._borne():
             return
 
         libelle = self._libelle(noeud)
@@ -378,7 +555,7 @@ class MoteurSession:
         elif noeud.boucle is not None:
             loi = self._loi(noeud.boucle.nb_iterations)
             for _ in range(max(0, loi.tirer_entier(self.alea.derive("boucles")))):
-                if self._minute >= self._fin:
+                if self._minute >= self._borne():
                     break
                 self._executer(noeud.boucle.iteration, profondeur)
         elif noeud.choix_pondere is not None:
@@ -559,6 +736,8 @@ class MoteurSession:
         duree: float = 0.0,
         temps_consomme: bool = True,
     ) -> None:
+        if issue is Issue.FAITE and temps_consomme and duree > 0:
+            self._a_consomme = self._activite not in _ACTIVITES_INTERCALEES
         self.journal.append(
             Evenement(
                 minute=self._minute,

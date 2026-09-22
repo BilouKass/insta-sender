@@ -12,7 +12,12 @@ TROIS REGLES D'HERITAGE, et la troisieme est la plus importante.
    `capacites_retirees`, et leurs equivalents pour les quotas.
 3. Les `actions_uniques` ne sont JAMAIS heritees. Donner un pseudo arrive une
    seule fois dans la vie d'un compte ; si le jour 2 heritait du jour 1, il
-   redemanderait un pseudo tous les jours jusqu'au jour 11.
+   redemanderait un pseudo tous les jours jusqu'au jour 11. Il en va de meme des
+   `stories_a_la_une` : epingler ses premieres stories est un geste du jour 8.
+
+Les publications suivent les deux premieres regles : `publications` remplace,
+`publications_ajoutees` s'ajoute. Le jour 11 herite ainsi du post et des deux
+stories, et ajoute le premier reel.
 
 Une capacite absente du jour courant rend l'action IMPOSSIBLE, pas improbable.
 C'est une garantie structurelle, pas une probabilite a zero : aucune evolution
@@ -22,6 +27,7 @@ du fichier de regles ne peut faire liker un compte au jour 1.
 from __future__ import annotations
 
 from collections import Counter
+from collections.abc import Mapping
 from dataclasses import dataclass
 
 from insta_sender.scenario.schema import (
@@ -29,6 +35,7 @@ from insta_sender.scenario.schema import (
     ErreurRegles,
     Maintien,
     ReglesWarmup,
+    TypePublication,
 )
 
 
@@ -43,7 +50,10 @@ class JourEffectif:
     capacites: frozenset[str]
     actions_uniques: tuple[str, ...]
     quotas_actifs: frozenset[str]
-    publications: tuple[str, ...]
+    publications: tuple[TypePublication, ...]
+    """Une entree par publication du jour, dans l'ordre de `TypePublication`."""
+    stories_a_la_une: tuple[TypePublication, ...]
+    """Une entree par story a epingler a la une ce jour-la, dans l'ordre des types."""
     interdits_explicites: frozenset[str]
     contrainte_telephone: ContrainteTelephone | None
     marque_fin_warmup: bool
@@ -51,6 +61,15 @@ class JourEffectif:
     def autorise(self, capacite: str) -> bool:
         """Vrai si la capacite est debloquee ce jour-la."""
         return capacite in self.capacites
+
+
+def developper(nombres: Mapping[TypePublication, int]) -> tuple[TypePublication, ...]:
+    """Transforme des nombres par type en une entree par publication, dans l'ordre des types."""
+    return tuple(
+        type_publication
+        for type_publication in TypePublication
+        for _ in range(nombres.get(type_publication, 0))
+    )
 
 
 def resoudre_programme(regles: ReglesWarmup) -> dict[int, JourEffectif]:
@@ -102,6 +121,13 @@ def resoudre_programme(regles: ReglesWarmup) -> dict[int, JourEffectif]:
         quotas |= set(jour.quotas_actifs_ajoutes)
         quotas -= set(jour.quotas_actifs_retires)
 
+        # Publications : meme logique, sur des nombres par type.
+        if jour.publications is not None:
+            nombres = Counter(jour.publications)
+        else:
+            nombres = Counter(parent.publications) if parent else Counter()
+        nombres.update(jour.publications_ajoutees)
+
         resolus[numero] = JourEffectif(
             jour=numero,
             repos=jour.repos,
@@ -112,7 +138,9 @@ def resoudre_programme(regles: ReglesWarmup) -> dict[int, JourEffectif]:
             # JAMAIS heritees.
             actions_uniques=tuple(jour.actions_uniques),
             quotas_actifs=frozenset(quotas),
-            publications=tuple(jour.publications) or (parent.publications if parent else ()),
+            publications=developper(nombres),
+            # JAMAIS heritees, comme les actions uniques.
+            stories_a_la_une=developper(jour.stories_a_la_une),
             interdits_explicites=frozenset(jour.interdits_explicites),
             contrainte_telephone=jour.contrainte_telephone,
             marque_fin_warmup=jour.marque_fin_warmup,
@@ -138,7 +166,8 @@ def resoudre_maintien(resolus: dict[int, JourEffectif], maintien: Maintien) -> J
         capacites=frozenset(capacites),
         actions_uniques=(),
         quotas_actifs=frozenset(parent.quotas_actifs | set(maintien.quotas_actifs_ajoutes)),
-        publications=(),
+        publications=developper(maintien.publications or {}),
+        stories_a_la_une=(),
         interdits_explicites=parent.interdits_explicites,
         contrainte_telephone=None,
         marque_fin_warmup=False,

@@ -77,6 +77,32 @@ def test_l_etat_fait_l_aller_retour_json_sans_perte(regles: ReglesWarmup) -> Non
     assert relu.derniere_date == DEBUT + timedelta(days=14)
 
 
+def test_un_etat_enregistre_avant_la_publication_se_relit(regles: ReglesWarmup) -> None:
+    """Les etats ecrits avant le 2026-09-21 n'ont pas de signature de publications."""
+    etat = nouvel_etat(regles, COMPTE)
+    _derouler(regles, etat, range(1, 5))
+    assert etat.signature_publications is not None
+    ancien = etat.vers_dict()
+    del ancien["signature_publications"]
+    assert EtatCompte.depuis_dict(ancien).signature_publications is None
+
+
+def test_les_stats_a_consulter_passent_la_nuit(regles: ReglesWarmup) -> None:
+    """Les publications de la derniere session sont consultees le lendemain : l'etat
+    les garde, et un etat ecrit avant le 2026-09-22 se relit sans elles."""
+    etat = nouvel_etat(regles, COMPTE)
+    for numero in range(1, 12):
+        _derouler(regles, etat, range(numero, numero + 1))
+        if etat.stats_a_consulter:
+            break
+    assert etat.stats_a_consulter, "le test doit couvrir une consultation reportee"
+    relu = EtatCompte.depuis_dict(json.loads(json.dumps(etat.vers_dict())))
+    assert relu.stats_a_consulter == etat.stats_a_consulter
+    ancien = etat.vers_dict()
+    del ancien["stats_a_consulter"]
+    assert EtatCompte.depuis_dict(ancien).stats_a_consulter == []
+
+
 def test_l_etat_ne_garde_qu_une_fenetre_de_budgets(regles: ReglesWarmup) -> None:
     """L'historique des minutes ne grossit pas sans fin : les plus anciens sont oublies."""
     etat = nouvel_etat(regles, COMPTE)

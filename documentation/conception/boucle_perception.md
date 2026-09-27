@@ -372,8 +372,38 @@ version d'application**, et la position des onglets n'est pas un invariant.
 | Surface | Contenu | Consequence pour le modele |
 |---|---|---|
 | Onglet Reels | **uniquement des reels**, file verticale | une seule dynamique de visionnage |
-| Resultats de recherche | **en pratique uniquement des reels** pour un compte qui consomme du reel | on y ouvre un reel et on retombe dans la meme file |
+| Resultats de recherche | **en pratique uniquement des reels** pour un compte qui consomme du reel | on y ouvre un reel et on retrouve la meme dynamique, mais pas la meme surface : voir plus bas |
 | Fil d'accueil | melange : photos, carrousels, videos carrees, reels, publicites | quatre dynamiques distinctes |
+
+### Deux surfaces pour une meme file de reels
+
+Observe par Baptiste le 2026-09-27 sur son application, a revalider sur la version
+installee par GeeLark avant d'ecrire un selecteur.
+
+Un reel ouvert depuis les resultats de recherche, ou depuis la grille d'un profil,
+s'affiche en **plein ecran : la barre de navigation du bas disparait**. Le meme reel
+dans l'onglet Reels la garde. Elle ne revient pas en balayant, et un retour ramene a
+l'ecran d'ou l'on vient, la recherche ou le profil.
+
+Quatre consequences, toutes verifiees dans `tests/test_ecrans.py`.
+
+- **Deux noeuds de navigation**, `reels_onglet` et `reels_plein_ecran`, pour un seul
+  comportement de visionnage. Le corps de l'activite ne se duplique pas :
+  `visionner_reel`, `defiler_reels` et `retour_arriere` declarent `ecran: herite`,
+  c'est-a-dire l'ecran de l'activite appelante.
+- **Depuis le plein ecran, aucun onglet n'est atteignable.** Il faut d'abord
+  remonter. C'est la procedure d'echappement de `PileEcrans`, qui sert aussi au
+  rattrapage avant une publication et a la sortie d'une interruption.
+- **Le retour est un depilement, pas une arete.** Un profil ouvert depuis un reel
+  plein ecran ramene a ce reel plein ecran, pas a l'onglet Reels. Un graphe d'aretes
+  seul ne sait pas l'exprimer, d'ou la pile.
+- **Les boutons d'interet sont au meme endroit sur les deux surfaces**, a quelques
+  pixels pres. Enregistrer et republier gardent donc un seul selecteur et aucune
+  action ne se duplique par surface. C'etait le risque le plus couteux, il est
+  ecarte.
+
+Le graphe vit dans `insta_sender/perception/catalogue/navigation.yaml`, versionne par
+version d'application, et la pile dans `insta_sender/perception/ecrans.py`.
 
 ### Le point important, et il n'est pas structurel
 

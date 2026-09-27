@@ -1,0 +1,155 @@
+# Graphe de navigation d'Instagram : les noeuds, les aretes, et la barre du bas.
+#
+# Un noeud est un ecran au sens ou il change ce qu'on peut toucher. La presence de
+# la barre de navigation du bas est le critere le plus discriminant : sans elle,
+# aucun onglet n'est atteignable et on ne sort que par un retour.
+#
+# Ce fichier est versionne par version d'application. La barre de navigation a ete
+# refondue en 2025-2026 et la position des onglets n'est PAS un invariant. Les
+# `element` sont des noms du catalogue de selecteurs, jamais des coordonnees.
+#
+# Observe par Baptiste le 2026-09-27 sur son application, et a revalider sur la
+# version installee par GeeLark avant d'ecrire un seul selecteur :
+#   - un reel ouvert depuis la recherche n'a pas la barre du bas, alors que le meme
+#     reel dans l'onglet Reels l'a ;
+#   - un retour depuis ce reel plein ecran ramene a la recherche ;
+#   - un profil ouvert depuis ce reel, puis un retour, ramene au reel plein ecran ;
+#   - la barre reste absente tant qu'on balaie la file plein ecran ;
+#   - un reel ouvert depuis la grille d'un profil est le meme plein ecran, donc le
+#     meme noeud ;
+#   - enregistrer et republier sont au meme endroit sur les deux surfaces, a
+#     quelques pixels pres : une action, un selecteur, pas de variante par surface.
+
+version_application: non_verifiee
+
+# Le retour n'est pas une arete : il depile. Voir PileEcrans dans ecrans.py.
+action_retour: revenir_en_arriere
+
+# Au-dela de cette profondeur on ne depile plus, on relance l'application. Un
+# profil ouvert depuis un reel ouvert depuis un profil peut empiler longtemps, et
+# une pile fausse envoie des gestes dans le vide.
+profondeur_max: 4
+
+ecrans:
+  # Les cinq onglets. La barre du bas y est presente, donc tout onglet est a un
+  # geste de n'importe lequel d'entre eux.
+  fil: {barre_navigation: true}
+  reels_onglet: {barre_navigation: true}
+  recherche: {barre_navigation: true}
+  messages: {barre_navigation: true}
+  profil_propre: {barre_navigation: true}
+
+  # Les surfaces sans barre. On n'en sort que par un retour.
+  reels_plein_ecran: {barre_navigation: false}
+  publication_ouverte: {barre_navigation: false}
+  commentaires: {barre_navigation: false}
+  visionneuse_story: {barre_navigation: false}
+  abonnements: {barre_navigation: false}
+  creation_note: {barre_navigation: false}
+  selecteur_musique: {barre_navigation: false}
+  # A CONFIRMER : un profil ouvert depuis un reel garde-t-il la barre ? Declare
+  # sans barre par prudence, ce qui ne coute qu'un retour de trop si c'est faux,
+  # alors que l'inverse ferait taper un onglet qui n'est pas la.
+  profil_autre: {barre_navigation: false}
+
+  # Etat explicite, pas un plantage. Aucune arete : la recuperation essaie d'abord
+  # ses sorties de secours, puis relance l'application.
+  inconnu: {barre_navigation: false}
+
+# Les aretes de la barre du bas sont deduites : depuis tout ecran qui la porte,
+# vers chacun de ces onglets, y compris lui-meme. Retaper l'onglet actif est
+# volontaire, tranche avec Baptiste le 2026-09-27 : un humain le fait, et cela
+# remonte la file en haut.
+onglets:
+  fil: {action: aller_onglet_fil, element: onglet_fil}
+  reels_onglet: {action: aller_onglet_reels, element: onglet_reels}
+  recherche: {action: aller_onglet_recherche, element: onglet_recherche}
+  messages: {action: aller_onglet_messages, element: onglet_messages}
+  profil_propre: {action: aller_onglet_profil, element: onglet_profil}
+
+# Les aretes qui ne viennent pas de la barre. Chacune est un geste unique.
+transitions:
+  # Ouvrir un reel : deux portes, une seule surface d'arrivee.
+  - depuis: recherche
+    vers: reels_plein_ecran
+    action: ouvrir_reel_depuis_resultats
+    element: vignette_resultat
+  - depuis: profil_autre
+    vers: reels_plein_ecran
+    action: ouvrir_reel_depuis_grille
+    element: vignette_grille
+
+  # Ouvrir le profil de l'auteur, depuis les trois surfaces de contenu.
+  - depuis: reels_onglet
+    vers: profil_autre
+    action: ouvrir_profil_auteur
+    element: pseudo_auteur
+  - depuis: reels_plein_ecran
+    vers: profil_autre
+    action: ouvrir_profil_auteur
+    element: pseudo_auteur
+  - depuis: fil
+    vers: profil_autre
+    action: ouvrir_profil_auteur
+    element: pseudo_auteur
+
+  # Ce qui s'ouvre depuis un profil.
+  - depuis: profil_autre
+    vers: publication_ouverte
+    action: ouvrir_post_depuis_grille
+    element: vignette_grille
+  - depuis: profil_autre
+    vers: visionneuse_story
+    action: regarder_stories_a_la_une
+    element: pastille_story_a_la_une
+  - depuis: profil_autre
+    vers: abonnements
+    action: consulter_abonnements
+    element: compteur_abonnements
+
+  # Les commentaires s'ouvrent depuis tout contenu affiche.
+  - depuis: reels_onglet
+    vers: commentaires
+    action: ouvrir_commentaires
+    element: bouton_commentaires
+  - depuis: reels_plein_ecran
+    vers: commentaires
+    action: ouvrir_commentaires
+    element: bouton_commentaires
+  - depuis: fil
+    vers: commentaires
+    action: ouvrir_commentaires
+    element: bouton_commentaires
+  - depuis: publication_ouverte
+    vers: commentaires
+    action: ouvrir_commentaires
+    element: bouton_commentaires
+
+  # La note : deux routes, la boite de messages et son propre profil. Le libelle
+  # de la bulle varie selon les versions, d'ou un nom d'element et non un texte.
+  - depuis: messages
+    vers: creation_note
+    action: ouvrir_creation_note
+    element: bulle_note_propre
+  - depuis: profil_propre
+    vers: creation_note
+    action: ouvrir_creation_note
+    element: bulle_note_propre
+  - depuis: creation_note
+    vers: selecteur_musique
+    action: ouvrir_selecteur_musique
+    element: bouton_ajouter_musique
+
+# Actions qui ne changent pas d'ecran mais en exigent un precis. Sert au controle
+# de coherence des activites : une action declaree ici ne peut pas etre emise
+# depuis une activite posee sur un autre ecran. La table grossira avec le
+# catalogue d'actions ; la publication et les actions uniques du programme n'ont
+# encore aucun ecran, voir la revue du 2026-09-27.
+actions_sur_ecran:
+  reagir_story: visionneuse_story
+  aimer_commentaire: commentaires
+  saisir_terme_recherche: recherche
+  parcourir_notes: messages
+  partager_note: creation_note
+  choisir_musique_suggeree: selecteur_musique
+  ecouter_extrait_suggere: selecteur_musique

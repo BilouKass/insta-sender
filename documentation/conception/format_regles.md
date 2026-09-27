@@ -5,7 +5,10 @@ mécanismes et le pourquoi des choix. L'exemple, lui, vit dans le dépôt, il es
 il ne peut donc pas diverger.
 
 Le format est implémenté dans `insta_sender/scenario/`. Le schéma JSON généré,
-`regles/schema_regles.json`, donne l'autocomplétion dans l'éditeur.
+`regles/schema_regles.json`, donne l'autocomplétion dans l'éditeur. Il se regénère avec
+`uv run python outils/maj_schema.py` et ne s'édite jamais à la main : comme il porte
+`additionalProperties: false`, une section ajoutée au schéma pydantic mais absente du JSON fait
+apparaître une vraie section du YAML comme une faute.
 
 Règle d'or : le fichier ne contient ni pixel, ni milliseconde de geste, ni code. Uniquement des lois,
 des probabilités, des enchaînements et un calendrier. Le test de validité est simple. Si une phrase du

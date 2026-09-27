@@ -112,11 +112,23 @@ def principal() -> None:
     analyseur = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
-    analyseur.add_argument("--comptes", type=int, default=60)
-    analyseur.add_argument("--jours", type=lire_jours, default="12-41", help="ex : 12-41")
+    analyseur.add_argument(
+        "--comptes", type=int, default=60, help="taille de la flotte simulee"
+    )
+    analyseur.add_argument(
+        "--jours",
+        type=lire_jours,
+        default="12-41",
+        help="intervalle de jours, au moins 8 consecutifs, ex : 12-41",
+    )
     analyseur.add_argument("--debut", default="2026-09-12", help="date du jour 0")
     analyseur.add_argument("--profil", default=None, help="profil de surcharge des regles")
-    analyseur.add_argument("--processus", type=int, default=min(8, os.cpu_count() or 1))
+    analyseur.add_argument(
+        "--processus",
+        type=int,
+        default=min(8, os.cpu_count() or 1),
+        help="comptes simules en parallele ; par defaut, 8 au plus selon les coeurs",
+    )
     arguments = analyseur.parse_args()
 
     jours: range = arguments.jours

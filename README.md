@@ -263,6 +263,8 @@ insta_sender/
                     l'etat mis a jour en place
                     lecture.py, relecture du journal par contenu
                     flotte.py, les comptes d'un modele date par date
+                    cout.py, les minutes GeeLark facturees d'une
+                    journee, par origine
                     variabilite.py, ce qui distingue un compte et
                     relie ses journees
   persistance/      depot.py, interface DepotComptes et     [ecrit]
@@ -281,8 +283,10 @@ regles/             warmup_client.yaml, le protocole J0-J11 encode
                     schema_regles.json, genere pour l'autocompletion
 tests/              dont conftest.py, test_architecture.py, test_conformite_protocole.py,
                     test_personnalite.py, test_persistance.py, test_variabilite.py,
-                    test_publication.py et test_contenu.py
-outils/             sonde_appareil.sh, demonstration_journee.py, mesure_variabilite.py
+                    test_publication.py, test_contenu.py, test_cout.py
+                    et test_demonstrateur.py
+outils/             sonde_appareil.sh, demonstration_journee.py, mesure_variabilite.py,
+                    maj_schema.py
 documentation/      cadrage, decisions, conception, feuille de route
 ```
 
@@ -313,7 +317,7 @@ limiteur de débit doit vivre en base, pas en mémoire d'un processus.
 
 ```bash
 uv sync
-uv run pytest                    # 283 tests
+uv run pytest                    # 285 tests
 uv run python outils/demonstration_journee.py --jours 0,3,4
 ```
 
@@ -388,12 +392,52 @@ alternance ; synchronie résiduelle sous 0,15 ; aucune métrique où le compte e
 de la variance, ce qui serait une personnalité figée. Les chiffres du jour se lisent avec la commande
 ci-dessus.
 
+Toutes les options des outils, tirées de leurs analyseurs d'arguments :
+
+<!-- AUTO-GENERATED: outils/*.py, argparse. Ne pas éditer à la main. -->
+
+`outils/demonstration_journee.py`
+
+| Option | Défaut | Rôle |
+|---|---|---|
+| `--compte` | `compte_us_001` | identifiant du compte, d'ou vient sa graine |
+| `--profil` | aucun | profil de surcharge des regles |
+| `--jours` | `0,3,4` | liste de jours, ex : 2,3,4 |
+| `--debut` | `2026-09-12` | date du jour 0 |
+| `--depot` | aucun | dossier ou relire et enregistrer l'etat du compte et le registre des sources |
+| `--tout` | drapeau | afficher aussi les gardes fausses, les delais non ecoules et les tirages defavorables |
+| `--modele` | `modele_a` | modele du compte |
+| `--sans-couleur` | drapeau | texte brut, sans couleur ; implicite hors terminal ou si NO_COLOR est defini |
+| `--bibliotheque` | aucun | dossier <modele>/<type>/<source>/ ; par defaut, une bibliotheque fictive |
+| `--sans-medias` | drapeau | ne choisir aucune source, simuler seulement le temps passe a publier |
+| `--comptes` | `1` | nombre de comptes du meme modele a derouler ensemble |
+| `--decalage` | `0` | avec --comptes, jours entre le lancement de deux comptes |
+
+`outils/mesure_variabilite.py`
+
+| Option | Défaut | Rôle |
+|---|---|---|
+| `--comptes` | `60` | taille de la flotte simulee |
+| `--jours` | `12-41` | intervalle de jours, au moins 8 consecutifs, ex : 12-41 |
+| `--debut` | `2026-09-12` | date du jour 0 |
+| `--profil` | aucun | profil de surcharge des regles |
+| `--processus` | `8` | comptes simules en parallele ; par defaut, 8 au plus selon les coeurs |
+
+`outils/maj_schema.py`
+
+| Option | Défaut | Rôle |
+|---|---|---|
+| `--verifier` | drapeau | ne rien ecrire, sortir en echec si le fichier commite a derive du schema |
+
+<!-- /AUTO-GENERATED -->
+
 Vérifications de qualité :
 
 ```bash
 uv run ruff format .
 uv run ruff check . --fix
 uv run mypy                      # comportement, scenario, compte, persistance, simulation, en strict
+uv run python outils/maj_schema.py --verifier   # regles/schema_regles.json suit-il le schema ?
 ```
 
 ---

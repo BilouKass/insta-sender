@@ -764,7 +764,9 @@ def principal() -> None:
     analyseur = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
-    analyseur.add_argument("--compte", default="compte_us_001")
+    analyseur.add_argument(
+        "--compte", default="compte_us_001", help="identifiant du compte, d'ou vient sa graine"
+    )
     analyseur.add_argument("--profil", default=None, help="profil de surcharge des regles")
     analyseur.add_argument("--jours", default="0,3,4", help="liste de jours, ex : 2,3,4")
     analyseur.add_argument("--debut", default="2026-09-12", help="date du jour 0")

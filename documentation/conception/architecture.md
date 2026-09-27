@@ -64,7 +64,8 @@ La cinématique devient testable unitairement, et changer de pilote ne touche pa
 
 ## 3. Arborescence
 
-Cinq paquets sont écrits : `comportement`, `scenario`, `compte`, `persistance` et `simulation`. Ils
+Six paquets sont écrits : `comportement`, `scenario`, `compte`, `contenu`, `persistance` et
+`simulation`. `perception` l'est partiellement, son graphe de navigation seulement. Ils
 sont décrits tels qu'ils sont dans le code. Les autres sont à venir, et leur découpage reste une cible.
 `compte` et `persistance` ne sont pas des couches de la pile : ils portent ce qui survit d'une journée
 à l'autre, et l'organisateur à venir les lira et les écrira autour de chaque journée.
@@ -91,13 +92,21 @@ insta_sender/
     descripteur_peripherique.py  parse getevent -pl, expose les bornes ABS
     mise_a_echelle.py        pixels <-> unites digitizer, rotation
 
-  perception/                                                       [a venir]
-    capteur_xml.py           dump de hierarchie, cout mesure, cache court
+  perception/                                              [le graphe seul est ecrit]
+    ecrans.py                Ecran, quatorze noeuds ; Transition ; Catalogue, avec le
+                             plus court chemin ; PileEcrans, avec la procedure
+                             d'echappement. Un noeud est un ecran qui change ce qu'on
+                             peut toucher, la barre du bas en tete ; l'etat d'un objet
+                             reste un champ du contexte du scenario. Le retour depile,
+                             et la pile se jette des que la perception la contredit
+    catalogue/
+      navigation.yaml        les noeuds, les aretes, les onglets du bas et les actions
+                             qui exigent un ecran. Versionne par version d'application
+      base.yaml              selecteurs communs                            [a venir]
+      instagram_<version>.yaml  surcharges par version d'application       [a venir]
+    capteur_xml.py           dump de hierarchie, cout mesure, cache court  [a venir]
     capteur_image.py         flux video ou capture, comparaison de gabarits
     capteur_systeme.py       dumpsys, activite au premier plan
-    catalogue/
-      base.yaml              selecteurs communs
-      instagram_<version>.yaml  surcharges par version d'application
     resolveur_selecteurs.py  strategies ordonnees et scorees, telemetrie de derive
     classificateur_ecran.py  ou suis-je, avec etat INCONNU explicite
     lecteur_statistiques.py  Insights : vues, likes, partages, statut du compte
@@ -209,7 +218,8 @@ insta_sender/
 regles/
   warmup_client.yaml         le protocole J0..J11 encode, dix-neuf sections dont personnalite,
                              rupture, publication et facturation
-  schema_regles.json         genere depuis le schema, pour l'autocompletion
+  schema_regles.json         genere depuis le schema par outils/maj_schema.py, pour
+                             l'autocompletion ; jamais edite a la main
 
 outils/
   demonstration_journee.py   seul demonstrateur : profil, humeur et jour de rupture du compte,
@@ -221,13 +231,16 @@ outils/
   mesure_variabilite.py      ICC, autocorrelation a 1 et 7 jours, synchronie residuelle et
                              brute, identification d'une flotte simulee, part des comptes au
                              week-end, comptes simules en parallele
+  maj_schema.py              regenere regles/schema_regles.json depuis le schema pydantic ;
+                             --verifier sort en echec si le fichier commite a derive
   sonde_appareil.sh          diagnostic d'un telephone : root, evdev, uiautomator, capteurs
 
 tests/
   conftest.py                fichier de regles charge une fois pour toute la session de tests
   test_architecture.py       regles de conception executables : aleatoire injecte, docstrings
-  test_*.py                  aleatoire, conformite_protocole, contraintes, distributions,
-                             personnalite, persistance, scenario, variabilite, visionnage
+  test_*.py                  aleatoire, conformite_protocole, contenu, contraintes, cout,
+                             demonstrateur, distributions, ecrans, personnalite,
+                             persistance, publication, scenario, variabilite, visionnage
 ```
 
 Le code écrit s'écarte du découpage initial sur quelques points. Le placement des sessions vit dans

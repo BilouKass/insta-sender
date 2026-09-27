@@ -807,6 +807,262 @@
       "title": "Constante",
       "type": "object"
     },
+    "ConsultationStats": {
+      "additionalProperties": false,
+      "description": "Aller voir, dans la session suivante, les chiffres de ce qu'on a publie.\n\nClient, 2026-09-22 : verifier les stats du precedent post, pour la remontee\nd'information. Une seule visite du profil par session, qui passe sur chaque\npublication en attente.",
+      "properties": {
+        "types": {
+          "items": {
+            "$ref": "#/$defs/TypePublication"
+          },
+          "title": "Types",
+          "type": "array"
+        },
+        "ouverture_profil_s": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Reference"
+            },
+            {
+              "discriminator": {
+                "mapping": {
+                  "beta": "#/$defs/Beta",
+                  "categorielle": "#/$defs/Categorielle",
+                  "constante": "#/$defs/Constante",
+                  "exponentielle": "#/$defs/Exponentielle",
+                  "lognormale": "#/$defs/LogNormale",
+                  "melange": "#/$defs/Melange",
+                  "negative_binomiale": "#/$defs/NegativeBinomiale",
+                  "normale_tronquee": "#/$defs/NormaleTronquee",
+                  "poisson": "#/$defs/Poisson",
+                  "uniforme": "#/$defs/Uniforme"
+                },
+                "propertyName": "type"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/Constante"
+                },
+                {
+                  "$ref": "#/$defs/Uniforme"
+                },
+                {
+                  "$ref": "#/$defs/NormaleTronquee"
+                },
+                {
+                  "$ref": "#/$defs/LogNormale"
+                },
+                {
+                  "$ref": "#/$defs/Exponentielle"
+                },
+                {
+                  "$ref": "#/$defs/Poisson"
+                },
+                {
+                  "$ref": "#/$defs/NegativeBinomiale"
+                },
+                {
+                  "$ref": "#/$defs/Beta"
+                },
+                {
+                  "$ref": "#/$defs/Categorielle"
+                },
+                {
+                  "$ref": "#/$defs/Melange"
+                }
+              ]
+            }
+          ],
+          "title": "Ouverture Profil S"
+        },
+        "par_publication_s": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Reference"
+            },
+            {
+              "discriminator": {
+                "mapping": {
+                  "beta": "#/$defs/Beta",
+                  "categorielle": "#/$defs/Categorielle",
+                  "constante": "#/$defs/Constante",
+                  "exponentielle": "#/$defs/Exponentielle",
+                  "lognormale": "#/$defs/LogNormale",
+                  "melange": "#/$defs/Melange",
+                  "negative_binomiale": "#/$defs/NegativeBinomiale",
+                  "normale_tronquee": "#/$defs/NormaleTronquee",
+                  "poisson": "#/$defs/Poisson",
+                  "uniforme": "#/$defs/Uniforme"
+                },
+                "propertyName": "type"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/Constante"
+                },
+                {
+                  "$ref": "#/$defs/Uniforme"
+                },
+                {
+                  "$ref": "#/$defs/NormaleTronquee"
+                },
+                {
+                  "$ref": "#/$defs/LogNormale"
+                },
+                {
+                  "$ref": "#/$defs/Exponentielle"
+                },
+                {
+                  "$ref": "#/$defs/Poisson"
+                },
+                {
+                  "$ref": "#/$defs/NegativeBinomiale"
+                },
+                {
+                  "$ref": "#/$defs/Beta"
+                },
+                {
+                  "$ref": "#/$defs/Categorielle"
+                },
+                {
+                  "$ref": "#/$defs/Melange"
+                }
+              ]
+            }
+          ],
+          "title": "Par Publication S"
+        },
+        "consommation_avant_min": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Reference"
+            },
+            {
+              "discriminator": {
+                "mapping": {
+                  "beta": "#/$defs/Beta",
+                  "categorielle": "#/$defs/Categorielle",
+                  "constante": "#/$defs/Constante",
+                  "exponentielle": "#/$defs/Exponentielle",
+                  "lognormale": "#/$defs/LogNormale",
+                  "melange": "#/$defs/Melange",
+                  "negative_binomiale": "#/$defs/NegativeBinomiale",
+                  "normale_tronquee": "#/$defs/NormaleTronquee",
+                  "poisson": "#/$defs/Poisson",
+                  "uniforme": "#/$defs/Uniforme"
+                },
+                "propertyName": "type"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/Constante"
+                },
+                {
+                  "$ref": "#/$defs/Uniforme"
+                },
+                {
+                  "$ref": "#/$defs/NormaleTronquee"
+                },
+                {
+                  "$ref": "#/$defs/LogNormale"
+                },
+                {
+                  "$ref": "#/$defs/Exponentielle"
+                },
+                {
+                  "$ref": "#/$defs/Poisson"
+                },
+                {
+                  "$ref": "#/$defs/NegativeBinomiale"
+                },
+                {
+                  "$ref": "#/$defs/Beta"
+                },
+                {
+                  "$ref": "#/$defs/Categorielle"
+                },
+                {
+                  "$ref": "#/$defs/Melange"
+                }
+              ]
+            }
+          ],
+          "title": "Consommation Avant Min"
+        },
+        "consommation_apres_min": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Reference"
+            },
+            {
+              "discriminator": {
+                "mapping": {
+                  "beta": "#/$defs/Beta",
+                  "categorielle": "#/$defs/Categorielle",
+                  "constante": "#/$defs/Constante",
+                  "exponentielle": "#/$defs/Exponentielle",
+                  "lognormale": "#/$defs/LogNormale",
+                  "melange": "#/$defs/Melange",
+                  "negative_binomiale": "#/$defs/NegativeBinomiale",
+                  "normale_tronquee": "#/$defs/NormaleTronquee",
+                  "poisson": "#/$defs/Poisson",
+                  "uniforme": "#/$defs/Uniforme"
+                },
+                "propertyName": "type"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/Constante"
+                },
+                {
+                  "$ref": "#/$defs/Uniforme"
+                },
+                {
+                  "$ref": "#/$defs/NormaleTronquee"
+                },
+                {
+                  "$ref": "#/$defs/LogNormale"
+                },
+                {
+                  "$ref": "#/$defs/Exponentielle"
+                },
+                {
+                  "$ref": "#/$defs/Poisson"
+                },
+                {
+                  "$ref": "#/$defs/NegativeBinomiale"
+                },
+                {
+                  "$ref": "#/$defs/Beta"
+                },
+                {
+                  "$ref": "#/$defs/Categorielle"
+                },
+                {
+                  "$ref": "#/$defs/Melange"
+                }
+              ]
+            }
+          ],
+          "title": "Consommation Apres Min"
+        },
+        "delai_max_story_h": {
+          "exclusiveMinimum": 0,
+          "title": "Delai Max Story H",
+          "type": "number"
+        }
+      },
+      "required": [
+        "types",
+        "ouverture_profil_s",
+        "par_publication_s",
+        "consommation_avant_min",
+        "consommation_apres_min",
+        "delai_max_story_h"
+      ],
+      "title": "ConsultationStats",
+      "type": "object"
+    },
     "ContrainteDisjonction": {
       "additionalProperties": false,
       "description": "L'ensemble tire ne doit croiser aucun ensemble deja pris par les comptes freres.\n\nTraduit : \"jamais similaire entre les comptes\". C'est la contrainte la plus\ncouteuse, parce qu'elle impose d'interroger l'etat du parc avant chaque\nabonnement, et non seulement l'historique du compte courant.",
@@ -1141,6 +1397,28 @@
       "title": "Exponentielle",
       "type": "object"
     },
+    "Facturation": {
+      "additionalProperties": false,
+      "description": "Ce que coute une minute de telephone. Sert a l'estimation, pas au comportement.",
+      "properties": {
+        "prix_minute_usd": {
+          "minimum": 0,
+          "title": "Prix Minute Usd",
+          "type": "number"
+        },
+        "minutes_allumage_par_session": {
+          "minimum": 0,
+          "title": "Minutes Allumage Par Session",
+          "type": "number"
+        }
+      },
+      "required": [
+        "prix_minute_usd",
+        "minutes_allumage_par_session"
+      ],
+      "title": "Facturation",
+      "type": "object"
+    },
     "Geste": {
       "additionalProperties": false,
       "description": "Quel type de geste, et dans quelle categorie de vitesse le choisir.",
@@ -1329,11 +1607,45 @@
           "type": "array"
         },
         "publications": {
-          "items": {
-            "type": "string"
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "propertyNames": {
+                "$ref": "#/$defs/TypePublication"
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Publications"
+        },
+        "publications_ajoutees": {
+          "additionalProperties": {
+            "minimum": 0,
+            "type": "integer"
           },
-          "title": "Publications",
-          "type": "array"
+          "propertyNames": {
+            "$ref": "#/$defs/TypePublication"
+          },
+          "title": "Publications Ajoutees",
+          "type": "object"
+        },
+        "stories_a_la_une": {
+          "additionalProperties": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "propertyNames": {
+            "$ref": "#/$defs/TypePublication"
+          },
+          "title": "Stories A La Une",
+          "type": "object"
         },
         "contrainte_telephone": {
           "anyOf": [
@@ -1411,7 +1723,7 @@
     },
     "Maintien": {
       "additionalProperties": false,
-      "description": "Regime permanent, une fois le warmup termine.",
+      "description": "Regime permanent, une fois le warmup termine.\n\nLe regime au-dela de mille abonnes, reels d'essai puis deux reels par jour,\nsuppose de lire les Insights. Il est hors V1 et n'est pas declare ici.",
       "properties": {
         "herite_de": {
           "title": "Herite De",
@@ -1438,15 +1750,24 @@
           "title": "Quotas Actifs Ajoutes",
           "type": "array"
         },
-        "publications_par_jour": {
-          "additionalProperties": {
-            "items": {
-              "type": "string"
+        "publications": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "propertyNames": {
+                "$ref": "#/$defs/TypePublication"
+              },
+              "type": "object"
             },
-            "type": "array"
-          },
-          "title": "Publications Par Jour",
-          "type": "object"
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Publications"
         }
       },
       "required": [
@@ -2491,6 +2812,156 @@
       "title": "Personnalite",
       "type": "object"
     },
+    "PlacementPublications": {
+      "additionalProperties": false,
+      "description": "Ou tombent les publications dans la journee. Section 1 bis.3 des specifications.\n\nChaque publication tire sa session, poids proportionnel a la duree de la\nsession, multiplie par `penalite_meme_session` pour chaque publication que la\nsession porte deja. Elle part apres `consommation_avant_min` de consommation,\ndepuis le debut de la session ou l'element precedent, et en laisse au moins\n`consommation_apres_min` avant la fin de la session. Client, 2026-09-22 :\nscroller deux a quatre minutes avant, une a trois apres.\n\nPublier passe avant la duree de la session, tranche le 2026-09-22 : si aucun\ntirage ne tient, la session est allongee, de `allongement_max_min` au plus, et\nles minutes ajoutees sont comptees a part dans l'estimation du cout.",
+      "properties": {
+        "penalite_meme_session": {
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Penalite Meme Session",
+          "type": "number"
+        },
+        "consommation_avant_min": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Reference"
+            },
+            {
+              "discriminator": {
+                "mapping": {
+                  "beta": "#/$defs/Beta",
+                  "categorielle": "#/$defs/Categorielle",
+                  "constante": "#/$defs/Constante",
+                  "exponentielle": "#/$defs/Exponentielle",
+                  "lognormale": "#/$defs/LogNormale",
+                  "melange": "#/$defs/Melange",
+                  "negative_binomiale": "#/$defs/NegativeBinomiale",
+                  "normale_tronquee": "#/$defs/NormaleTronquee",
+                  "poisson": "#/$defs/Poisson",
+                  "uniforme": "#/$defs/Uniforme"
+                },
+                "propertyName": "type"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/Constante"
+                },
+                {
+                  "$ref": "#/$defs/Uniforme"
+                },
+                {
+                  "$ref": "#/$defs/NormaleTronquee"
+                },
+                {
+                  "$ref": "#/$defs/LogNormale"
+                },
+                {
+                  "$ref": "#/$defs/Exponentielle"
+                },
+                {
+                  "$ref": "#/$defs/Poisson"
+                },
+                {
+                  "$ref": "#/$defs/NegativeBinomiale"
+                },
+                {
+                  "$ref": "#/$defs/Beta"
+                },
+                {
+                  "$ref": "#/$defs/Categorielle"
+                },
+                {
+                  "$ref": "#/$defs/Melange"
+                }
+              ]
+            }
+          ],
+          "title": "Consommation Avant Min"
+        },
+        "consommation_apres_min": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Reference"
+            },
+            {
+              "discriminator": {
+                "mapping": {
+                  "beta": "#/$defs/Beta",
+                  "categorielle": "#/$defs/Categorielle",
+                  "constante": "#/$defs/Constante",
+                  "exponentielle": "#/$defs/Exponentielle",
+                  "lognormale": "#/$defs/LogNormale",
+                  "melange": "#/$defs/Melange",
+                  "negative_binomiale": "#/$defs/NegativeBinomiale",
+                  "normale_tronquee": "#/$defs/NormaleTronquee",
+                  "poisson": "#/$defs/Poisson",
+                  "uniforme": "#/$defs/Uniforme"
+                },
+                "propertyName": "type"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/Constante"
+                },
+                {
+                  "$ref": "#/$defs/Uniforme"
+                },
+                {
+                  "$ref": "#/$defs/NormaleTronquee"
+                },
+                {
+                  "$ref": "#/$defs/LogNormale"
+                },
+                {
+                  "$ref": "#/$defs/Exponentielle"
+                },
+                {
+                  "$ref": "#/$defs/Poisson"
+                },
+                {
+                  "$ref": "#/$defs/NegativeBinomiale"
+                },
+                {
+                  "$ref": "#/$defs/Beta"
+                },
+                {
+                  "$ref": "#/$defs/Categorielle"
+                },
+                {
+                  "$ref": "#/$defs/Melange"
+                }
+              ]
+            }
+          ],
+          "title": "Consommation Apres Min"
+        },
+        "repartition_differente_de_la_veille": {
+          "default": true,
+          "title": "Repartition Differente De La Veille",
+          "type": "boolean"
+        },
+        "allongement_max_min": {
+          "minimum": 0,
+          "title": "Allongement Max Min",
+          "type": "number"
+        },
+        "tentatives": {
+          "default": 40,
+          "minimum": 1,
+          "title": "Tentatives",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "penalite_meme_session",
+        "consommation_avant_min",
+        "consommation_apres_min",
+        "allongement_max_min"
+      ],
+      "title": "PlacementPublications",
+      "type": "object"
+    },
     "PlanJournee": {
       "additionalProperties": false,
       "description": "Etage manquant du prototype : la JOURNEE, au-dessus de la session.\n\nLe client demande entre quinze et vingt-cinq minutes par jour, jamais la meme\nduree, reparties en plusieurs sessions aux heures de forte frequentation.\nLe prototype ne decrivait qu'une session isolee.",
@@ -2775,6 +3246,216 @@
       "title": "Profil",
       "type": "object"
     },
+    "ProprietesType": {
+      "additionalProperties": false,
+      "description": "Ce qu'est un type de publication. Section 1 bis.2 des specifications.\n\nTout ce qui distingue un type vit ici, et nulle part dans le code : la\nbibliotheque y lit le nombre de fichiers et la regle de legende, le placement\nl'ordre dans la journee, le chargeur ce qu'on peut epingler.",
+      "properties": {
+        "fichiers": {
+          "maxItems": 2,
+          "minItems": 2,
+          "prefixItems": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "integer"
+            }
+          ],
+          "title": "Fichiers",
+          "type": "array"
+        },
+        "legende": {
+          "enum": [
+            "requise",
+            "interdite",
+            "facultative"
+          ],
+          "title": "Legende",
+          "type": "string"
+        },
+        "epinglable": {
+          "default": false,
+          "title": "Epinglable",
+          "type": "boolean"
+        },
+        "precede": {
+          "items": {
+            "$ref": "#/$defs/TypePublication"
+          },
+          "title": "Precede",
+          "type": "array"
+        },
+        "lettre": {
+          "maxLength": 1,
+          "minLength": 1,
+          "title": "Lettre",
+          "type": "string"
+        },
+        "duree_s": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Reference"
+            },
+            {
+              "discriminator": {
+                "mapping": {
+                  "beta": "#/$defs/Beta",
+                  "categorielle": "#/$defs/Categorielle",
+                  "constante": "#/$defs/Constante",
+                  "exponentielle": "#/$defs/Exponentielle",
+                  "lognormale": "#/$defs/LogNormale",
+                  "melange": "#/$defs/Melange",
+                  "negative_binomiale": "#/$defs/NegativeBinomiale",
+                  "normale_tronquee": "#/$defs/NormaleTronquee",
+                  "poisson": "#/$defs/Poisson",
+                  "uniforme": "#/$defs/Uniforme"
+                },
+                "propertyName": "type"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/Constante"
+                },
+                {
+                  "$ref": "#/$defs/Uniforme"
+                },
+                {
+                  "$ref": "#/$defs/NormaleTronquee"
+                },
+                {
+                  "$ref": "#/$defs/LogNormale"
+                },
+                {
+                  "$ref": "#/$defs/Exponentielle"
+                },
+                {
+                  "$ref": "#/$defs/Poisson"
+                },
+                {
+                  "$ref": "#/$defs/NegativeBinomiale"
+                },
+                {
+                  "$ref": "#/$defs/Beta"
+                },
+                {
+                  "$ref": "#/$defs/Categorielle"
+                },
+                {
+                  "$ref": "#/$defs/Melange"
+                }
+              ]
+            }
+          ],
+          "title": "Duree S"
+        }
+      },
+      "required": [
+        "fichiers",
+        "legende",
+        "lettre",
+        "duree_s"
+      ],
+      "title": "ProprietesType",
+      "type": "object"
+    },
+    "Publication": {
+      "additionalProperties": false,
+      "description": "Ce qui, dans la publication, ne depend pas du jour.",
+      "properties": {
+        "types": {
+          "additionalProperties": {
+            "$ref": "#/$defs/ProprietesType"
+          },
+          "propertyNames": {
+            "$ref": "#/$defs/TypePublication"
+          },
+          "title": "Types",
+          "type": "object"
+        },
+        "placement": {
+          "$ref": "#/$defs/PlacementPublications"
+        },
+        "sources": {
+          "$ref": "#/$defs/SourcesPublication"
+        },
+        "duree_epinglage_s": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Reference"
+            },
+            {
+              "discriminator": {
+                "mapping": {
+                  "beta": "#/$defs/Beta",
+                  "categorielle": "#/$defs/Categorielle",
+                  "constante": "#/$defs/Constante",
+                  "exponentielle": "#/$defs/Exponentielle",
+                  "lognormale": "#/$defs/LogNormale",
+                  "melange": "#/$defs/Melange",
+                  "negative_binomiale": "#/$defs/NegativeBinomiale",
+                  "normale_tronquee": "#/$defs/NormaleTronquee",
+                  "poisson": "#/$defs/Poisson",
+                  "uniforme": "#/$defs/Uniforme"
+                },
+                "propertyName": "type"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/Constante"
+                },
+                {
+                  "$ref": "#/$defs/Uniforme"
+                },
+                {
+                  "$ref": "#/$defs/NormaleTronquee"
+                },
+                {
+                  "$ref": "#/$defs/LogNormale"
+                },
+                {
+                  "$ref": "#/$defs/Exponentielle"
+                },
+                {
+                  "$ref": "#/$defs/Poisson"
+                },
+                {
+                  "$ref": "#/$defs/NegativeBinomiale"
+                },
+                {
+                  "$ref": "#/$defs/Beta"
+                },
+                {
+                  "$ref": "#/$defs/Categorielle"
+                },
+                {
+                  "$ref": "#/$defs/Melange"
+                }
+              ]
+            }
+          ],
+          "title": "Duree Epinglage S"
+        },
+        "consultation_stats": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ConsultationStats"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "types",
+        "placement",
+        "sources",
+        "duree_epinglage_s"
+      ],
+      "title": "Publication",
+      "type": "object"
+    },
     "Quota": {
       "additionalProperties": false,
       "description": "Garde-fou sur fenetre glissante.\n\nDeux ajouts par rapport au prototype, tous deux exiges par le protocole client.\n\nLa fenetre accepte les jours et les semaines, parce que \"deux a trois likes de\ncommentaire par semaine grand maximum\" ne s'ecrit pas en heures. Elle accepte\naussi les heures, qui se comptent a la minute pres : une note vit 24 heures,\npas une journee calendaire.\n\nLe maximum peut etre tire dans une loi plutot que fixe. Un plafond toujours\nidentique est un motif reconnaissable ; un plafond tire ne l'est pas.\n\nUne action dont le quota est atteint n'est pas emise, et le journal dit pourquoi.",
@@ -2988,6 +3669,22 @@
       "title": "Rupture",
       "type": "object"
     },
+    "SourcesPublication": {
+      "additionalProperties": false,
+      "description": "Reutilisation des sources entre comptes. Section 1 bis.4 des specifications.",
+      "properties": {
+        "ecart_min_jours_entre_comptes_du_modele": {
+          "minimum": 1,
+          "title": "Ecart Min Jours Entre Comptes Du Modele",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "ecart_min_jours_entre_comptes_du_modele"
+      ],
+      "title": "SourcesPublication",
+      "type": "object"
+    },
     "Trait": {
       "additionalProperties": false,
       "description": "Un trait de personnalite : sa loi de population et ce qu'il module.\n\nLe trait vaut la somme de ses chargements sur les facteurs latents, plus un\nbruit propre au compte. Tous sont sans unite, autour de zero. `borne` limite\nla valeur absolue : un trait extreme ferait d'un compte une anomalie a lui seul.",
@@ -3059,6 +3756,18 @@
       ],
       "title": "Trait",
       "type": "object"
+    },
+    "TypePublication": {
+      "description": "Ce que le compte publie lui-meme. Le contenu d'autrui, lui, s'appelle `contenu`.\n\nListe FERMEE, tranche avec Baptiste le 2026-09-22 : c'est ce que l'executeur sait\npublier, et un nouveau type demandera de toute facon un nouveau parcours sur le\ntelephone. Tout le reste d'un type, fichiers, legende, epinglage, ordre dans la\njournee, duree, se declare dans `publication.types` du fichier de regles.\n\nL'ordre de declaration est celui dans lequel un jour enumere ses publications.\nUne story a la une n'est pas un type : c'est une story, epinglee en plus.",
+      "enum": [
+        "post",
+        "story_modele",
+        "story_lifestyle",
+        "reel",
+        "carrousel"
+      ],
+      "title": "TypePublication",
+      "type": "string"
     },
     "Uniforme": {
       "additionalProperties": false,
@@ -3272,6 +3981,28 @@
       "anyOf": [
         {
           "$ref": "#/$defs/Maintien"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "publication": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Publication"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "facturation": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Facturation"
         },
         {
           "type": "null"

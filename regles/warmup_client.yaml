@@ -644,7 +644,11 @@ activites:
       ET depuis le fil, parce qu'un reel se comporte pareil dans les deux : meme
       format vertical, meme rebouclage, meme dynamique de revisionnage. Seul
       l'endroit ou on le rencontre change.
-    ecran: reels
+    # `herite` : l'ecran est celui de l'activite appelante. Un reel se regarde dans
+    # l'onglet Reels, qui garde la barre de navigation du bas, et en plein ecran
+    # depuis la recherche ou depuis la grille d'un profil, ou la barre disparait.
+    # Deux noeuds du graphe, un seul comportement. Observe le 2026-09-27.
+    ecran: herite
     corps:
       sequence:
         # Le reel se charge. Sa longueur est une propriete du contenu, elle
@@ -751,7 +755,8 @@ activites:
       On y arrive depuis l'onglet Reels, ou en ouvrant un reel depuis les
       resultats de recherche. Dans les deux cas, la suite du defilement ne
       contient QUE des reels : c'est une file verticale mono-format.
-    ecran: reels
+    # Meme file, deux surfaces : voir le commentaire de visionner_reel.
+    ecran: herite
     corps:
       boucle:
         nb_iterations: {ref: distributions.nb_reels_par_passage}
@@ -796,7 +801,7 @@ activites:
 
   parcourir_reels:
     description: l'onglet Reels, porte d'entree la plus frequente
-    ecran: reels
+    ecran: reels_onglet
     entree:
       - {action: aller_onglet_reels, requiert_capacite: naviguer_reels}
     corps:
@@ -805,7 +810,7 @@ activites:
 
   explorer_profil:
     description: client, "aller regarder le profil, ses stories a la une, ses posts recents"
-    ecran: profil
+    ecran: profil_autre
     entree:
       - action: ouvrir_profil_auteur
         requiert_capacite: visiter_profil
@@ -849,7 +854,8 @@ activites:
       que d'UN reel : celui qu'on vient de zapper, le seul dont on sait qu'il a ete
       passe trop vite. Remonter plus loin tomberait sur des reels deja regardes,
       voire deja aimes, que le moteur ne sait pas reconnaitre.
-    ecran: reels
+    # Appelee depuis defiler_reels, donc dans l'une ou l'autre des deux surfaces.
+    ecran: herite
     corps:
       sequence:
         - action: scroller_reel_precedent
@@ -894,8 +900,12 @@ activites:
         - action: parcourir_resultats
           duree: {ref: distributions.duree_recherche_s}
         # Les resultats de recherche sont un mur de reels. On en ouvre un, et on
-        # se retrouve dans la meme file verticale mono-format que l'onglet Reels.
-        # On ne repasse donc PAS par l'onglet.
+        # retrouve la meme file verticale mono-format que l'onglet Reels : meme
+        # dynamique de visionnage, mais PAS la meme surface. Observe le 2026-09-27,
+        # ce reel est en plein ecran, sans la barre de navigation du bas, et on n'en
+        # sort que par un retour. On ne repasse donc pas par l'onglet, et l'activite
+        # se termine sur le noeud reels_plein_ecran, pas sur l'ecran de recherche.
+        # Il lui manque une sortie : voir la dette de la revue du 2026-09-27.
         - action: ouvrir_reel_depuis_resultats
           probabilite: 0.62
           enchainer:
@@ -1006,8 +1016,9 @@ activites:
           requiert_capacite: publier_note
           probabilite: {ref: modeles_probabilite.p_publier_note}
           quotas: [notes_24h, notes_semaine]
-    sortie:
-      - {action: quitter_messages}
+    # Pas de sortie. Taper un onglet du bas repart de cet onglet, et l'activite
+    # suivante commence par la : `quitter_messages` etait une double navigation,
+    # supprime le 2026-09-27.
 
   publier_note:
     description: >-

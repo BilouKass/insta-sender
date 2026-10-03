@@ -269,24 +269,32 @@ insta_sender/
                     relie ses journees
   persistance/      depot.py, interface DepotComptes et     [ecrit]
                     DepotFichiers, un JSON par compte ;
+                    baux.py, un bail par telephone allume
                     SQLite derriere la meme interface       [a venir]
   contenu/          bibliotheque, registre JSON, moulinette [ecrit]
                     et publicateur simules, choix de la source
+  configuration/    parametres lus dans l'environnement et  [ecrit]
+                    le .env de la racine, journal JSON
+  transport/        client GeeLark, appareil, lien ADB,     [phase 1 ecrite]
+                    baux et balayage, connexion Instagram ;
+                    sonde et agent embarque                 [a venir]
+  interface/        ligne de commande a sortie JSON :       [premieres commandes]
+                    telephone, compte connecter
+  perception/       ecrans.py, graphe d'ecrans et pile      [ecrit]
+                    capteurs, selecteurs, classificateur    [a venir]
   action/           catalogue metier                        [a venir]
-  perception/       capteurs, selecteurs, classificateur    [a venir]
   geste/            trajectoires, pilotes                   [a venir]
-  transport/        client GeeLark, ADB, agent embarque     [a venir]
   orchestration/    planificateur, budget, incidents        [a venir]
-  interface/        ligne de commande a sortie JSON         [a venir]
 
 regles/             warmup_client.yaml, le protocole J0-J11 encode
                     schema_regles.json, genere pour l'autocompletion
 tests/              dont conftest.py, test_architecture.py, test_conformite_protocole.py,
                     test_personnalite.py, test_persistance.py, test_variabilite.py,
-                    test_publication.py, test_contenu.py, test_cout.py
-                    et test_demonstrateur.py
+                    test_publication.py, test_contenu.py, test_cout.py,
+                    test_demonstrateur.py, test_ecrans.py, test_client_geelark.py,
+                    test_appareil_geelark.py, test_cli.py et test_documentation.py
 outils/             sonde_appareil.sh, demonstration_journee.py, mesure_variabilite.py,
-                    maj_schema.py
+                    maj_schema.py, maj_doc.py
 documentation/      cadrage, decisions, conception, feuille de route
 ```
 
@@ -317,9 +325,27 @@ limiteur de débit doit vivre en base, pas en mémoire d'un processus.
 
 ```bash
 uv sync
-uv run pytest                    # 285 tests
+uv run pytest                    # 427 tests
 uv run python outils/demonstration_journee.py --jours 0,3,4
 ```
+
+Avec un accès GeeLark et, dans l'environnement ou dans un `.env` ignoré par git, soit `GEELARK_TOKEN`,
+le jeton Bearer, soit la paire `GEELARK_APP_ID` et `GEELARK_API_KEY`, le mode clé. Les deux modes et les
+commandes de lecture ont été vérifiés sur le vrai compte le 2026-10-02.
+Rien d'autre à installer : `adbutils` vient avec `uv sync` et embarque son propre `adb`, donc ni
+platform-tools ni PATH à régler. Un `adb` déjà dans le PATH est préféré, et `ADB` force un chemin.
+
+```bash
+uv run insta telephone lister
+uv run insta telephone cycle --id <telephone> --a-blanc   # decrit sans rien allumer
+uv run insta telephone cycle --id <telephone>             # allume, root, ADB, glogin, shell, eteint
+uv run insta telephone eteindre-tout                      # la commande de secours
+INSTAGRAM_MOT_DE_PASSE=... uv run insta compte connecter --telephone <telephone> --compte <email>
+```
+
+Toute commande sort du JSON sur la sortie standard et ses journaux sur l'erreur standard, commence
+par éteindre les téléphones laissés allumés par un processus mort, et accepte `--a-blanc` quand elle
+coûte de l'argent.
 
 Le démonstrateur déroule des journées entières du protocole, session par session et action par action,
 sans téléphone et sans coût. Il affiche d'abord le profil du compte, tiré une fois de sa graine : ses
@@ -436,8 +462,9 @@ Vérifications de qualité :
 ```bash
 uv run ruff format .
 uv run ruff check . --fix
-uv run mypy                      # comportement, scenario, compte, persistance, simulation, en strict
+uv run mypy                      # strict partout ; assoupli pour transport, perception, interface
 uv run python outils/maj_schema.py --verifier   # regles/schema_regles.json suit-il le schema ?
+uv run python outils/maj_doc.py --verifier      # les sections generees de la doc suivent-elles le code ?
 ```
 
 ---
@@ -447,7 +474,7 @@ uv run python outils/maj_schema.py --verifier   # regles/schema_regles.json suit
 | Version | Contenu | État |
 |---|---|---|
 | V1 | moteur de programme et simulateur, sans téléphone, personnalité et état persistant par compte | **fait**, sauf ligne de commande, dépôt SQLite (le dépôt JSON par fichier est écrit), contraintes de non-répétition autres que les minutes, simulateur à dix mille comptes et histogrammes. Publication simulée écrite le 2026-09-21 |
-| V0 | client API, sonde, banc de latence | en attente du compte GeeLark |
+| V0 | client API, cycle de vie du téléphone, connexion branchable, sonde, banc de latence | **phase 1 écrite le 2026-10-01**, accès GeeLark ouvert ; sonde et banc à venir, voir `documentation/conception/premier_contact.md` |
 | V2 | perception et premier contact réel | à venir |
 | V3 | engagement complet | à venir |
 | V3 bis | publication réelle du warmup : posts, stories et épinglage à la une, reels, carrousels | à venir, simulée depuis le 2026-09-21 |
@@ -484,6 +511,9 @@ l'organisateur.
 
 | Fichier | Contenu |
 |---|---|
+| `documentation/exploitation.md` | **mode d'emploi de `insta`** : mise en route, commandes, codes d'erreur et conduite à tenir, procédures |
+| `documentation/contribuer.md` | environnement, commandes de travail, écrire un test, style, avant de commiter |
+| `documentation/conception/premier_contact.md` | V0 et le premier contact : les quatre phases, et l'état de la phase 1 |
 | `documentation/decisions.md` | ce qui est tranché, ce qui reste ouvert |
 | `documentation/roadmap.md` | V0 à V7, jalons visibles, chemin critique |
 | `documentation/conception/architecture.md` | couches, modèle de données, cycle d'une session, coûts |

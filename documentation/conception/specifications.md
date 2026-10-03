@@ -295,10 +295,15 @@ signatures ci-dessous sont celles du code. Les autres contrats sont spécifiés,
 
 ### Transport
 
+Écrit le 2026-10-01 dans `insta_sender/transport/appareil.py` ; la signature ci-dessous est celle du
+code. Son implémentation est `AppareilGeelark`.
+
 ```python
 class Appareil(Protocol):
-    """Un telephone pilotable. Seule implementation prevue : AppareilGeelark."""
+    """Un telephone pilotable. Contrat de `specifications.md`, section 2."""
 
+    @property
+    def identifiant(self) -> str: ...
     def demarrer(self) -> None: ...
     def arreter(self) -> None: ...
     def shell(self, commande: str, delai_s: float = 30.0) -> str: ...
@@ -309,8 +314,10 @@ class Appareil(Protocol):
     def minutes_facturees(self) -> float: ...
 ```
 
-`CapacitesAppareil` portera le verdict de la sonde : root effectif, digitiseur inscriptible, bornes ABS,
-résolution, densité, version d'Android. C'est lui qui décidera quel pilote sera instancié.
+`CapacitesAppareil` porte le verdict de la sonde : version d'Android, architecture, résolution,
+densité, root effectif, digitiseur inscriptible, bornes ABS, coût d'un dump, version d'Instagram. Un
+champ à `None` n'a pas été mesuré, ce qui n'est pas la même chose que faux. La sonde qui le remplit,
+phase 2 de `premier_contact.md`, reste à écrire ; c'est elle qui décidera quel pilote sera instancié.
 
 ### Geste
 
@@ -1041,13 +1048,29 @@ stockées telles quelles.
 
 ## 4. Ligne de commande
 
-Aucune de ces commandes n'est encore écrite dans le code.
-
 Sortie JSON sur la sortie standard, journaux structurés sur l'erreur standard. Enveloppe unique :
 
 ```json
 {"ok": true, "donnees": {}, "erreurs": []}
 ```
+
+Écrites depuis le 2026-10-01, dans `insta_sender/interface/cli.py`. Leur référence complète, options
+et codes d'erreur compris, est générée depuis le code dans `documentation/exploitation.md` :
+
+```
+insta telephone lister [--allumes]       les telephones du compte, Android et pays
+insta telephone statut --id T            demarre, en_demarrage, eteint, expire
+insta telephone cycle --id T [--a-blanc] allume, root, ADB, `id`, eteint
+insta telephone shell --id T --cmd C     allume, execute, eteint
+insta telephone eteindre --id T          eteint et rend le bail
+insta telephone eteindre-tout            la commande de secours
+insta compte connecter --telephone T --compte X [--par geelark|maison]
+```
+
+Il n'existe volontairement pas de `insta telephone demarrer` seul : un téléphone allumé par une
+commande qui se termine resterait allumé. Chaque commande qui allume éteint avant de rendre la main.
+
+Restent à écrire :
 
 ```
 insta regles valider <fichier>          valide structure, semantique et expressions
@@ -1056,7 +1079,8 @@ insta simuler --regles F --comptes N --jours D [--rapport F]
 insta compte ajouter --modele M --identifiant X [--telephone T]
 insta compte lister [--etat E] [--modele M]
 insta compte etat <id>
-insta telephone sonder --id T           execute et depouille la sonde
+insta telephone sonder --id T           execute et depouille la sonde, phase 2
+insta telephone mesurer --id T          banc de latence, phase 2
 insta session planifier --date D        remplit la file de travaux pour la journee
 insta session executer --compte C [--a-blanc]
 insta flotte etat                       le rapport du matin, une seule structure
@@ -1069,9 +1093,11 @@ Trois règles qui découlent du pilotage par un agent.
 Toute commande sera **idempotente**. `session planifier` deux fois pour la même date ne créera pas deux
 jeux de travaux, grâce à la clé unique de la table `travail`.
 
-Toute erreur sortira dans `erreurs` avec un code stable, jamais en texte libre.
+Toute erreur sort dans `erreurs` avec un code stable, jamais en texte libre. C'est le cas des commandes
+écrites, et `tests/test_documentation.py` exige qu'à chaque code corresponde une conduite à tenir
+dans `exploitation.md`.
 
-`--a-blanc` existera sur toute commande qui coûte de l'argent, et décrira ce qui serait fait.
+`--a-blanc` existe sur toute commande qui coûte de l'argent, et décrit ce qui serait fait.
 
 ---
 
@@ -1167,7 +1193,8 @@ temps de publication est compté dans le budget du jour.
    est écrit depuis le 2026-09-21, en JSON : bibliothèque de sources, registre de dérivation,
    moulinette simulée, choix de la source, `PublicateurSimule`, et le placement des publications dans
    `scenario/placement_publications.py`.
-10. `client_geelark.py` et `appareil_geelark.py`.
+10. `client_geelark.py` et `appareil_geelark.py`. **Fait le 2026-10-01**, avec `session_adb.py`, les baux,
+    le balayage, la connexion Instagram et les premières commandes : phase 1 de `premier_contact.md`.
 11. `trajectoire.py`, `pilote_uiautomator2.py`, `pilote_rejeu.py`.
 12. `capteur_*`, `catalogue`, `classificateur_ecran.py`.
 13. Les actions réelles, en commençant par la navigation, puis la publication : envoi du média dans la

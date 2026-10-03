@@ -88,6 +88,22 @@ début de V4, V4 attendra. Elle doit démarrer pendant V1.
 **Sortie** : root utilisable ou non, digitiseur accessible ou non, latence réelle, coût d'un dump.
 Ces quatre valeurs décident du pilote, de l'agent embarqué et du type de capteur.
 
+**État au 2026-10-01.** Accès GeeLark ouvert, plan Base. La spécification détaillée est
+`conception/premier_contact.md`, en quatre phases jusqu'au premier parcours de navigation sur un vrai
+téléphone. La phase 1 est écrite : client de l'API sur les formes vérifiées dans la doc Markdown
+officielle, cycle de vie du téléphone avec baux et extinction garantie, lien ADB avec `glogin`,
+connexion Instagram par la tâche GeeLark derrière une interface branchable, ligne de commande
+`insta telephone` et `insta compte connecter`. Décisions du jour : Android 15 États-Unis, login par
+GeeLark. Restent la sonde dépouillée et le banc de mesure, phase 2, qui demandent le téléphone.
+
+**État au 2026-10-03.** Premier allumage réel, 62 secondes sur le profil Android 15 US, compte rendu
+dans `mesures/sonde_2026-10-03.md`. Sur les quatre valeurs de sortie : **root utilisable** (`su -c
+id` rend uid 0) ; **digitiseur** présent sur `/dev/input/event0`, multipoint d'après son masque,
+inscriptible par le groupe `input` du shell ADB, écriture pas encore essayée ; **latence** de 290 à
+385 ms par commande `adb shell` ; **dump** de 2,6 s sur le lanceur, Reels pas encore mesuré. Deux
+risques d'empreinte relevés : un écran de 720 × 1440 sur un modèle qui en a 1440 × 3216, et un
+périphérique d'entrée nommé « Game China Virtual Input Device ».
+
 ---
 
 ## V1. Le moteur de programme et le simulateur

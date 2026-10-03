@@ -64,24 +64,36 @@ La cinématique devient testable unitairement, et changer de pilote ne touche pa
 
 ## 3. Arborescence
 
-Six paquets sont écrits : `comportement`, `scenario`, `compte`, `contenu`, `persistance` et
-`simulation`. `perception` l'est partiellement, son graphe de navigation seulement. Ils
-sont décrits tels qu'ils sont dans le code. Les autres sont à venir, et leur découpage reste une cible.
+Sept paquets sont écrits : `comportement`, `scenario`, `compte`, `contenu`, `persistance`,
+`simulation` et `configuration`. `transport` et `interface` le sont pour la phase 1 de
+`premier_contact.md`, le client, le cycle de vie du téléphone et la connexion ; `perception`
+l'est partiellement, son graphe de navigation seulement. Ils sont décrits tels qu'ils sont
+dans le code. Les autres sont à venir, et leur découpage reste une cible.
 `compte` et `persistance` ne sont pas des couches de la pile : ils portent ce qui survit d'une journée
 à l'autre, et l'organisateur à venir les lira et les écrira autour de chaque journée.
 
 ```
 insta_sender/
-  configuration/                                                    [a venir]
-    parametres.py            chargement .env + fichiers, aucun secret en dur
-    journalisation.py        logs structures JSON, un evenement par action
+  configuration/                                                    [ecrit]
+    parametres.py            pydantic-settings : GEELARK_TOKEN et le reste lus dans
+                             l'environnement et un .env ignore par git, aucun secret en dur
+    journalisation.py        structlog, une ligne JSON par evenement sur l'erreur standard
 
-  transport/                                                        [a venir]
-    client_geelark.py        API : auth, limiteur 200 req/min, appels par lot, webhooks
-    appareil.py              interface Appareil : demarrer, arreter, shell, pousser, tirer
-    appareil_geelark.py      implementation : start -> root -> adb -> glogin -> session -> stop
-    session_adb.py           connexion, reconnexion, sante du lien
-    agent_embarque/          code pousse sur le telephone (voir gestes.md)
+  transport/                                           [phase 1 ecrite le 2026-10-01]
+    client_geelark.py        API : jeton ou signature, traceId, enveloppe, limiteur par
+                             chemin (200/min, 24 000/h), reprises sur le transitoire
+                             seulement, lots, formes typees ; chemins verifies dans la doc
+                             Markdown officielle, openapi.yaml ecarte
+    appareil.py              Protocol Appareil et CapacitesAppareil, le verdict de la sonde
+    appareil_geelark.py      start -> statut DEMARRE -> root -> adb (asynchrone, ~3 s) ->
+                             glogin ; arret idempotent ; bail pris avant, rendu apres ;
+                             repli par l'API pour shell et capture sans ADB
+    session_adb.py           adb connect, glogin rejoue a chaque connexion, shell, fichiers
+    balayage.py              eteindre les telephones des baux orphelins, eteindre tout
+    connexion.py             ConnexionInstagram : ConnexionGeelark (tache instagramLogin
+                             suivie par task/query), ConnexionMaison a brancher
+    sonde.py, banc.py        depouillement de la sonde, banc de latence          [a venir]
+    agent_embarque/          code pousse sur le telephone (voir gestes.md)       [a venir]
 
   geste/                                                            [a venir]
     trajectoire.py           structure de donnees d'un geste, invariants, serialisation
@@ -188,12 +200,17 @@ insta_sender/
     depot.py                 Protocol DepotComptes (charger, enregistrer, identifiants),
                              DepotFichiers : un fichier JSON par compte, ecriture atomique
                              par fichier temporaire puis remplacement ; charger_ou_creer
+    baux.py                  un bail par telephone allume (telephone, processus, hote,
+                             debut) ; orphelins = processus mort sur cet hote
     schema.sql               SQLite derriere la meme interface, decision Q13         [a venir]
     migrations/                                                                      [a venir]
 
-  interface/                                                        [a venir]
-    cli.py                   commandes, sortie JSON, conçue pour etre pilotee par un agent
-    rapport.py               etat de la flotte en une commande
+  interface/                                            [premieres commandes ecrites]
+    cli.py                   typer, enveloppe JSON {ok, donnees, erreurs}, codes stables,
+                             --a-blanc, balayage des baux en tete de chaque commande :
+                             telephone lister|statut|cycle|shell|eteindre|eteindre-tout,
+                             compte connecter
+    rapport.py               etat de la flotte en une commande                   [a venir]
 
   simulation/                                                       [ecrit]
     moteur.py                MoteurSession : execution de l'arbre de comportement, perception

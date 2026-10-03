@@ -22,11 +22,11 @@ un serveur ou un Raspberry Pi, et un système dont le cœur est statistique.
 | Migrations | Fichiers SQL numérotés + table `version_schema` | alembic | Trois lignes de code, zéro dépendance, parfaitement suffisant pour un mono-mainteneur. |
 | HTTP | `httpx` en mode synchrone | requests, aiohttp | Moderne, typé, timeouts par défaut sains. Le mode synchrone suffit, voir le point sur la concurrence. |
 | Reprises | `tenacity` | boucles maison | Les codes d'erreur GeeLark et les coupures ADB demandent des politiques de reprise différenciées. |
-| Pilotage Android | `uiautomator2` + `adbutils`, dans l'extra facultatif `appareil` | Appium | Appium ajoute un serveur Node et une couche WebDriver pour rien. GeeLark cite explicitement uiautomator2. |
+| Pilotage Android | `adbutils` en dépendance principale, `uiautomator2` dans l'extra `appareil` | Appium | Appium ajoute un serveur Node et une couche WebDriver pour rien. GeeLark cite explicitement uiautomator2. Depuis le 2026-10-02 `adbutils` n'est plus facultatif : le transport s'en sert, et il embarque le binaire `adb`, ce qui supprime une étape d'installation. |
 | Journalisation | `structlog`, JSON sur l'erreur standard | logging brut, loguru | Un événement structuré par action, directement analysable. La sortie standard reste réservée aux réponses de commande. |
 | Interface | `typer` | argparse, click brut | Dérive les commandes des annotations de type, aide générée, et sort proprement du JSON. |
 | Tests | `pytest` + `hypothesis` | unittest | Hypothesis est fait pour tester des propriétés sur du stochastique, ce qui est exactement le problème du moteur de règles. |
-| Qualité | `ruff` pour le format et le lint, `mypy` strict sur le noyau | black + flake8 + isort | Un seul outil, très rapide. `mypy` strict seulement sur `comportement` et `scenario`, puis `geste` quand il existera, pas sur les couches d'adaptation. |
+| Qualité | `ruff` pour le format et le lint, `mypy` strict sur tous les paquets, assoupli pour les adaptateurs | black + flake8 + isort | Un seul outil, très rapide. Révisé le 2026-10-01 : `mypy` vérifie tous les paquets en strict, et `transport`, `perception` et `interface` en mode assoupli, parce qu'ils manipulent des dictionnaires venus du réseau et des bibliothèques sans types, comme `adbutils`. |
 | Fuseaux | `zoneinfo` stdlib | pytz | Dans la bibliothèque standard depuis 3.9. |
 
 ---
@@ -72,7 +72,8 @@ documentation. Python les accepte, mais c'est pénible à taper et à rechercher
 
 **Le niveau de typage.** J'ai proposé `mypy` strict sur le noyau seulement. Tout typer strictement,
 y compris les adaptateurs GeeLark et uiautomator2, coûte du temps sur du code qui manipule des
-dictionnaires venus du réseau.
+dictionnaires venus du réseau. Tranché le 2026-10-01 en compromis : tout est vérifié, le noyau en
+strict, les adaptateurs en mode assoupli. La liste vit dans `[tool.mypy]` de `pyproject.toml`.
 
 ---
 
@@ -90,9 +91,12 @@ Commandes de travail :
 ```bash
 uv run ruff format .
 uv run ruff check --fix .
-uv run mypy insta_sender/comportement insta_sender/scenario
+uv run mypy
 uv run pytest
 ```
+
+`uv run mypy` sans argument lit la liste des paquets dans `pyproject.toml`. Le détail des commandes
+de travail est dans `documentation/contribuer.md`.
 
 ---
 

@@ -195,7 +195,11 @@ une trajectoire.
 **Pilote evdev**, la cible. Écriture directe des trames multitouch dans le périphérique d'entrée, avec
 maîtrise complète de la cadence, de la pression et de la surface. Nécessite le root, confirmé disponible
 par l'API GeeLark, et un contexte SELinux qui autorise l'écriture. C'est le point que la sonde doit
-vérifier.
+vérifier. **Sonde du 2026-10-03** : root confirmé, un seul nœud `/dev/input/event0`
+(`crw-rw---- system input`), dont le masque annonce `ABS_MT_POSITION_X/Y`, `ABS_MT_TRACKING_ID` et
+`ABS_MT_PRESSURE`, soit le protocole de type B ; le shell ADB tourne en `u:r:su:s0` et appartient au
+groupe `input`. L'écriture d'une trame et les bornes ABS restent à vérifier. L'écran est en
+720 × 1440 à 261 ppp : c'est la taille que la normalisation par la densité doit viser.
 
 **Pilote minitouch**, repli intermédiaire si l'écriture directe est bloquée.
 

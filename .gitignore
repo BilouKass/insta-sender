@@ -7,5 +7,3 @@ __pycache__/
 .ruff_cache/
 *.db
 .env
-# etat local d'execution : baux des telephones allumes, journaux
-donnees/

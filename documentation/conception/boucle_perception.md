@@ -281,10 +281,6 @@ GeeLark est ouvert, et qui décident de tout ce chapitre.
 - Combien coûte un dump sur l'écran Reels précisément, qui est le plus lourd de l'application ?
 - Le serveur scrcpy démarre-t-il sur un cloud phone GeeLark, et quelle latence pour une image ?
 
-Premiers chiffres, sonde du 2026-10-03 sur le lanceur et non sur Instagram : `uiautomator dump`
-2,6 s pour 9,6 ko, `screencap` PNG 2,7 s pour 194 ko, une commande `adb shell` 290 à 385 ms. Un dump
-par action est donc hors de prix ; les trois questions ci-dessus restent ouvertes.
-
 
 ---
 

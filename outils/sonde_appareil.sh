@@ -14,33 +14,16 @@
 # ---------------------------------------------------------------------------
 set -uo pipefail
 
-# Meme regle que le reste du projet : le reglage ADB d'abord, puis le PATH, puis
-# le binaire qu'embarque adbutils. Un poste sans platform-tools marche donc aussi.
-EXE_ADB="${ADB:-}"
-if [ -z "$EXE_ADB" ]; then
-  if command -v adb >/dev/null 2>&1; then
-    EXE_ADB=adb
-  else
-    EXE_ADB=$(uv run python -c \
-      'from insta_sender.transport.session_adb import resoudre_adb; print(resoudre_adb())' \
-      2>/dev/null)
-  fi
-fi
-if [ -z "$EXE_ADB" ] || ! "$EXE_ADB" version >/dev/null 2>&1; then
-  echo "adb introuvable. Lance 'uv sync', ou donne son chemin complet dans ADB." >&2
-  exit 1
-fi
-
 CIBLE="${1:-}"
 if [ -n "$CIBLE" ]; then
-  "$EXE_ADB" connect "$CIBLE" >/dev/null 2>&1
-  ADB_CMD=("$EXE_ADB" -s "$CIBLE")
+  adb connect "$CIBLE" >/dev/null 2>&1
+  ADB=(adb -s "$CIBLE")
 else
-  ADB_CMD=("$EXE_ADB")
+  ADB=(adb)
 fi
 
 titre() { printf '\n=== %s ===\n' "$1"; }
-sh_appareil() { "${ADB_CMD[@]}" shell "$@" 2>&1; }
+sh_appareil() { "${ADB[@]}" shell "$@" 2>&1; }
 
 titre "1. IDENTITE DE L'APPAREIL"
 sh_appareil getprop ro.product.manufacturer

@@ -29,7 +29,7 @@ if not action.precondition(contexte | etat):
     return ResultatAction.IGNOREE  # l'element n'est pas la, on n'invente pas
 
 trajectoire = moteur_gestes.produire(action, etat.elements[action.cible])
-pilote.jouer(trajectoire)  # envoi en bloc, rejeu local
+pilote.jouer(trajectoire)  # positions diffusees sur le canal de controle
 
 etat_apres = reconnaitre(capteur.observer(action.besoin_verification), catalogue)
 return action.post_condition(etat_apres)
@@ -37,9 +37,11 @@ return action.post_condition(etat_apres)
 
 Trois points méritent d'être soulignés.
 
-**On ne tape jamais en aveugle sur des coordonnées.** Les positions viennent de la hiérarchie ou de la
-reconnaissance visuelle, jamais d'une coordonnée en dur. Un test de construction devra d'ailleurs faire
-échouer la présence d'une coordonnée absolue hors du catalogue de sélecteurs. Il n'existe pas encore,
+**On ne tape jamais en aveugle sur des coordonnées.** Les positions viennent de la reconnaissance
+visuelle sur la capture, un gabarit ou une zone retrouvés dans l'image, jamais d'une coordonnée en
+dur. Une zone du catalogue n'est qu'une attente : elle se vérifie sur l'image avant qu'on y touche.
+Un test de construction devra d'ailleurs faire
+échouer la présence d'une coordonnée absolue hors du catalogue de gabarits. Il n'existe pas encore,
 faute de pilote.
 
 **On ne considère jamais une action comme faite sans l'avoir vérifiée.** C'est le point le plus
@@ -49,41 +51,54 @@ important de tout ce document, voir la section 3.
 
 ---
 
-## 2. Trois capteurs, trois coûts
+## 2. Un seul capteur, trois façons de regarder
 
-Le retour n'est pas binaire. Il existe trois façons de regarder, et elles n'ont pas le même prix.
+Révisé le 2026-10-15 pour iRemotech. L'appareil ne livre qu'une chose : des images JPEG. Il n'y a ni
+hiérarchie d'interface, ni information système, ni texte. Le retour n'est pourtant pas binaire : il
+existe trois façons de regarder la même image, et elles n'ont pas le même prix.
 
-| Capteur | Coût | Ce qu'il donne |
+| Façon de regarder | Coût | Ce qu'elle donne |
 |---|---|---|
-| Système, via `dumpsys` | environ 100 ms | quelle application est au premier plan, suis-je toujours dans Instagram, y a-t-il une fenêtre par-dessus |
-| Image, via le flux vidéo | quelques millisecondes une fois le flux ouvert | l'écran a-t-il changé, un gabarit connu est-il présent, où |
-| Hiérarchie XML | 0,5 à 2 secondes | la sémantique complète : textes, état des boutons, compteurs, identifiants |
+| Flux, dernière trame reçue | aucun aller-retour, la trame est déjà là ; une trame du forfait de 72 000 par jour, qu'on la regarde ou non | l'écran a-t-il changé, un gabarit connu est-il présent, où |
+| Capture à la demande, `GET /devices/{id}/snapshot` | un aller-retour HTTP, latence non chiffrée **[à sonder]** ; une unité du compteur `snapshots` | une image à l'instant voulu, indépendante de la cadence du flux |
+| Lecture de texte sur une zone de l'image | du calcul local, de l'ordre de 50 à 300 ms selon la zone et le moteur **[à sonder]** | le libellé d'un bouton, un compteur, une légende, un nom : la seule sémantique disponible |
 
-Chaque action déclare le capteur **minimal** qui lui suffit, et une action qui réclame le XML doit le
-justifier. Concrètement :
+Le flux pousse des trames **quand l'écran change**, à débit limité, abandonne les trames périmées et
+renvoie la dernière trame après quelques secondes d'immobilité. Sa cadence réelle n'est pas publiée
+**[à sonder]**. La capture à la demande est là pour les moments où l'on veut l'image maintenant, pas
+la dernière que le flux a bien voulu pousser.
 
-| Moment | Capteur utilisé | Pourquoi |
+Chaque action déclare le besoin **minimal** qui lui suffit, et une action qui réclame une lecture de
+texte doit le justifier. Concrètement :
+
+| Moment | Besoin déclaré | Pourquoi |
 |---|---|---|
-| Faire défiler les reels | image | il suffit de savoir que l'écran a changé et qu'un nouveau reel est chargé |
-| Décider de s'abonner | XML | il faut lire si le bouton dit « Follow » ou « Following » |
-| Vérifier l'abonnement | XML, sur le sous-arbre du bouton seulement | la sémantique est indispensable |
-| Détecter une interruption | image, puis XML si l'image ne suffit pas | l'image attrape 90 % des popups pour presque rien |
-| Contrôle de santé en début de session | système puis XML | une fois par session, le coût est négligeable |
+| Faire défiler les reels | flux | il suffit de savoir que l'écran a changé et qu'un nouveau reel est chargé |
+| Décider de s'abonner | flux, puis lecture de texte sur la zone du bouton | il faut savoir si le bouton dit « Follow » ou « Following » ; sa couleur ou son gabarit peut suffire, le texte tranche |
+| Vérifier l'abonnement | capture, puis lecture de texte sur la zone du bouton | la sémantique est indispensable, et on veut l'image d'après l'action, pas une trame d'avant |
+| Détecter une interruption | flux | un gabarit attrape la plupart des fenêtres pour presque rien |
+| Contrôle de santé en début de session | capture, et l'automatisation `account_status` hors session | une fois par session, le coût est négligeable |
 
 ### Pourquoi ce n'est pas une optimisation prématurée
 
-Une session de reels de cinq minutes contient environ trente-sept balayages. Un dump avant chacun
-coûterait environ cinquante-cinq secondes.
+Sur GeeLark, l'argument était financier et comportemental : un dump de hiérarchie coûtait 1,5 s, et
+le faire avant chacun des trente-sept balayages d'une session de cinq minutes ajoutait 18 % de
+facturation et, pire, une pause régulière avant chaque geste. Sur iRemotech le temps n'est plus
+facturé, mais l'argument comportemental reste entier, et il se déplace.
 
-| | Sans dump systématique | Avec dump avant chaque balayage |
+Lire la dernière trame du flux ne coûte rien en temps : la perception courante ne crée aucune pause.
+Ce qui en crée, c'est une capture à la demande, un aller-retour réseau de latence inconnue, et une
+lecture de texte, du calcul de quelques dizaines à quelques centaines de millisecondes. Placer l'une ou
+l'autre systématiquement avant chaque balayage reproduirait le motif régulier qu'on cherche à éviter.
+Et le forfait du jour, 72 000 trames, est consommé par le flux que l'on regarde ou non : une session de
+25 minutes à deux trames par seconde en prend 3 000, un flux laissé ouvert toute la journée les
+épuiserait.
+
+| | Flux seul pendant le défilement | Capture et lecture de texte avant chaque balayage |
 |---|---|---|
-| Durée de session | 5 min 0 s | 5 min 55 s |
-| Surcoût de facturation | référence | **+18 %** |
-| Rythme observable | humain | pauses de 1,5 s avant chaque balayage |
-
-Le second problème est pire que le premier. Une pause d'une seconde et demie systématiquement placée
-juste avant chaque balayage est un motif parfaitement régulier, et donc exactement ce qu'on cherche à
-éviter. Le coût de la perception n'est pas seulement financier, il est comportemental.
+| Pause avant un geste | aucune | un aller-retour plus une lecture, régulièrement placés |
+| Rythme observable | humain | motif périodique |
+| Compteur `snapshots` | inchangé | 37 captures de plus par session de cinq minutes |
 
 C'est la même logique qu'un humain : on jette un œil en permanence, on regarde attentivement seulement
 au moment de faire quelque chose qui compte.
@@ -124,17 +139,26 @@ une action faite ou l'une de cinq raisons de ne pas agir.
 
 À connaître, pour ne pas se raconter d'histoires.
 
-**Si la vidéo a réellement joué.** On mesure du temps écoulé sur un écran, on ne décode pas le flux.
-Un reel figé sur un chargement ressemble, de notre point de vue, à un reel regardé.
+**Si la vidéo a réellement joué, presque.** On mesure du temps écoulé sur un écran, on ne décode pas
+la vidéo. Mais le flux iRemotech pousse une trame quand l'écran change : un reel qui joue produit des
+trames, un reel figé sur un chargement n'en produit plus, et le flux renvoie la même trame après
+quelques secondes d'immobilité. C'est un signal faible et gratuit, que la hiérarchie d'interface ne
+donnait pas. Il reste à vérifier qu'il est lisible à la cadence réelle du flux **[à sonder]**.
 
 **Si le compte est bridé sans message.** Aucun écran ne l'annonce. On ne peut que l'inférer d'une série
 d'échecs silencieux, ce qui est précisément l'intérêt de les compter.
 
 **Si le contenu appartient à la niche visée.** Le fichier de règles utilise une variable
 `contenu_dans_niche` pour décider de boucler une vidéo deux ou trois fois. Cette variable suppose de
-lire la légende ou les hashtags, donc un dump XML, donc un coût. Tant qu'on n'a pas mesuré ce coût sur
-un vrai téléphone, c'est une hypothèse et non un acquis. C'est l'un des points que la première sonde
-doit trancher.
+lire la légende ou les hashtags, donc une lecture de texte sur la capture, donc un coût de calcul et
+une fiabilité qui dépend de la taille de la capture et d'un texte posé sur de la vidéo. Tant qu'on n'a
+pas mesuré ce coût et cette fiabilité sur un iPhone iRemotech, c'est une hypothèse et non un acquis
+**[à sonder]**, section 7.6.
+
+**Ce qu'il y a sous le curseur.** Quand un pointeur est connecté, iOS dessine un curseur à l'écran. S'il
+apparaît dans les trames JPEG, il masque quelques pixels à l'endroit même où l'on vient d'agir, et la
+comparaison de gabarits doit l'exclure ou le reconnaître. Qu'il soit dans l'image, et à quoi il
+ressemble, est **[à sonder]**.
 
 **Les statistiques du compte.** Hors périmètre V1. Le passage en compte professionnel est déclaré au
 jour 2 et sera exécuté par le pilote, mais rien n'est prévu pour lire les statistiques.
@@ -197,24 +221,30 @@ Conséquence de conception : privilégier les activités de recherche pendant le
 niche n'est pas encore établie et où le fil ne propose rien d'exploitable. Le classifieur ne sert qu'à
 mesurer les progrès, pas à décider.
 
-### 7.2 Ensuite, lire le texte plutôt que les pixels
+### 7.2 Ensuite, lire le texte plutôt que les pixels, mais le texte est dans les pixels
 
-Quand il faut quand même juger un contenu passif, l'image est le dernier endroit où regarder. Instagram
-livre du texte, et le texte est bien plus discriminant que les pixels.
+Quand il faut quand même juger un contenu passif, le texte reste bien plus discriminant que l'image
+elle-même. Mais sur iRemotech, Instagram ne livre plus de texte : il l'affiche. Tout ce qui était lu
+dans la hiérarchie d'interface se lit désormais par reconnaissance de caractères sur la capture, avec
+un coût de calcul et une fiabilité qui dépendent de la taille de la capture, de la police et du fond.
+Tableau réévalué le 2026-10-15 pour l'image seule ; les coûts sont des ordres de grandeur
+**[à sonder]**.
 
 | Signal | D'où il vient | Coût | Discrimination |
 |---|---|---|---|
-| Hashtags de la légende | dump XML | inclus dans un dump déjà nécessaire | très forte : `#nurselife`, `#scrubs` contre `#bikerlife`, `#yamaha` |
-| Texte de la légende | dump XML | idem | forte, mais absente sur beaucoup de reels |
-| Nom de la piste audio | dump XML | idem | faible, parfois révélatrice |
-| Nom d'utilisateur de l'auteur | dump XML | idem | moyenne : beaucoup de comptes se nomment explicitement |
-| Bio de l'auteur | navigation vers le profil | une navigation, mais **le protocole la fait déjà** quand une vidéo a de bonnes statistiques | très forte : une bio dit presque toujours le métier |
-| Contenu de l'image | capture plus inférence | une capture plus 50 à 200 ms | moyenne, et ambiguë sur du contenu de modèle |
+| Hashtags de la légende | lecture de texte sur la zone de légende, en bas à gauche du reel ; la légende est souvent repliée derrière « more », et la déplier est un tap, donc une action | une lecture, parfois une action de plus | très forte quand lisible : `#nurselife`, `#scrubs` contre `#bikerlife`, `#yamaha` |
+| Texte de la légende | idem | idem | forte, mais absente sur beaucoup de reels, et tronquée quand repliée |
+| Nom de la piste audio | lecture de texte en bas de l'écran, texte qui défile et se tronque | une lecture, souvent partielle | faible, parfois révélatrice |
+| Nom d'utilisateur de l'auteur | lecture de texte sur une ligne courte, police nette, mais posée sur la vidéo | une lecture | moyenne : beaucoup de comptes se nomment explicitement |
+| Bio de l'auteur | navigation vers le profil, puis lecture de texte sur la bio, texte noir sur fond uni | une navigation, mais **le protocole la fait déjà** quand une vidéo a de bonnes statistiques, plus une lecture dans les meilleures conditions possibles | très forte : une bio dit presque toujours le métier |
+| Contenu de l'image | capture plus inférence | 50 à 200 ms | moyenne, et ambiguë sur du contenu de modèle |
 
-Le point important est la ligne « bio de l'auteur ». Le client demande déjà d'ouvrir le profil quand une
-vidéo performe, d'y regarder les stories à la une et les posts récents. Cette navigation a lieu de toute
-façon pour des raisons de comportement. Il suffit d'en profiter pour lire la bio : le signal le plus
-fiable est gratuit parce qu'on passait déjà par là.
+Le point important reste la ligne « bio de l'auteur », et il se renforce. Le client demande déjà
+d'ouvrir le profil quand une vidéo performe, d'y regarder les stories à la une et les posts récents.
+Cette navigation a lieu de toute façon pour des raisons de comportement. Il suffit d'en profiter pour
+lire la bio, et la bio est le texte le plus facile à lire de toute l'application : noir sur fond uni,
+police standard, aucune vidéo derrière. Le signal le plus fiable est presque gratuit parce qu'on
+passait déjà par là, et c'est aussi le mieux lisible.
 
 ### 7.3 Le lexique vit dans un fichier, pas dans le code
 
@@ -255,8 +285,15 @@ déplace légèrement une distribution, il ne prend pas une décision binaire.
 moyenne sur des centaines de contenus. Le bruit d'un classifieur imparfait s'annule, seul le biais
 compte. Un classifieur médiocre mais **constant** mesure très bien une tendance.
 
-**Pour rien d'autre.** Il n'existe aucun endroit du système où une erreur de classification coûte un
-compte. C'est la raison pour laquelle investir dans un modèle de vision serait un mauvais placement.
+**Pour rien d'autre.** Il n'existe aucun endroit du système où une erreur de classification de niche
+coûte un compte. C'est la raison pour laquelle investir dans un classifieur d'image resterait un
+mauvais placement.
+
+Il faut toutefois distinguer deux choses que la phrase précédente confondait quand la hiérarchie
+d'interface existait. La **lecture de texte** sur la capture n'est plus un confort : c'est le seul
+accès à la sémantique, pour la niche comme pour l'état d'un bouton, un compteur ou une bio. Elle est
+de l'infrastructure, et elle se mesure sur chaque écran. Le **classifieur d'image**, lui, reste un
+outil d'échantillonnage, et le paragraphe ci-dessus vaut pour lui seul.
 
 ### 7.5 Ce que la vision apporte, et quand
 
@@ -273,13 +310,17 @@ pas dans la boucle de session.
 
 ### 7.6 À mesurer sur la première sonde
 
-Rien de ce qui précède n'est vérifié sur un vrai téléphone. Trois chiffres à relever dès que l'accès
-GeeLark est ouvert, et qui décident de tout ce chapitre.
+Rien de ce qui précède n'est vérifié sur un vrai téléphone. Quatre chiffres à relever pendant la sonde
+d'un mois sur un iPhone iRemotech (section 9 de `plateforme_iremotech.md`), et qui décident de tout ce
+chapitre.
 
-- Quelle part des reels du fil expose des hashtags lisibles dans le dump XML ? Si c'est la majorité, le
-  lexique suffit et la vision devient inutile.
-- Combien coûte un dump sur l'écran Reels précisément, qui est le plus lourd de l'application ?
-- Le serveur scrcpy démarre-t-il sur un cloud phone GeeLark, et quelle latence pour une image ?
+- Quelles sont les dimensions de la capture, `snapshot.width` et `height`, et une légende de reel y
+  est-elle lisible par reconnaissance de caractères ? Si la majorité des hashtags se lit, le lexique
+  suffit et le classifieur d'image devient inutile.
+- Combien coûte une lecture de texte sur l'écran Reels précisément, texte posé sur de la vidéo, et
+  quelle part des lectures est juste ? Et la même mesure sur une bio, le cas facile.
+- Quelle latence pour une capture à la demande, et quelle cadence réelle pour le flux ?
+- Le curseur iOS apparaît-il dans les trames, et où ?
 
 
 ---
@@ -298,8 +339,8 @@ retombe sur un temps de visionnage tire dans le vide, sans rapport avec le
 contenu.
 
 En simulation, la longueur est tiree dans une loi. **C'est suffisant pour le
-demonstrateur client**, et c'est le choix assume tant qu'il n'y a pas d'acces
-GeeLark. Mais en execution reelle il faudra l'observer.
+demonstrateur client**, et c'est le choix assume tant que la sonde iRemotech
+n'a pas eu lieu. Mais en execution reelle il faudra l'observer.
 
 ### La methode : deux captures et une regle de trois
 
@@ -310,18 +351,31 @@ l'ecran. Deux captures separees d'un intervalle connu suffisent donc :
 duree_du_reel = (largeur_ecran / distance_parcourue) * intervalle_entre_captures
 ```
 
-Avantages : aucun modele de vision, aucune lecture de texte, deux captures qui
-coutent quelques millisecondes chacune sur le flux video. Il suffit de reperer la
-ligne de pixels de la barre et son extremite droite.
+Avantages : aucun modele de vision, aucune lecture de texte, deux images qu'on a
+de toute facon. Il suffit de reperer la ligne de pixels de la barre et son
+extremite droite. La methode survit telle quelle au passage a iRemotech, c'est
+meme la seule du chapitre qui ne perd rien.
 
 ### Ce qu'il faut verifier avant de s'en servir
+
+**D'ou viennent les deux images, et a quel instant.** Sur iRemotech, deux voies.
+Deux trames du flux : gratuites en temps, mais le flux pousse quand l'ecran
+change et abandonne les trames perimees, donc l'intervalle entre deux trames
+n'est pas choisi par nous, et l'heure de capture n'est connue qu'a la reception,
+gigue reseau comprise. Deux captures a la demande, `GET /devices/{id}/snapshot`,
+separees d'un intervalle que nous fixons : l'intervalle est maitrise a la latence
+pres, et chacune consomme une unite du compteur `snapshots`. Laquelle est assez
+precise est **[a sonder]** ; la regle de trois s'accommode d'une incertitude sur
+l'intervalle tant qu'il est long devant elle, d'ou l'interet d'intervalles de
+deux ou trois secondes plutot que d'une.
 
 **La barre est-elle toujours visible ?** Sur certains ecrans elle s'estompe apres
 quelques secondes d'inactivite. Si elle disparait, la mesure doit se faire tot,
 juste apres le chargement.
 
-**Precision selon la longueur.** Avec un intervalle d'une seconde sur un ecran de
-1080 pixels de large :
+**Precision selon la longueur.** Avec un intervalle d'une seconde et une capture
+de 1080 pixels de large, a refaire avec la largeur reelle de la capture
+iRemotech, qui n'est pas publiee **[a sonder]** :
 
 | Longueur du reel | Deplacement de la barre | Precision |
 |---|---|---|
@@ -364,8 +418,9 @@ profit des messages. Adam Mosseri l'a justifie ainsi : l'essentiel de la
 croissance vient des messages, des Reels et du contenu recommande. Le changement
 est presente comme definitif et non comme un test.
 
-Consequence pratique : **le catalogue de selecteurs devra etre versionne par
-version d'application**, et la position des onglets n'est pas un invariant.
+Consequence pratique : **le catalogue de gabarits devra etre versionne par
+version d'application et par taille de capture**, et la position des onglets
+n'est pas un invariant.
 
 ### Ce que contient chaque surface
 
@@ -378,7 +433,8 @@ version d'application**, et la position des onglets n'est pas un invariant.
 ### Deux surfaces pour une meme file de reels
 
 Observe par Baptiste le 2026-09-27 sur son application, a revalider sur la version
-installee par GeeLark avant d'ecrire un selecteur.
+iOS installee sur l'iPhone iRemotech avant d'ecrire un gabarit : l'application
+iOS et l'application Android n'ont pas exactement la meme mise en page.
 
 Un reel ouvert depuis les resultats de recherche, ou depuis la grille d'un profil,
 s'affiche en **plein ecran : la barre de navigation du bas disparait**. Le meme reel
@@ -398,7 +454,7 @@ Quatre consequences, toutes verifiees dans `tests/test_ecrans.py`.
   plein ecran ramene a ce reel plein ecran, pas a l'onglet Reels. Un graphe d'aretes
   seul ne sait pas l'exprimer, d'ou la pile.
 - **Les boutons d'interet sont au meme endroit sur les deux surfaces**, a quelques
-  pixels pres. Enregistrer et republier gardent donc un seul selecteur et aucune
+  pixels pres. Enregistrer et republier gardent donc un seul gabarit et aucune
   action ne se duplique par surface. C'etait le risque le plus couteux, il est
   ecarte.
 
@@ -460,8 +516,8 @@ Le partage en message a été retiré du warmup le 2026-09-15. Le repost est le 
 
 Vérifié en ligne le 2026-09-15 : une recherche, puis une contre-vérification par un second agent chargé
 de réfuter chaque affirmation. Les pages d'aide d'Instagram ne sont pas datées et changent de libellé.
-Tout ce qui suit se revérifie sur la version de l'application installée sur GeeLark, en anglais, avant
-d'écrire le moindre sélecteur.
+Tout ce qui suit se revérifie sur la version iOS de l'application installée sur l'iPhone iRemotech, en
+anglais, avant d'écrire le moindre gabarit.
 
 ### Enregistrer
 
@@ -505,7 +561,8 @@ musicale passe avec un champ texte vide, et le nom de la liste de musiques sugg�
 grisé sans texte, la décision revient au client, parce qu'un texte même court suppose de la génération,
 ou une liste fixe qui se répéterait d'un compte à l'autre.
 
-Ne jamais toucher « Add location », qui trahirait le GPS du téléphone face au proxy, ni les mentions,
+Ne jamais toucher « Add location », qui trahirait le GPS réel de l'iPhone, en Espagne, face à
+l'identité américaine visée, ni les mentions,
 ni « Share from Spotify », qui lie un compte tiers.
 
 Les notes acceptent des commentaires dans certains pays depuis 2026, et les « notes sur les reels » ont

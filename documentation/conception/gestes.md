@@ -9,9 +9,10 @@ passe d'un corpus fini à un nombre illimité d'individus distincts.
 
 **Un geste est une série temporelle, pas un nuage de points.** La distinction n'est pas théorique.
 Un nuage de points perd l'ordre et les intervalles, et c'est précisément là que vit l'information.
-Interpoler entre des points épars reproduit exactement ce que fait la commande `input swipe` : une
-trajectoire droite à cadence uniforme, sans profil de vitesse, sans tremblement, sans dépassement
-terminal. C'est la signature synthétique la plus facile à reconnaître qui soit.
+Interpoler entre des points épars reproduit exactement ce que font les actions `swipe` et `path` de
+l'API iRemotech : une trajectoire droite ou polygonale à vitesse constante, sans profil de vitesse,
+sans tremblement, sans dépassement terminal. C'est la signature synthétique la plus facile à
+reconnaître qui soit.
 
 Ce qui doit survivre au stockage :
 
@@ -51,9 +52,11 @@ Schéma de la table :
 | `parametres` | les paramètres ajustés, en JSON |
 
 Un point de mise à l'échelle souvent raté : **un geste humain se mesure en millimètres, pas en pixels.**
-Le doigt parcourt une distance physique. Passer d'un téléphone d'enregistrement à un téléphone cloud de
-résolution différente impose de normaliser par la taille physique, via la densité, et non par le nombre
-de pixels. Sinon un swipe confortable devient un swipe impossible sur un écran plus dense.
+Le doigt parcourt une distance physique. Passer d'un téléphone d'enregistrement à un iPhone iRemotech
+de résolution différente impose de normaliser par la taille physique, via la densité, et non par le
+nombre de pixels. Sinon un swipe confortable devient un swipe impossible sur un écran plus dense. Sur
+iRemotech, les coordonnées d'action sont celles de la capture, `snapshot.width` et `height`, et la
+taille physique de l'écran dépend du modèle d'iPhone, que l'éditeur ne publie pas **[à sonder]**.
 
 ---
 
@@ -151,7 +154,9 @@ corpus. Il n'est donc pas nécessaire de tout collecter du premier coup, ce qui 
 
 ## 5. Comment enregistrer
 
-Trois méthodes, dont une seule passe à l'échelle.
+L'enregistrement se fait sur le téléphone de chaque donneur, Android ou iPhone, et n'a rien à voir
+avec l'appareil cible : le corpus décrit des doigts, le pilote le rejouera sur un pointeur. Trois
+méthodes, dont une seule passe à l'échelle.
 
 **Téléphone rooté et capture d'événements bruts.** La meilleure fidélité, puisqu'on lit directement les
 trames du digitiseur, avec la pression et la surface de contact réelles à la cadence native. Mais il faut
@@ -171,7 +176,8 @@ bas niveau contient.
 
 **Un détail d'implémentation qui décide de la qualité de tout le corpus.** Android regroupe les
 échantillons tactiles : un seul événement livré à l'application peut contenir plusieurs points
-intermédiaires du digitiseur. Si l'enregistreur ne lit que la position courante, il capture environ 60 Hz
+intermédiaires du digitiseur, et iOS fait de même avec `coalescedTouches`. Si l'enregistreur ne lit que
+la position courante, il capture environ 60 Hz
 au lieu des 120 à 240 Hz réels, et le profil de vitesse est détruit. Il faut impérativement parcourir
 l'historique de chaque événement. C'est trois lignes de code, et les oublier invalide la collecte
 entière.
@@ -184,29 +190,71 @@ client, mais c'est peu cher.
 
 ## 6. Du geste au téléphone
 
-**La trajectoire est calculée en entier, puis envoyée en un bloc.** Le téléphone est à 150 ou 250 ms, et
-la gigue réseau est du même ordre. Piloter point par point détruirait le profil de vitesse, qui est
-précisément ce qu'on a passé tout ce travail à préserver. Un agent local reçoit la trajectoire et la
-rejoue avec une horloge locale.
+Réécrit le 2026-10-15 pour iRemotech. Sur GeeLark, la trajectoire était envoyée en un bloc à un agent
+sur le téléphone, qui la rejouait avec une horloge locale dans le périphérique d'entrée. Sur iRemotech,
+rien ne s'installe sur l'iPhone, et l'appareil n'a pas d'écran tactile accessible : il a **un
+pointeur**, que l'on déplace à distance.
 
-Trois implémentations derrière la même interface `PiloteTactile`, qui n'expose qu'une méthode consommant
-une trajectoire.
+**Le geste est un pointeur diffusé sur un WebSocket.** Le canal de contrôle,
+`WSS /devices/{id}/control`, accepte jusqu'à 120 messages par seconde. Un balayage s'écrit comme une
+suite de trames `{"type":"mouse","x":..,"y":..,"buttons":1}` envoyées à la cadence de la trajectoire,
+bouton tenu du poser à la levée, puis une dernière trame avec `buttons:0`. Les coordonnées sont celles
+de la capture, `snapshot.width` et `height`. La trajectoire est toujours **calculée en entier** avant
+le premier envoi, puis diffusée avec une horloge locale à l'orchestrateur ; ce qui change est que
+l'horloge n'est plus sur le téléphone, et que chaque point traverse le réseau. L'éditeur annonce moins
+de 50 ms de latence depuis l'Europe. Ce que la gigue fait au profil de vitesse est la première chose
+que la sonde mesure **[à sonder]**.
 
-**Pilote evdev**, la cible. Écriture directe des trames multitouch dans le périphérique d'entrée, avec
-maîtrise complète de la cadence, de la pression et de la surface. Nécessite le root, confirmé disponible
-par l'API GeeLark, et un contexte SELinux qui autorise l'écriture. C'est le point que la sonde doit
-vérifier.
+**Ce que la trajectoire conserve.** L'ordre des points et leurs intervalles, à la gigue près. Le profil
+de vitesse, échantillonné à 120 Hz au plus. La courbure latérale et le tremblement, si le pointeur suit
+fidèlement les positions reçues. Le dépassement terminal et sa micro-correction, qui ne sont que des
+positions de plus. La durée d'appui, que nous tenons nous-mêmes entre le `buttons:1` et le
+`buttons:0`.
 
-**Pilote minitouch**, repli intermédiaire si l'écriture directe est bloquée.
+**Ce qu'elle perd.** La pression et la surface de contact : un pointeur n'en a pas, le corpus les
+enregistre pour l'étage population et le discriminant, pas pour le rejeu. Le second doigt : aucun
+pincement, aucun geste à deux contacts, jamais. La cadence native du digitiseur, 100 à 240 Hz,
+plafonnée à 120 messages par seconde et sujette aux pertes du réseau. Et la **vitesse résiduelle à la
+levée** : iOS reçoit un relâchement de bouton, pas un doigt qui quitte l'écran en mouvement ; qu'un
+lancer soit interprété comme un lancer, c'est-à-dire que la liste continue sur sa lancée, n'est pas
+documenté **[à sonder]**. Si ce n'est pas le cas, les gestes de type lancer du corpus se rejouent comme
+des arrêts nets, et la catégorie disparaît de l'étage geste.
 
-**Pilote uiautomator2**, repli dégradé sans root. Les trajectoires sont quantifiées et la pression est
-perdue, mais le système fonctionne. Il sert aussi de référence de comparaison.
+**L'inconnue du voyage.** Le guide écrit que « le pointeur du téléphone se déplace vers chaque point
+envoyé et a besoin d'un instant pour se stabiliser avant qu'une pression ne soit prise en compte ».
+Entre deux points reçus, on ne sait pas si le pointeur **saute** à la nouvelle position ou s'il y
+**voyage** à une vitesse qui lui est propre. S'il saute, Instagram voit nos positions à notre cadence,
+et le profil de vitesse est le nôtre. S'il voyage, sa propre loi de mouvement lisse ou remplace la
+nôtre, et un balayage lent et un balayage rapide pourraient se ressembler à l'arrivée. C'est la
+mesure la plus importante de la sonde **[à sonder]** : envoyer un profil connu, observer sur le flux la
+réponse du fil de reels, et comparer à ce que donne une action `path` à vitesse constante. Le temps de
+stabilisation avant pression, la lenteur de la première pression après connexion et la dérive que
+`recalibrate` est censé corriger se mesurent dans la foulée.
+
+Trois implémentations derrière la même interface `PilotePointeur`, qui n'expose qu'une méthode
+consommant une trajectoire.
+
+**Pilote WebSocket**, la cible. Diffusion des positions sur le canal de contrôle, bouton tenu, cadence
+tenue par l'horloge de l'orchestrateur. Il exige le périmètre `control` sur la clé d'API. C'est lui
+que la sonde doit qualifier.
+
+**Pilote REST**, repli dégradé et référence de comparaison. Une action `path` de 2 à 200 points, à
+vitesse constante, la durée répartie au prorata des longueurs, ou un `swipe` ; un `tap` avec
+`hold_ms` entre 20 et 500 ms. Le profil de vitesse est perdu, la forme est gardée. Il sert aussi de
+témoin : si le discriminant ne sépare pas les gestes du pilote WebSocket de ceux du pilote REST, c'est
+que le pointeur voyage, et que le travail sur le profil ne passe pas.
 
 **Pilote de rejeu**, qui n'envoie rien et journalise. C'est lui qui rend la logique testable sans
 téléphone et sans dépense.
 
 Le choix entre les trois se fait au démarrage de session, à partir des capacités détectées, et il est
 journalisé. On doit toujours savoir avec quel pilote une session a tourné.
+
+Une dernière conséquence : **le curseur est visible.** Quand un pointeur est connecté, iOS dessine un
+curseur à l'écran, et un geste n'est plus une pression invisible mais un objet qui se déplace.
+Qu'Instagram puisse savoir qu'un périphérique de pointage est branché, par exemple par l'état
+d'AssistiveTouch qu'iOS expose à toute application, est la question ouverte de la section 10 de
+`plateforme_iremotech.md`. Rien dans la couche geste ne peut y répondre : seule la sonde le peut.
 
 ---
 
@@ -227,10 +275,13 @@ fichier de règles, pas dans le code, parce qu'elles se règlent à l'usage.
 
 Sans mesure, la qualité d'un geste est une opinion. Deux instruments la rendent factuelle.
 
-Une **application sonde** installée sur un téléphone cloud, qui journalise pour chaque événement tactile
-reçu la pression, la surface, le type d'outil, la source, la taille de l'historique et les horodatages.
-On y rejoue les gestes de chaque pilote et on compare avec ce que produit un vrai doigt. C'est environ
-une journée de travail et cela transforme chaque amélioration ultérieure en quelque chose de mesurable.
+Une **mesure par l'écran**, faute de pouvoir installer quoi que ce soit sur un iPhone iRemotech :
+aucune application hors App Store, donc aucune sonde qui lirait les événements reçus. Ce qui reste,
+c'est la réponse de l'application au geste, observée sur le flux : de combien le fil de reels a
+défilé, en combien de trames, s'il a continué sur sa lancée après la levée. On y rejoue les gestes de
+chaque pilote et on compare à une action `path` à vitesse constante. C'est moins fin qu'une lecture des
+événements, mais c'est tout ce que l'appareil laisse voir, et cela suffit à répondre à la question du
+voyage du pointeur.
 
 Un **test discriminant** : entraîner un petit classifieur à séparer les gestes réels du corpus des gestes
 générés par le modèle. S'il y parvient facilement, le modèle est insuffisant et le classifieur indique

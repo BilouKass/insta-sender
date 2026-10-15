@@ -1,8 +1,17 @@
 # Architecture technique
 
-Document du COMMENT. Il suppose lues les réponses du client dans `reponde_client.md`.
+Document du COMMENT. Il suppose lues les réponses du client dans `reponde_client.md` et les faits
+vérifiés sur la plateforme dans `plateforme_iremotech.md`.
 Langage : Python 3.12+. Nommage français sans accents dans les identifiants, accents dans la
-documentation. Constantes de protocole conservées en anglais (`ABS_MT_SLOT`, `SYN_REPORT`).
+documentation. Constantes de protocole conservées en anglais (`mouse`, `buttons`, `hold_ms`).
+
+**Reconçu le 2026-10-15 pour iRemotech**, plateforme imposée le 2026-10-13 : des iPhones physiques
+dédiés, toujours allumés, pilotés par un pointeur unique diffusé sur un WebSocket, perçus par capture
+JPEG seulement. Pas de shell, pas d'accès système, rien d'installable. Le modèle statistique
+(`comportement`, `scenario`, `compte`, `simulation`) ne change pas ; ce qui change est tout ce qui
+touche l'appareil : transport, geste, perception, cycle d'une session, coûts. Chaque hypothèse non
+vérifiée sur iRemotech est marquée **[à sonder]** et renvoie à la sonde d'un mois décrite en section 9
+de `plateforme_iremotech.md`. Aucun appel d'API n'est cité qui ne figure en section 4 de cette fiche.
 
 ---
 
@@ -43,22 +52,27 @@ Les flèches de dépendance vont toutes vers le bas et jamais l'inverse.
   action          catalogue d'actions metier (suivre, aimer, publier, repondre)
       |           chaque action = precondition, geste(s), post-condition verifiee
       |
-  perception      ou suis-je, que vois-je, selecteurs versionnes, lecture des stats
+  perception      ou suis-je, que vois-je, sur image seule ; gabarits versionnes,
+      |           lecture de texte, lecture des stats
       |
-  geste           trajectoire -> trames tactiles.  Interface PiloteTactile.
+  geste           trajectoire -> positions du pointeur.  Interface PilotePointeur.
       |
-  transport       API GeeLark, ADB, agent embarque.  Interface Appareil.
+  transport       client iRemotech REST + WebSocket.  Interface Appareil.
 ```
 
 Deux règles non négociables, parce qu'elles sont ce qui rend le projet testable.
 
-**La reconnaissance d'écran est une fonction pure.** Signature `(dump, image, contexte) -> Etat`.
-Aucun accès appareil dedans. C'est ce qui permet de rejouer des dumps enregistrés et de tester toute la
-logique sans téléphone ni compte.
+**La reconnaissance d'écran est une fonction pure.** Signature `(image, contexte) -> Etat`.
+Aucun accès appareil dedans. C'est ce qui permet de rejouer des captures enregistrées et de tester
+toute la logique sans téléphone ni compte. Sur iRemotech, l'image est la seule entrée : il n'y a ni
+hiérarchie d'interface, ni information système, ni texte livré par l'appareil. Ce que la perception
+sait, elle le lit dans les pixels.
 
 **Le moteur ne produit jamais un appel, il produit une trajectoire.** Une liste de points
-`(t_ms, x, y, pression, taille)`. Le pilote la traduit en trames evdev ou en appels uiautomator2.
-La cinématique devient testable unitairement, et changer de pilote ne touche pas une ligne de métier.
+`(t_ms, x, y)`. Le pilote la diffuse au pointeur, trame par trame, sur le WebSocket de contrôle, ou
+la réduit à une action `path` en repli. La cinématique devient testable unitairement, et changer de
+pilote ne touche pas une ligne de métier. La pression et la surface de contact, que le corpus de
+gestes enregistre, n'ont plus de débouché sur l'appareil : un pointeur n'a ni l'une ni l'autre.
 
 ---
 
@@ -77,20 +91,28 @@ insta_sender/
     journalisation.py        logs structures JSON, un evenement par action
 
   transport/                                                        [a venir]
-    client_geelark.py        API : auth, limiteur 200 req/min, appels par lot, webhooks
-    appareil.py              interface Appareil : demarrer, arreter, shell, pousser, tirer
-    appareil_geelark.py      implementation : start -> root -> adb -> glogin -> session -> stop
-    session_adb.py           connexion, reconnexion, sante du lien
-    agent_embarque/          code pousse sur le telephone (voir gestes.md)
+    client_iremotech.py      API REST : cle Bearer et ses perimetres, erreurs RFC 7807 a
+                             code stable, forfait du jour (GET /usage), reprises
+    appareil.py              interface Appareil : identifiant, capture, flux, action, canal
+                             de controle, envoi de media, capacites. Pas de shell, pas de
+                             demarrage ni d'extinction : l'iPhone est toujours en ligne
+    appareil_iremotech.py    implementation sur GET /devices/{id}, GET .../snapshot,
+                             POST .../actions, POST .../media/ticket
+    flux_images.py           WSS /devices/{id}/stream : trames JPEG poussees quand l'ecran
+                             change, derniere trame et son heure de reception, reconnexion
+    canal_controle.py        WSS /devices/{id}/control : trames mouse, scroll, key, text,
+                             120 messages/s au plus, cadence tenue par une horloge locale
 
   geste/                                                            [a venir]
     trajectoire.py           structure de donnees d'un geste, invariants, serialisation
-    pilote_tactile.py        interface : jouer(trajectoire)
-    pilote_evdev.py          ecriture /dev/input, protocole multitouch type B
-    pilote_uiautomator2.py   repli degrade
+    pilote_pointeur.py       interface : jouer(trajectoire)
+    pilote_websocket.py      la cible : positions diffusees sur le canal de controle, bouton
+                             tenu du poser a la levee
+    pilote_rest.py           repli : une action path (2 a 200 points, vitesse constante
+                             par trait) ou swipe ; sert aussi de reference de comparaison
     pilote_rejeu.py          implementation de test, n'envoie rien, journalise
-    descripteur_peripherique.py  parse getevent -pl, expose les bornes ABS
-    mise_a_echelle.py        pixels <-> unites digitizer, rotation
+    mise_a_echelle.py        unites normalisees <-> pixels de la capture (snapshot.width et
+                             height, l'espace de coordonnees de toutes les actions)
 
   perception/                                              [le graphe seul est ecrit]
     ecrans.py                Ecran, quatorze noeuds ; Transition ; Catalogue, avec le
@@ -102,14 +124,19 @@ insta_sender/
     catalogue/
       navigation.yaml        les noeuds, les aretes, les onglets du bas et les actions
                              qui exigent un ecran. Versionne par version d'application
-      base.yaml              selecteurs communs                            [a venir]
-      instagram_<version>.yaml  surcharges par version d'application       [a venir]
-    capteur_xml.py           dump de hierarchie, cout mesure, cache court  [a venir]
-    capteur_image.py         flux video ou capture, comparaison de gabarits
-    capteur_systeme.py       dumpsys, activite au premier plan
-    resolveur_selecteurs.py  strategies ordonnees et scorees, telemetrie de derive
+      base.yaml              gabarits et zones communs                     [a venir]
+      instagram_<version>.yaml  surcharges par version d'application et    [a venir]
+                             par taille de capture
+    capteur_image.py         derniere trame du flux ou capture a la demande, comparaison
+                             de gabarits, detection de changement d'ecran
+    lecteur_texte.py         lecture de texte sur une zone de la capture (reconnaissance
+                             optique de caracteres) : libelle d'un bouton, compteur,
+                             legende. Le seul acces a la semantique       [à sonder]
+    resolveur_selecteurs.py  strategies ordonnees et scorees sur l'image : gabarit, zone,
+                             couleur, texte ; telemetrie de derive
     classificateur_ecran.py  ou suis-je, avec etat INCONNU explicite
-    lecteur_statistiques.py  Insights : vues, likes, partages, statut du compte
+    lecteur_statistiques.py  Insights lus a l'image : vues, likes, partages ; statut du
+                             compte par l'automatisation account_status
     modeles_ecran/           un objet metier par ecran
 
   comportement/                                                     [ecrit]
@@ -158,7 +185,7 @@ insta_sender/
     engagement/              suivre, aimer, aimer un commentaire, reagir a une story
     profil/                  pseudo, username, passage en compte pro, bio
     publication/             post photo avec musique et legende, story et son epinglage a la
-                             une, reel, carrousel ; media pousse dans la galerie puis efface
+                             une, reel, carrousel ; media envoye par ticket puis efface
     messagerie/              repondre a un commentaire, repondre a un DM
 
   contenu/                                                          [ecrit, en JSON]
@@ -178,9 +205,13 @@ insta_sender/
     generateur_texte.py      reponses, et legendes si le client ne les fournit pas   [hors V1]
 
   orchestration/                                                    [a venir]
-    planificateur.py         quel compte, quelle session, a quelle heure, sur quel telephone
-    cycle_de_vie.py          demarrage, extinction, regle des 48 h entre creations
-    budget.py                plafond de depense par compte et global, arret si depasse
+    planificateur.py         quel compte, quelle session, a quelle heure, sur quel iPhone
+    cycle_de_vie.py          regle des 48 h entre creations ; ouverture et fermeture
+                             garanties des canaux. Ni demarrage ni extinction : l'iPhone
+                             est toujours allume
+    budget.py                forfait du jour par iPhone (actions, trames, captures, envois,
+                             remis a zero a minuit UTC) et plafond de depense, arret si
+                             depasse
     incidents.py             classification, quarantaine, recyclage d'un compte perdu
     executeur_session.py     deroule une session du debut a la fin
 
@@ -206,8 +237,11 @@ insta_sender/
                              etat neuf
     flotte.py                simuler_modele : plusieurs comptes d'un modele, date par date, sur
                              un meme registre
-    cout.py                  estimer_cout : minutes facturees par origine, budget prevu, ajoutees
-                             pour publier, depassement, allumage ; cumuler
+    cout.py                  estimer_cout : minutes par origine, budget prevu, ajoutees pour
+                             publier, depassement, allumage ; cumuler. Ecrit pour la
+                             facturation a la minute de GeeLark ; sur iRemotech, loue au
+                             mois, ces minutes mesurent l'occupation de l'iPhone, pas une
+                             facture (section 6)
     lecture.py               contenus_du_journal : rattache like, enregistrement et repost
                              au contenu vu, avec sa surface
     variabilite.py           mesurer_flotte : part de variance due au compte, correlation d'un
@@ -233,7 +267,9 @@ outils/
                              week-end, comptes simules en parallele
   maj_schema.py              regenere regles/schema_regles.json depuis le schema pydantic ;
                              --verifier sort en echec si le fichier commite a derive
-  sonde_appareil.sh          diagnostic d'un telephone : root, evdev, uiautomator, capteurs
+  sonde_appareil.sh          sonde Android de la phase GeeLark, conservee comme historique ;
+                             sans objet sur iRemotech. La sonde iRemotech est le contenu
+                             de V0 (roadmap.md)
 
 tests/
   conftest.py                fichier de regles charge une fois pour toute la session de tests
@@ -308,11 +344,17 @@ d'autre. Il n'y a plus de chronotype passé en paramètre : `simuler_compte` ne 
 l'identifiant, les jours et la date du jour 0. Le compte porte en plus son **état** entre deux
 journées : humeur, historique des budgets, quotas consommés, dernier jour vécu et sa date.
 
-**`telephone`** : identifiant GeeLark, région, version d'Android, proxy associé, date de dernière
-création de compte. Cette dernière colonne implémente la règle des 48 heures.
+**`telephone`** : identifiant iRemotech, modèle d'iPhone et version d'iOS **[à sonder]**, l'éditeur
+ne les publie nulle part, dimensions de la capture (`snapshot.width` et `height`, l'espace de
+coordonnées de toutes les actions), sortie réseau (Wi-Fi hébergé à adresse espagnole, SIM, ou sortie
+Wi-Fi dédiée par pays), capacités relevées par la sonde, dernière lecture du forfait du jour, date de
+dernière création de compte. Cette dernière colonne implémente la règle des 48 heures. Il n'y a pas
+de proxy à associer : iRemotech n'en documente aucun, l'identité réseau est celle de l'iPhone.
 
 **`session`** : compte, téléphone, début, fin, créneau, minutes cibles, minutes réelles, graine de
-session, coût en minutes facturées, issue. La graine de session rend tout incident rejouable.
+session, actions et trames consommées sur le forfait du jour, fidélité du pilote, issue. La graine
+de session rend tout incident rejouable. Les minutes ne sont plus une facture : elles mesurent
+l'occupation de l'iPhone.
 
 **`action_journal`** : session, horodatage, type d'action, cible, résultat, post-condition vérifiée ou
 non. C'est la table qui alimente les quotas, la non-répétition et la future réestimation.
@@ -344,7 +386,8 @@ post-condition a relevé. Un compte ne reçoit jamais deux variantes de la même
 du même modèle ne publient jamais la même source le même jour. Schéma en section 3 de
 `specifications.md`.
 
-**`incident`** : compte, session, type, gravité, capture d'écran, dump. Alimente la quarantaine.
+**`incident`** : compte, session, type, gravité, capture d'écran. Alimente la quarantaine. La capture
+est la seule preuve possible : il n'existe aucune autre sortie de l'appareil.
 
 **`statistique`** : compte, date, vues, likes, partages, abonnés, statut. Alimente le rapport du matin.
 
@@ -354,12 +397,21 @@ du même modèle ne publient jamais la même source le même jour. Schéma en se
 
 C'est le chemin critique du système. Chaque étape peut échouer et chaque échec a une politique.
 
-1. **Le planificateur élit** un couple compte et créneau. Il vérifie le budget et la disponibilité du
-   téléphone. À partir de V5, il vérifie aussi la décorrélation de flotte.
-2. **Démarrage du téléphone.** L'horloge de facturation démarre ici. Tout ce qui suit se paie.
-3. **Activation du root et de l'ADB**, attente, récupération des coordonnées, `adb connect`, `glogin`.
-4. **Contrôle de santé** : application au premier plan, compte connecté, langue attendue, pas d'écran de
-   vérification en attente. Un échec ici déclenche une escalade, jamais une tentative de résolution.
+1. **Le planificateur élit** un couple compte et créneau. Il vérifie le forfait du jour de l'iPhone
+   (`GET /usage` : actions, trames, captures, envois restants) et sa disponibilité. À partir de V5,
+   il vérifie aussi la décorrélation de flotte.
+2. **Ouverture des canaux.** Rien à allumer : l'iPhone est toujours en ligne. On ouvre le WebSocket
+   de flux, qui tient la dernière trame à jour, puis le WebSocket de contrôle. À partir d'ici, chaque
+   trame reçue et chaque action envoyée se décomptent du forfait du jour.
+3. **Mise en place du pointeur.** Le guide dit que la première pression après connexion est la plus
+   lente, le serveur ne sachant pas encore où est le pointeur. On envoie donc un déplacement sans
+   pression vers une zone neutre, et l'on attend que l'image se stabilise, avant toute action qui
+   compte. Si une post-condition échoue spatialement en cours de session, `recalibrate` recentre le
+   pointeur. Le temps que prend cette mise en place est **[à sonder]**.
+4. **Contrôle de santé** : Instagram au premier plan, compte connecté, langue attendue, pas d'écran de
+   vérification en attente, tout cela lu sur la capture. L'état du compte lui-même vient de
+   l'automatisation `account_status`, gratuite, lancée par l'organisateur hors de la session. Un échec
+   ici déclenche une escalade, jamais une tentative de résolution.
 5. **Lecture de l'état du compte dans le dépôt** : profil, humeur de la veille, derniers budgets, quotas
    consommés et délais en cours, dernier jour vécu. Un compte jamais vu reçoit un état neuf,
    `charger_ou_creer`. Puis **chargement du programme du jour** : capacités débloquées, actions uniques
@@ -374,73 +426,106 @@ C'est le chemin critique du système. Chaque étape peut échouer et chaque éch
    post-condition.
 8. **Publications.** Pas une étape à part : le plan du jour les place dans les sessions, et l'arbre
    de comportement les exécute entre deux activités de consommation, jamais deux d'affilée, le post
-   avant les stories. Le média est poussé dans la galerie juste avant, la publication vérifiée par
-   post-condition, puis le média effacé du téléphone. Une story à la une est une story du jour,
-   épinglée sur le profil juste après son partage. Règles en section 1 bis de `specifications.md`.
+   avant les stories. Le média est envoyé juste avant par `POST /devices/{id}/media/ticket`, la
+   publication vérifiée par post-condition, puis le média effacé de l'iPhone par le parcours de
+   l'application Photos, puisqu'il n'y a pas de shell. Où atterrit un fichier envoyé par ticket n'est
+   pas documenté **[à sonder]**. Une story à la une est une story du jour, épinglée sur le profil
+   juste après son partage. Règles en section 1 bis de `specifications.md`.
 9. **Relevé des statistiques** si le compte est en pro et si la fenêtre le prévoit.
-10. **Extinction du téléphone.** L'horloge s'arrête.
+10. **Fermeture des canaux.** Le flux cesse de consommer des trames.
 11. **Écriture du journal**, mise à jour des quotas et des délais, avancement du jour de protocole, puis
     **sauvegarde de l'état du compte** dans le dépôt : c'est ce qui rend la commande rejouable et le
     compte identique à lui-même au redémarrage.
 
-Le point 2 et le point 10 encadrent tout ce qui coûte. Une attente inutile entre les deux est une
-dépense. C'est la raison pour laquelle le budget de perception est explicite : chaque action déclare le
-capteur minimal dont elle a besoin, du moins cher au plus cher.
+Le point 2 et le point 10 encadrent ce qui se décompte du forfait du jour : 500 actions, 72 000
+trames et 100 Mo par iPhone, puis facturation à l'usage à un tarif non publié. Un flux laissé ouvert
+par un processus mort consomme des trames pour rien. C'est la raison pour laquelle le budget de
+perception reste explicite : chaque action déclare le capteur minimal dont elle a besoin, du moins
+cher au plus cher. Ce que le compteur `actions` décompte exactement, et s'il compte les trames du
+canal de contrôle, n'est pas documenté **[à sonder]**.
 
 ---
 
 ## 6. Coût réel du protocole client
 
-Au tarif à la minute, avec le protocole J0 à J11 tel que décrit.
+Révisé le 2026-10-15. iRemotech loue l'iPhone **au mois, 50 $, allumé en permanence**, réseau Wi-Fi
+hébergé compris. Il n'y a plus de minute facturée : le temps d'activité ne coûte rien de plus, et un
+iPhone inactif coûte autant qu'un iPhone occupé. Avec un compte par iPhone, le protocole J0 à J11 tel
+que décrit donne :
 
 | Poste | Calcul | Valeur |
 |---|---|---|
-| Warmup, 11 jours à 20 min | 220 min | 3,7 h |
-| Coût téléphone du warmup | 3,7 h à 0,42 $/h | 1,55 $ |
+| Warmup, 12 jours de J0 à J11 | 12/30 de 50 $ | 20 $ |
 | Création du compte | prix annoncé par le client | 2,00 $ |
-| Sous-total par compte livré | | **3,55 $ hors proxy** |
-| Maintien d'un compte actif | 15 min/jour, 7,5 h/mois | 3,15 $/mois |
+| Sous-total par compte livré | | **22 $, réseau hébergé compris** |
+| Maintien d'un compte actif | un iPhone | 50 $/mois |
+| SIM, si l'identité opérateur est voulue | 50 Go ou 150 Go | +15 ou +20 $/mois |
+| Sortie Wi-Fi dédiée par pays, États-Unis par exemple | un forfait pour cinq iPhones | +8 $/mois par iPhone |
 
-Ce qui compte n'est pas le coût du warmup, c'est la **rente mensuelle**. Vingt comptes actifs coûtent
-63 $ par mois en temps de téléphone, cent comptes en coûtent 315, et cela ne diminue jamais. Le budget
-de 100 $ couvre donc soit une vingtaine de comptes warmés en une fois, soit une trentaine de comptes
-maintenus, pas les deux.
+Ce qui compte n'est toujours pas le coût du warmup, c'est la **rente mensuelle**, et elle a changé
+d'échelle : vingt comptes actifs coûtent 1 000 $ par mois au tarif de base, 950 $ avec la remise
+accordée dès dix appareils, contre 63 $ sur GeeLark. Le budget de 100 $
+couvre deux iPhones, donc deux comptes en parallèle. Le modèle économique d'iRemotech suppose au
+contraire **plusieurs comptes Instagram sur un même iPhone**, ce qui lie ces comptes par le matériel ;
+c'est la question « un compte par téléphone, ou plusieurs » de la section 9, qui devient la première à
+trancher.
+
+Le temps d'activité ne coûtant plus rien, ce qui se compte désormais est le **forfait du jour** de
+l'iPhone : 500 actions, 72 000 trames et 100 Mo d'envois par jour, remis à zéro à minuit UTC, puis une
+facturation à l'usage à tarif non publié. Une session de 25 minutes à deux trames par seconde consomme
+3 000 trames : le forfait tient pour une journée du protocole, pas pour une surveillance continue de
+l'écran. La cadence réelle du flux et ce qu'une trame du canal de contrôle coûte en actions sont
+**[à sonder]**.
 
 Deux conséquences de conception, pas de simples réglages.
 
-Le module `budget.py` est une exigence du jour un, pas un confort. Il coupe une session qui dépasse son
-plafond et refuse d'en démarrer une nouvelle si le plafond global est atteint.
+Le module `budget.py` reste une exigence du jour un, mais il change d'objet. Il ne coupe plus une
+session qui dépasse un plafond de minutes : il refuse d'ouvrir une session dont le forfait du jour ne
+couvrirait pas les trames et les actions attendues, et il coupe une session qui l'épuise, parce que le
+dépassement se facture à un prix qu'on ne connaît pas.
 
-La location mensuelle ne devient intéressante que si son prix descend sous environ 3 $ par téléphone et
-par mois, ce qui est peu probable. Le mode à la minute avec extinction systématique reste le bon choix,
-à condition que l'extinction soit garantie même en cas de plantage. Un téléphone oublié allumé coûte
-10 $ par jour.
+`simulation/cout.py` et la section `facturation` du fichier de règles restent écrits pour la
+facturation à la minute. Ils ne sont pas modifiés : le modèle statistique ne change pas, et une minute
+d'occupation reste une grandeur utile pour planifier plusieurs comptes sur un iPhone. Leur sortie se
+lit désormais comme une occupation, pas comme une facture.
 
 ---
 
-## 7. Ce qu'on délègue à GeeLark et ce qu'on garde
+## 7. Ce qu'on délègue à iRemotech et ce qu'on garde
 
-Le client demande si GeeLark ne suffit pas. Réponse honnête, découpée.
+Le client demandait si la plateforme ne suffisait pas. La réponse, découpée, vaut pour iRemotech
+comme elle valait pour GeeLark.
 
-**Ce que GeeLark fait mieux que nous et qu'il faut lui laisser.**
-L'infrastructure, évidemment. Le premier login, déjà acté. **Pas la publication**, tranché le
-2026-09-21. Leur API publie des reels, à partir de vidéos ou d'images, mais ni story ni story à la une,
-et elle ne choisit pas la musique dans les suggestions. Sa tâche de reel tournerait hors de nos
-sessions, donc hors de nos règles de placement et hors du budget du jour. Notre exécuteur publie tout.
+**Ce qu'iRemotech fait mieux que nous et qu'il faut lui laisser.**
+L'infrastructure : un iPhone réel, une empreinte matérielle réelle, une SIM réelle si on la prend,
+rien à simuler ni à maintenir à chaque mise à jour d'iOS ou d'Instagram. Et une chose nouvelle,
+l'automatisation **`account_status`** : elle lit la page « État du compte » d'Instagram et rend six
+drapeaux (contenu supprimé, non recommandé, fonctionnalités restreintes, monétisation limitée…),
+gratuitement, deux fois par compte et par demi-heure. C'est le signal de santé que le rapport du matin
+demande, et on le prend tel quel au lieu de le lire à l'image.
 
-**Ce que GeeLark ne peut pas faire.**
-Leur moteur RPA est strictement sans code, et son aléatoire se réduit à de l'uniforme et à du Bernoulli à
-probabilité constante, sans mémoire et sans conditionnement. Or le protocole client repose entièrement
-sur de la mémoire : jamais le même nombre de minutes que les jours précédents, jamais la même répartition
-que la veille, jamais similaire entre les comptes, espacer les abonnements dans la journée. Aucune de ces
-phrases n'est exprimable dans leur éditeur. Le calendrier J0 à J11 avec actions uniques idempotentes non
-plus.
+**Ce qu'iRemotech ne fait pas.**
+Le **premier login** : il n'y a aucune automatisation de connexion, ni de publication. GeeLark en
+avait une (décision Q7 de `decisions.md`, à réviser). Le login se fera à la main dans le tableau de
+bord, ou par notre exécuteur avec un parcours de connexion et la saisie par l'action `text`, à
+trancher pendant V0. La **publication** reste à nous, comme tranché le 2026-09-21 : iRemotech n'en
+propose aucune.
+
+**Ce qu'iRemotech fait et qu'on refuse.**
+Leur automatisation `warm_up` fait défiler les reels, en regarde certains plus longtemps, like et
+commente à un taux fixé, avec des tirages uniformes dans des bornes, sans personnalité, sans jour de
+rupture, sans mémoire d'un jour à l'autre, facturée en jetons à prix non publié. Le protocole client
+repose entièrement sur de la mémoire : jamais le même nombre de minutes que les jours précédents,
+jamais la même répartition que la veille, jamais similaire entre les comptes, espacer les abonnements
+dans la journée. Aucune de ces phrases n'est exprimable dans leurs préréglages. Le calendrier J0 à J11
+avec actions uniques idempotentes non plus. C'est la même boîte noire que la RPA GeeLark, et
+exactement ce que ce projet remplace.
 
 **La frontière retenue.**
-GeeLark porte l'infrastructure et le login. Notre moteur porte le calendrier, la navigation, la
-consommation, l'engagement, la publication et toute la variabilité. Le prix à payer : le parcours de
-publication, long et fragile d'une version d'Instagram à l'autre, est à nous. C'est le seul moyen de
-publier au milieu d'une session, jamais à la suite, avec une musique choisie comme un humain.
+iRemotech porte l'iPhone, le réseau, le pointeur, l'image et l'état du compte. Notre moteur porte le
+calendrier, la navigation, la consommation, l'engagement, la publication, le login s'il le faut, et
+toute la variabilité. Le prix à payer a augmenté : la perception doit tout lire dans les pixels, et le
+geste passe par un pointeur dont on ne maîtrise ni la stabilisation ni le voyage entre deux points.
 
 ---
 
@@ -477,18 +562,24 @@ insta statistiques relever --compte <id>
 
 ## 9. Trois décisions ouvertes qui bloquent le code
 
-**Le fuseau horaire qui pilote le rythme.** Le client vise une audience américaine et anglophone, hésite
-sur l'utilité d'un proxy américain, et demande des sessions aux heures de forte fréquentation. Ces trois
-éléments doivent désigner le même pays. Un compte dont l'interface est en anglais, dont le contenu vise
-les États-Unis, dont l'adresse sort de Singapour et dont l'activité suit les heures de pointe
-américaines est incohérent sur trois axes à la fois. Ma recommandation est de choisir une identité
-unique, États-Unis partout, y compris le proxy et le fuseau réglé sur le téléphone. Le proxy américain
-ne sert pas à toucher plus de monde, il sert à ne pas se contredire.
+**Le fuseau horaire qui pilote le rythme.** Le client vise une audience américaine et anglophone et
+demande des sessions aux heures de forte fréquentation. Sur iRemotech, l'iPhone est en Espagne : son
+GPS est espagnol et ne se change pas, son adresse par défaut est espagnole (Wi-Fi hébergé), et la
+seule sortie américaine est la sortie Wi-Fi dédiée à 40 $ par mois pour cinq iPhones ; l'hébergement
+aux États-Unis est « prévu en 2026 » sans date. Un compte dont l'interface est en anglais, dont le
+contenu vise les États-Unis, dont l'adresse sort d'Espagne et dont l'activité suit les heures de pointe
+américaines est incohérent sur trois axes à la fois. Ma recommandation reste une identité unique,
+États-Unis partout : sortie Wi-Fi dédiée, fuseau du compte réglé sur l'heure américaine, et jamais
+« Add location », qui trahirait le GPS espagnol. La sortie dédiée ne sert pas à toucher plus de monde,
+elle sert à ne pas se contredire.
 
 **Un compte par téléphone, ou plusieurs.** Le client évoque une deuxième création sur le même téléphone
 avec 48 heures d'écart, donc le partage est envisagé. Partager divise le coût mais lie les comptes par
-l'appareil. Dans une stratégie de masse où les comptes sont jetables, c'est peut-être acceptable, mais il
-faut le décider : cela change le planificateur et le modèle de données.
+l'appareil. À 50 $ par iPhone et par mois, la question n'est plus un détail : un compte par iPhone
+coûte huit fois GeeLark, et le modèle d'iRemotech suppose plusieurs comptes par appareil, son
+automatisation `list_accounts` les inventorie. Dans une stratégie de masse où les comptes sont
+jetables, c'est peut-être acceptable, mais il faut le décider : cela change le planificateur, le
+modèle de données et le forfait du jour, partagé entre les comptes d'un même iPhone.
 
 **Qui crée les comptes.** Le client parle d'un coût de 2 $ par compte et d'emails âgés, ce qui ressemble
 à un achat ou à un service externe, mais il demande aussi une création constante pour avoir du stock. Si

@@ -1,7 +1,7 @@
 # insta-sender
 
-Warmup automatique de comptes Instagram sur cloud phones GeeLark, piloté par des distributions
-statistiques plutôt que par des constantes.
+Warmup automatique de comptes Instagram sur des iPhones physiques iRemotech, piloté par des
+distributions statistiques plutôt que par des constantes.
 
 Le projet ne cherche pas à faire des actions vite. Il cherche à ce qu'un compte se comporte comme une
 personne : à des heures plausibles, pendant des durées qui ne se répètent jamais, avec des gestes dont le
@@ -11,43 +11,43 @@ profil de vitesse est celui d'un vrai doigt, et sans que deux comptes du parc se
 
 ## Le canal de contrôle
 
-Point le plus souvent mal compris. **On ne court-circuite pas GeeLark, on utilise l'accès ADB qu'il
-fournit officiellement.** Leur API reste indispensable pour démarrer le téléphone, activer le root,
-ouvrir le port ADB et obtenir les identifiants de connexion. Une fois ce canal ouvert, trois outils
-l'empruntent, et ils ne font pas la même chose.
+Point le plus souvent mal compris, et qui a changé le 2026-10-13 avec le passage à iRemotech. **Rien
+ne s'installe sur l'iPhone, rien ne s'y exécute.** L'appareil est un iPhone physique, dédié, en rack
+en Espagne, toujours allumé, et l'API en expose exactement trois choses : des images JPEG, un pointeur,
+et quelques actions système. Tout le reste est à nous.
 
 ```mermaid
 flowchart TB
-    M["Orchestrateur<br/>règles, comportement, perception"]
-    L["API GeeLark<br/>openapi.geelark.com"]
-    C(["Canal ADB unique<br/>adb connect ip:port puis glogin"])
-    U["uiautomator2<br/>hiérarchie XML"]
-    S["scrcpy-server<br/>flux vidéo"]
-    A["agent de rejeu<br/>écriture evdev"]
-    I["Instagram"]
+    M["Orchestrateur<br/>règles, comportement, perception, gestes"]
+    R["API REST iRemotech<br/>api.iremotech.com/v1"]
+    F(["WebSocket flux<br/>trames JPEG quand l'écran change"])
+    C(["WebSocket contrôle<br/>positions du pointeur, 120 msg/s"])
+    I["Instagram sur l'iPhone"]
 
-    M -->|"démarrer, root, ADB, éteindre"| L
-    L -->|"ip / port / mot de passe"| C
+    M -->|"appareils, capture, actions, envoi de média, forfait du jour"| R
+    M --> F
     M --> C
-    C --> U
-    C --> S
-    C --> A
-    U -->|"observe la sémantique"| I
-    S -->|"observe les pixels"| I
-    A -->|"agit"| I
+    R -->|"tap, path, text, open_app…"| I
+    F -->|"observe les pixels"| I
+    C -->|"agit, bouton tenu"| I
 ```
 
 Trois précisions qui évitent des contresens.
 
-**scrcpy n'est pas installé comme une application.** Il pousse un fichier serveur dans
-`/data/local/tmp/` et le lance via `app_process`. Aucun paquet n'apparaît dans la liste des applications
-installées, ce qui est une bonne chose pour la discrétion.
+**Le pointeur est le seul effecteur.** Un seul curseur, sans pression, sans surface de contact, sans
+second doigt. Les gestes sont des suites de positions diffusées sur le WebSocket de contrôle, bouton
+tenu du poser à la levée ; une action `path` par REST, à vitesse constante, sert de repli. Le curseur
+est dessiné à l'écran par iOS, et savoir si Instagram peut détecter un périphérique de pointage est
+une question ouverte, que la sonde de V0 doit trancher.
 
-**scrcpy n'est pas l'outil de contrôle.** Il sert uniquement de capteur vidéo. Son injection d'entrées
-existe mais c'est précisément le chemin basse fidélité qu'on cherche à éviter. Les gestes passent par
-l'agent de rejeu.
+**L'image est la seule perception.** Pas de hiérarchie d'interface, pas d'information système, pas de
+texte livré : ce que le logiciel sait, il le lit dans les pixels, par comparaison de gabarits et
+lecture de texte sur des zones. Le flux pousse une trame quand l'écran change ; une capture à la
+demande existe pour l'instant précis.
 
-**Le téléphone reste facturé à la minute pendant tout ce temps.** Le canal ADB ne change rien à cela.
+**L'iPhone est loué au mois, pas à la minute.** 50 $ par iPhone, allumé en permanence. Ce qui se
+compte désormais, c'est le forfait du jour : 500 actions, 72 000 trames et 100 Mo d'envois par iPhone,
+remis à zéro à minuit UTC, puis une facturation à l'usage à tarif non publié.
 
 ---
 
@@ -61,9 +61,9 @@ flowchart TB
     SC["scénario<br/>fichier de règles, programme J0 à J11<br/>quotas, interdictions absolues"]
     CO["comportement<br/>lois, contraintes de variabilité<br/>placement des sessions"]
     AC["action<br/>catalogue métier : suivre, aimer, naviguer<br/>précondition, geste, post-condition"]
-    PE["perception<br/>où suis-je, que vois-je<br/>sélecteurs versionnés par version d'app"]
-    GE["geste<br/>trajectoire vers événements tactiles"]
-    TR["transport<br/>API GeeLark, ADB, agent embarqué"]
+    PE["perception<br/>où suis-je, que vois-je, sur image seule<br/>gabarits versionnés par version d'app et taille de capture"]
+    GE["geste<br/>trajectoire vers positions du pointeur"]
+    TR["transport<br/>client iRemotech REST + WebSocket"]
 
     SC --> CO
     CO --> AC
@@ -80,7 +80,7 @@ flowchart TB
 | action | l'enchaînement métier et sa vérification | comment on tape sur l'écran |
 | perception | l'écran courant et la position des éléments | pourquoi on veut agir |
 | geste | la forme du mouvement | ce que le mouvement déclenche |
-| transport | la connexion et le cycle de vie | tout le reste |
+| transport | la connexion, les canaux et le forfait du jour | tout le reste |
 
 Conséquence directe : **les deux couches du haut tournent sans téléphone.** C'est ce qui rend possible
 un simulateur qui échantillonne dix mille comptes pour zéro euro.
@@ -94,7 +94,7 @@ Le moteur n'émet jamais un geste en aveugle. Chaque action suit quatre temps.
 ```mermaid
 flowchart LR
     O["observer<br/>capteur minimal"] --> D["décider<br/>règles + aléatoire"]
-    D --> G["agir<br/>trajectoire rejouée en local"]
+    D --> G["agir<br/>pointeur diffusé sur le canal de contrôle"]
     G --> V["vérifier<br/>post-condition"]
     V -->|"réussie"| O
     V -->|"interrompue"| R["récupération"]
@@ -108,17 +108,18 @@ ne se passe visiblement, le bouton revient à son état initial. Sans vérificat
 abonnements réalisés alors qu'aucun n'est passé, les quotas se décrémentent pour rien, et on ne voit pas
 que le compte se fait brider.
 
-Observer coûte cher, donc chaque action déclare le **capteur minimal** qui lui suffit.
+Observer a un prix, en trames du forfait et en pauses, donc chaque action déclare le **besoin minimal**
+qui lui suffit.
 
-| Capteur | Coût | Quand |
+| Façon de regarder | Coût | Quand |
 |---|---|---|
-| système, `dumpsys` | ~100 ms | contrôle de santé en début de session |
-| image, flux vidéo | quelques ms | défilement, détection d'interruption |
-| hiérarchie XML | 0,5 à 2 s | lire l'état d'un bouton, vérifier une action |
+| flux, dernière trame reçue | aucun aller-retour, une trame du forfait | défilement, détection d'interruption |
+| capture à la demande | un aller-retour HTTP, latence à mesurer | l'image d'après une action |
+| lecture de texte sur une zone | du calcul, 50 à 300 ms à mesurer | l'état d'un bouton, un compteur, une bio |
 
-Un dump avant chaque balayage coûterait dix-huit pour cent de facturation en plus, et surtout
-produirait une pause régulière d'une seconde et demie avant chaque geste. Le coût de la perception est
-financier **et** comportemental.
+Une capture et une lecture de texte avant chaque balayage produiraient une pause régulière avant
+chaque geste : le motif même qu'on cherche à éviter. Le coût de la perception est comportemental avant
+d'être financier, et sur iRemotech il ne se paie plus en minutes mais en trames et en régularité.
 
 ---
 
@@ -215,21 +216,23 @@ constantes de comportement. La première est la durée par défaut d'une action 
 les proportions de la perception simulée, provisoires. Le test de validité du format est simple : si une phrase du client ne peut pas s'exprimer dans le
 fichier, le format est incomplet.
 
-**2. Échouer au chargement, jamais sur un téléphone facturé.** Les validateurs vont au-delà du type :
+**2. Échouer au chargement, jamais sur un iPhone en ligne.** Les validateurs vont au-delà du type :
 bornes cohérentes, somme des poids exactement égale à 1, masse de probabilité suffisante dans les bornes
 d'une loi tronquée. Une faute de frappe est une erreur, pas un champ ignoré en silence.
 
-**3. Le moteur produit une trajectoire, pas un appel.** Une liste de points `(t, x, y, pression, taille)`.
-Le pilote la traduit en trames evdev ou en appels dégradés. La cinématique devient testable sans
-téléphone, et changer de pilote ne touche pas une ligne de métier.
+**3. Le moteur produit une trajectoire, pas un appel.** Une liste de points `(t, x, y)`. Le pilote la
+diffuse au pointeur sur le canal de contrôle, ou la réduit à une action `path` en repli. La cinématique
+devient testable sans téléphone, et changer de pilote ne touche pas une ligne de métier.
 
-**4. La trajectoire est envoyée en bloc et rejouée localement.** Le téléphone est à 150-250 ms avec de la
-gigue. Piloter point par point ferait de la latence réseau le rythme du geste, ce qui détruirait le
-profil de vitesse qu'on a passé tout ce travail à préserver.
+**4. La trajectoire est calculée en entier, puis diffusée avec une horloge locale.** Rien ne s'installe
+sur l'iPhone : le pointeur est diffusé depuis l'orchestrateur, à 120 messages par seconde au plus, sur
+un réseau dont l'éditeur annonce moins de 50 ms de latence depuis l'Europe. Ce que la gigue fait au
+profil de vitesse, et si le pointeur saute ou voyage entre deux positions, est la première mesure de
+la sonde.
 
 **5. La reconnaissance d'écran est une fonction pure.** Signature `(observation, catalogue) -> état`,
-aucun accès appareil. C'est ce qui permet de rejouer des dumps enregistrés et de tester toute la logique
-hors ligne. Toute exception détruit la stratégie de test.
+aucun accès appareil. C'est ce qui permet de rejouer des captures enregistrées et de tester toute la
+logique hors ligne. Toute exception détruit la stratégie de test.
 
 **6. Aucune action sans post-condition vérifiée.** Si l'effet n'est pas observable, l'action ne doit pas
 exister. Un journal qui enregistre l'intention plutôt que le résultat produit des statistiques fausses,
@@ -263,8 +266,9 @@ insta_sender/
                     l'etat mis a jour en place
                     lecture.py, relecture du journal par contenu
                     flotte.py, les comptes d'un modele date par date
-                    cout.py, les minutes GeeLark facturees d'une
-                    journee, par origine
+                    cout.py, les minutes d'une journee par origine ;
+                    ecrit pour la facturation GeeLark, lu comme une
+                    occupation de l'iPhone sur iRemotech
                     variabilite.py, ce qui distingue un compte et
                     relie ses journees
   persistance/      depot.py, interface DepotComptes et     [ecrit]
@@ -273,9 +277,11 @@ insta_sender/
   contenu/          bibliotheque, registre JSON, moulinette [ecrit]
                     et publicateur simules, choix de la source
   action/           catalogue metier                        [a venir]
-  perception/       capteurs, selecteurs, classificateur    [a venir]
-  geste/            trajectoires, pilotes                   [a venir]
-  transport/        client GeeLark, ADB, agent embarque     [a venir]
+  perception/       capteur image, lecture de texte,        [a venir]
+                    gabarits, classificateur ; le graphe
+                    de navigation est ecrit (ecrans.py)
+  geste/            trajectoires, pilote pointeur           [a venir]
+  transport/        client iRemotech REST + WebSocket       [a venir]
   orchestration/    planificateur, budget, incidents        [a venir]
   interface/        ligne de commande a sortie JSON         [a venir]
 
@@ -285,8 +291,8 @@ tests/              dont conftest.py, test_architecture.py, test_conformite_prot
                     test_personnalite.py, test_persistance.py, test_variabilite.py,
                     test_publication.py, test_contenu.py, test_cout.py
                     et test_demonstrateur.py
-outils/             sonde_appareil.sh, demonstration_journee.py, mesure_variabilite.py,
-                    maj_schema.py
+outils/             demonstration_journee.py, mesure_variabilite.py, maj_schema.py,
+                    sonde_appareil.sh (sonde Android de la phase GeeLark, historique)
 documentation/      cadrage, decisions, conception, feuille de route
 ```
 
@@ -303,13 +309,15 @@ documentation/      cadrage, decisions, conception, feuille de route
 | Statistiques | numpy | tirages vectorisés pour le simulateur |
 | Base | sqlite3, SQL écrit à la main | une quinzaine de tables simples, un ORM n'apporterait rien |
 | Concurrence | **synchrone, un processus par téléphone** | une session est séquentielle, asyncio contaminerait toute la pile pour zéro gain |
-| Pilotage | uiautomator2 + adbutils | Appium ajouterait un serveur Node pour rien |
+| Pilotage | httpx + websockets, client synchrone | aucun kit éditeur ; uiautomator2 et adbutils retirés avec Android |
+| Image | numpy + Pillow, lecture de texte à choisir en V0 | OpenCV seulement si la mesure le demande |
 | Interface | typer | sortie JSON, pensée pour être pilotée par un agent |
 | Qualité | ruff, mypy strict sur le noyau | un seul outil au lieu de trois |
 
-Le parallélisme est **entre** téléphones, jamais dedans. Un superviseur lit une table de travaux et
-lance des processus. Attention, le quota de 200 requêtes par minute est global au compte GeeLark : le
-limiteur de débit doit vivre en base, pas en mémoire d'un processus.
+Le parallélisme est **entre** iPhones, jamais dedans. Un superviseur lit une table de travaux et
+lance des processus ; dans chacun, un fil de lecture tient la dernière trame du flux à jour pendant
+que le fil de session diffuse le pointeur. Attention, le forfait du jour est par iPhone et
+`max_active_devices` par clé : ces compteurs doivent vivre en base, pas en mémoire d'un processus.
 
 ---
 
@@ -317,7 +325,7 @@ limiteur de débit doit vivre en base, pas en mémoire d'un processus.
 
 ```bash
 uv sync
-uv run pytest                    # 285 tests
+uv run pytest                    # 303 tests
 uv run python outils/demonstration_journee.py --jours 0,3,4
 ```
 
@@ -337,7 +345,8 @@ sessions, chaque publication est marquée `>>` avec la source tirée dans la bib
 légende. Les stories du jour 8 sont signalées épinglées à la une, le reel s'ajoute au jour 11, le
 carrousel arrive en maintien. Chaque publication a lieu après 2 à 4 minutes de scroll et en laisse 1 à
 3 après elle ; la visite du profil qui lit les stats de la session précédente est marquée `>>` aussi.
-Chaque jour se termine par son coût en minutes GeeLark facturées, et le total sépare le budget prévu,
+Chaque jour se termine par ses minutes d'appareil, l'ancien compteur de facturation GeeLark qui mesure
+désormais l'occupation de l'iPhone, et le total sépare le budget prévu,
 les minutes ajoutées aux sessions pour que les publications tiennent, le dépassement et l'allumage. Par défaut, les médias viennent d'une bibliothèque fictive en mémoire,
 neuf sources par type ; `--bibliotheque DOSSIER` lit une vraie bibliothèque rangée en
 `<modele>/<type>/<source>/`, et `--sans-medias` ne simule que le temps passé à publier.
@@ -447,18 +456,25 @@ uv run python outils/maj_schema.py --verifier   # regles/schema_regles.json suit
 | Version | Contenu | État |
 |---|---|---|
 | V1 | moteur de programme et simulateur, sans téléphone, personnalité et état persistant par compte | **fait**, sauf ligne de commande, dépôt SQLite (le dépôt JSON par fichier est écrit), contraintes de non-répétition autres que les minutes, simulateur à dix mille comptes et histogrammes. Publication simulée écrite le 2026-09-21 |
-| V0 | client API, sonde, banc de latence | en attente du compte GeeLark |
-| V2 | perception et premier contact réel | à venir |
+| V0 | client iRemotech, sonde d'un mois : clé, appareils, capture, tap, latence, cadence du flux, curseur | en attente du premier iPhone iRemotech |
+| V2 | perception sur image seule et premier contact réel | à venir |
 | V3 | engagement complet | à venir |
 | V3 bis | publication réelle du warmup : posts, stories et épinglage à la une, reels, carrousels | à venir, simulée depuis le 2026-09-21 |
-| V4 | gestes réels, corpus de dix donneurs | à venir |
+| V4 | gestes réels sur le pointeur, corpus de dix donneurs | à venir |
 | V5 | flotte, budget, incidents | à venir |
 | V6 | texte généré, Insights, régime au-delà de mille abonnés | **hors périmètre V1** |
 
+La plateforme est **iRemotech depuis le 2026-10-13**, décision de Baptiste : des iPhones physiques
+dédiés, loués 50 $ par mois, toujours allumés, pilotés par un pointeur et perçus par image seule.
+GeeLark est abandonné ; sa phase, les 3 et 4 octobre 2026, est archivée sur la branche
+`archive/geelark`, et `main` est revenu à l'arbre du 2026-09-27, le modèle statistique n'ayant pas
+bougé. Les documents de conception ont été repris le 2026-10-15 ; les faits vérifiés sont dans
+`documentation/plateforme_iremotech.md`, et chaque hypothèse restante renvoie à la sonde de V0.
+
 La publication fait partie du warmup depuis la révision du 2026-09-21 : un malentendu l'avait sortie
 du périmètre le 2026-09-12. Le compte publie un post et deux stories par jour de J3 à J11, épingle à
-la une les deux stories du jour 8 et publie son premier reel à J11. Notre exécuteur publie tout, sans
-tâche GeeLark. La partie hors ligne est écrite : `scenario/placement_publications.py` place les
+la une les deux stories du jour 8 et publie son premier reel à J11. Notre exécuteur publie tout :
+iRemotech n'a aucune automatisation de publication. La partie hors ligne est écrite : `scenario/placement_publications.py` place les
 publications dans les sessions, le moteur les émet entre deux activités, et `insta_sender/contenu/`
 choisit la source de chaque publication dans une bibliothèque, sous le contrôle d'un registre JSON.
 Reste la publication sur téléphone, en V3 bis. Calendrier, règles de placement et contrats en section
@@ -491,12 +507,12 @@ l'organisateur.
 | `regles/warmup_client.yaml` | **le protocole J0 à J11 encodé. Source de vérité du format.** |
 | `documentation/conception/format_regles.md` | les mécanismes du format et les réglages corrigés par la mesure |
 | `documentation/conception/gestes.md` | trajectoires, corpus, modèle de donneur, protocole d'enregistrement |
-| `documentation/conception/boucle_perception.md` | ce que le logiciel voit, et comment il reconnaît une niche |
+| `documentation/conception/boucle_perception.md` | ce que le logiciel voit, sur image seule, et comment il reconnaît une niche |
 | `documentation/conception/source_contenu.md` | d'où viennent les médias, moulinette ffmpeg, registre de dérivation |
 | `documentation/conception/stack.md` | choix techniques et lexique du projet |
 | `documentation/conception/portage_prototype.md` | ce qui a été récupéré du prototype, et comment |
-| `documentation/plateforme_geelark.md` | faits vérifiés sur l'API, le root, l'ADB et les tarifs |
-| `documentation/plateforme_iremotech.md` | iRemotech, iPhones physiques pilotés au pointeur : faits vérifiés le 2026-10-07 et comparaison avec GeeLark |
+| `documentation/plateforme_geelark.md` | historique : faits vérifiés sur GeeLark, plateforme abandonnée le 2026-10-13 |
+| `documentation/plateforme_iremotech.md` | **la plateforme retenue** : iPhones physiques pilotés au pointeur, faits vérifiés le 2026-10-07, API, forfaits, sonde d'un mois |
 | `documentation/questions_associe.md` | questionnaire de cadrage produit |
 | `documentation/questions_cadrage.md` | questions de cadrage et faits déjà établis par la recherche |
 | `documentation/reponde_client.md` | le protocole J0 à J11 tel que fourni par le client |

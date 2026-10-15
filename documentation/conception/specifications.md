@@ -47,9 +47,12 @@ publications passent par notre exécuteur. Calendrier et règles en section 1 bi
   par jour en maintien. Calendrier et règles en section 1 bis.
 - **La source de contenu** : bibliothèque des sources faites main, moulinette ffmpeg fournie par
   Baptiste, registre de dérivation. Détail dans `source_contenu.md`.
-- La perception : classification d'écran, catalogue de sélecteurs versionné, règles d'interruption.
-- Les gestes : trajectoires générées, pilote evdev ou repli, corpus et modèle de donneur.
-- L'orchestration : cycle de vie des téléphones, budget, incidents, file de travaux.
+- La perception, sur image seule depuis le 2026-10-15 : classification d'écran, catalogue de gabarits
+  versionné, lecture de texte sur les zones qui l'exigent, règles d'interruption.
+- Les gestes : trajectoires générées, pilote pointeur par WebSocket ou repli REST, corpus et modèle
+  de donneur.
+- L'orchestration : canaux ouverts et fermés proprement, forfait du jour de chaque iPhone, incidents,
+  file de travaux. Ni allumage ni extinction : l'iPhone est toujours en ligne.
 - Le simulateur et la validation du fichier de règles.
 - La ligne de commande à sortie JSON.
 
@@ -190,14 +193,16 @@ essaie, dans l'ordre, du moins cher au plus cher :
 3. en allongeant les sessions qui publient, de `allongement_max_min` au plus chacune, 8 minutes par
    défaut, en retenant le tirage qui ajoute le moins.
 
-Les minutes ajoutées sont **facturées et comptées à part** dans l'estimation du coût,
-`simulation/cout.py`. Une publication qui ne tient même pas ainsi n'a pas lieu : elle est rendue
+Les minutes ajoutées sont **comptées à part** dans l'estimation du coût, `simulation/cout.py`, écrit
+pour la facturation à la minute de GeeLark ; sur iRemotech, loué au mois, elles mesurent l'occupation
+de l'iPhone et non une facture. Une publication qui ne tient même pas ainsi n'a pas lieu : elle est rendue
 « non placée », journalisée, aucune source n'est réservée pour elle, et elle n'est jamais rattrapée le
 lendemain.
 
 **Mesure du 2026-09-22**, cent vingt comptes de J3 à J14 : aucune publication non placée, mais deux
 jours sur trois allongent au moins une session, de 2,4 minutes en moyenne, soit environ **12 % de
-minutes facturées en plus**. Deux à quatre minutes avant, une à trois après, et la visite du profil
+minutes d'occupation en plus**, facturées sur GeeLark, comprises dans la location mensuelle sur
+iRemotech. Deux à quatre minutes avant, une à trois après, et la visite du profil
 pour les stats ne tiennent pas dans des sessions de 4 à 7 minutes. Le prix est dans le fichier de
 règles : resserrer les marges le fait baisser.
 
@@ -250,15 +255,18 @@ sessions, avec nos gestes et nos post-conditions. Tranché le 2026-09-21. C'est 
 les règles de placement de la section 1 bis.3, de compter le temps de publication dans le budget du
 jour, et de choisir la musique dans les suggestions.
 
-L'API GeeLark a été vérifiée le même jour dans leur dépôt officiel `GeeLark/geelark-openapi`. Elle
-publie des reels, à partir de vidéos ou d'images, mais ni story ni story à la une, et elle ne choisit
-pas la musique dans les suggestions. Sa tâche de reel tournerait hors de nos sessions, hors de nos
-règles de placement et hors du budget du jour. Elle n'est pas retenue, même pour les reels.
+La question avait été tranchée face à l'API GeeLark, qui publiait des reels mais ni story ni story à
+la une, et ne choisissait pas la musique. Sur iRemotech elle ne se pose même plus : la plateforme n'a
+aucune automatisation de publication, ni de connexion (fiche, section 7). Le média arrive sur l'iPhone
+par `POST /devices/{id}/media/ticket`, un envoi de fichier jusqu'à 300 Mo par ticket à usage unique,
+100 Mo par jour compris dans le forfait. Où il atterrit, dans la photothèque ou ailleurs, n'est pas
+documenté **[à sonder]**.
 
-Chaque publication est vérifiée par post-condition : le post et le carrousel apparaissent dans la
-grille du profil, le reel dans l'onglet reels du profil, la story dans l'anneau du compte, et une story
-épinglée sous la bio. Une publication non vérifiée n'est pas comptée. Le média est effacé du téléphone
-après publication.
+Chaque publication est vérifiée par post-condition, lue sur la capture : le post et le carrousel
+apparaissent dans la grille du profil, le reel dans l'onglet reels du profil, la story dans l'anneau du
+compte, et une story épinglée sous la bio. Une publication non vérifiée n'est pas comptée. Le média est
+effacé de l'iPhone après publication par le parcours de l'application Photos, puisqu'il n'y a pas de
+shell ; ce parcours est à écrire et à vérifier par post-condition comme les autres.
 
 ### 1 bis.6 À confirmer avec le client
 
@@ -278,8 +286,9 @@ Les défauts ci-dessus permettent d'avancer. Les mêmes questions sont posées a
 8. Le temps de publication compte-t-il dans les 15 à 25 minutes du jour ?
 9. En maintien, pouvez-vous fournir au moins un reel et un carrousel neufs par modèle et par jour ?
 10. Scroller 2 à 4 minutes avant et 1 à 3 après chaque publication, et consulter les stats dans la
-    session suivante, allonge deux jours sur trois d'environ 2,4 minutes : à peu près 12 % de minutes
-    GeeLark en plus. Est-ce accepté, ou faut-il resserrer les marges ?
+    session suivante, allonge deux jours sur trois d'environ 2,4 minutes : à peu près 12 % de temps
+    d'appareil en plus. Sur GeeLark c'était une facture ; sur iRemotech, loué au mois, c'est de
+    l'occupation, et des trames du forfait du jour. Est-ce accepté, ou faut-il resserrer les marges ?
 
 ---
 
@@ -295,31 +304,48 @@ signatures ci-dessous sont celles du code. Les autres contrats sont spécifiés,
 
 ### Transport
 
+Révisé le 2026-10-15 pour iRemotech. Il n'y a ni démarrage, ni extinction, ni shell, ni fichier à
+pousser ou à tirer : un iPhone toujours allumé, une image, un pointeur, un envoi de média par ticket.
+Chaque méthode nomme l'appel de la section 4 de `plateforme_iremotech.md` qu'elle enveloppe.
+
 ```python
 class Appareil(Protocol):
-    """Un telephone pilotable. Seule implementation prevue : AppareilGeelark."""
+    """Un iPhone iRemotech, dedie. Seule implementation prevue : AppareilIremotech."""
 
-    def demarrer(self) -> None: ...
-    def arreter(self) -> None: ...
-    def shell(self, commande: str, delai_s: float = 30.0) -> str: ...
-    def pousser(self, local: Path, distant: str) -> None: ...
-    def tirer(self, distant: str, local: Path) -> None: ...
-    def capture_ecran(self) -> bytes: ...
+    identifiant: str  # l'id de GET /devices
+
+    def capture(self) -> Observation: ...  # GET /devices/{id}/snapshot, JPEG
+    def flux(self) -> Flux: ...  # WSS /devices/{id}/stream : derniere trame et son heure
+    def action(self, action: ActionAppareil) -> None: ...  # POST /devices/{id}/actions
+    def canal_controle(self) -> CanalControle: ...  # WSS /devices/{id}/control, 120 msg/s
+    def envoyer_media(self, local: Path) -> None: ...  # POST /devices/{id}/media/ticket
     def capacites(self) -> CapacitesAppareil: ...
-    def minutes_facturees(self) -> float: ...
+    def forfait_du_jour(self) -> ForfaitJour: ...  # GET /usage : actions, trames, captures, envois
 ```
 
-`CapacitesAppareil` portera le verdict de la sonde : root effectif, digitiseur inscriptible, bornes ABS,
-résolution, densité, version d'Android. C'est lui qui décidera quel pilote sera instancié.
+`ActionAppareil` est une union discriminée des actions de `POST /devices/{id}/actions` que le projet
+emploie : `tap` avec `hold_ms`, `swipe`, `path`, `long_press`, `text`, `key`, `press` (`home`),
+`open_app` (`instagram`, `instagram_reel`, `instagram_explore`, `instagram_dms`,
+`instagram_account_status`), `clipboard_set`, `recalibrate`. Rien d'autre : `airplane`, `open_url` et
+les automatisations ne passent pas par une session.
+
+`CapacitesAppareil` est réduit à ce que l'appareil expose et à ce que la sonde mesure : dimensions de
+la capture (`snapshot.width` et `height`, l'espace de coordonnées de toutes les actions), `screen` en
+points iOS, périmètres de la clé (`read`, `control`, `stream`, `upload`), modèle d'iPhone et version
+d'iOS s'ils sont exposés **[à sonder]**, latence action-image mesurée, cadence du flux mesurée. C'est
+lui qui décidera quel pilote sera instancié : WebSocket si `control` est accordé et que la sonde l'a
+qualifié, REST sinon.
 
 ### Geste
 
 ```python
 @dataclass(frozen=True)
 class Trajectoire:
-    """Suite de points tactiles. Coordonnees normalisees dans [0, 1], temps relatif au poser.
+    """Suite de positions du pointeur. Coordonnees normalisees dans [0, 1], temps relatif au
+    poser. La pression et la taille du corpus (gestes.md, section 1) ne s'y trouvent plus :
+    un pointeur n'en a pas.
 
-    points : tableau de forme (N, 5) -> t_ms, x, y, pression, taille
+    points : tableau de forme (N, 3) -> t_ms, x, y
     """
 
     points: np.ndarray
@@ -329,28 +355,32 @@ class Trajectoire:
     def distance_normalisee(self) -> float: ...
 
 
-class PiloteTactile(Protocol):
-    """Traduit une trajectoire en evenements tactiles. Ne decide jamais rien."""
+class PilotePointeur(Protocol):
+    """Traduit une trajectoire en positions du pointeur. Ne decide jamais rien."""
 
     def jouer(self, trajectoire: Trajectoire) -> None: ...
 
     @property
-    def fidelite(self) -> Fidelite: ...  # EVDEV | MINITOUCH | DEGRADE | REJEU
+    def fidelite(self) -> Fidelite: ...  # WEBSOCKET | REST | REJEU
 ```
 
-Règle dure : aucun appel à `d.click()` ou `d.swipe()` en dehors de `PiloteUiautomator2`.
+Règle dure : aucune action de geste (`tap`, `double_tap`, `swipe`, `path`, `long_press`, `drag`,
+`scroll`) envoyée à `POST /devices/{id}/actions` en dehors de `PiloteRest`, et aucune trame `mouse`
+sur le canal de contrôle en dehors de `PiloteWebsocket`.
 
 ### Perception
 
 ```python
 @dataclass(frozen=True)
 class Observation:
-    """Instantane d'ecran. Immuable et serialisable, donc rejouable hors ligne."""
+    """Instantane d'ecran. Immuable et serialisable, donc rejouable hors ligne.
+    Une image, et rien d'autre : l'appareil ne livre rien d'autre."""
 
-    horodatage: datetime
-    xml: str | None
-    image: bytes | None
-    paquet_premier_plan: str | None
+    horodatage: datetime  # heure de reception, pas de capture : la gigue est dedans
+    image: bytes  # JPEG
+    largeur: int  # snapshot.width
+    hauteur: int  # snapshot.height
+    origine: OrigineObservation  # FLUX | CAPTURE
 
 
 class Capteur(Protocol):
@@ -360,14 +390,19 @@ class Capteur(Protocol):
 def reconnaitre(observation: Observation, catalogue: Catalogue) -> EtatEcran:
     """FONCTION PURE. Aucun acces appareil, aucune entree-sortie.
 
-    C'est la contrainte non negociable qui rend possible le rejeu de dumps enregistres.
-    Toute exception a cette regle detruit la strategie de test.
+    C'est la contrainte non negociable qui rend possible le rejeu de captures enregistrees.
+    Toute exception a cette regle detruit la strategie de test. La lecture de texte y a sa
+    place, comme un calcul sur l'image, jamais comme un acces.
     """
 ```
 
-`BesoinPerception` sera une énumération ordonnée par coût : `SYSTEME` (environ 100 ms), `IMAGE`
-(quelques millisecondes une fois le flux ouvert), `XML` (0,5 à 2 secondes). Chaque action déclarera le
-besoin minimal qui lui suffit, et une action qui demandera le XML devra le justifier.
+`BesoinPerception` sera une énumération ordonnée par coût, redéfinie le 2026-10-15 : `FLUX` (la
+dernière trame reçue, aucun aller-retour, une trame du forfait du jour), `CAPTURE` (une image à la
+demande, un aller-retour HTTP de latence non chiffrée **[à sonder]**, une unité du compteur
+`snapshots`), `TEXTE` (une capture ou une trame plus une lecture de texte sur une zone, du calcul
+local de l'ordre de 50 à 300 ms **[à sonder]**). Chaque action déclarera le besoin minimal qui lui
+suffit, et une action qui demandera `TEXTE` devra le justifier. Détail en section 2 de
+`boucle_perception.md`.
 
 `EtatEcran` exposera l'écran reconnu, un score, les preuves qui ont conduit à la décision, et les
 éléments localisés. Il comportera toujours une valeur `INCONNU` explicite, qui sera le point d'entrée de
@@ -725,10 +760,11 @@ class PublicateurSimule:
 
 
 class PublicateurAppareil:  # V3 bis, pas encore ecrit
-    """Pousse le media dans la galerie du telephone, deroule le parcours Instagram avec nos
-    gestes, choisit la musique dans les suggestions, saisit la legende, publie, epingle la
-    story a la une si `prevue.a_la_une`, verifie, puis efface le media du telephone. Posts,
-    stories, reels et carrousels."""
+    """Envoie le media par POST /devices/{id}/media/ticket, deroule le parcours Instagram
+    avec nos gestes, choisit la musique dans les suggestions, saisit la legende par
+    l'action text, publie, epingle la story a la une si `prevue.a_la_une`, verifie sur la
+    capture, puis efface le media par le parcours de l'application Photos. Posts, stories,
+    reels et carrousels."""
 ```
 
 `ResultatPublication` porte l'issue (`reussie`, `echec_silencieux`, `bloquee`, `interrompue`), la
@@ -790,6 +826,9 @@ CREATE TABLE modele (
     fuseau        TEXT NOT NULL           -- 'America/New_York'
 );
 
+-- Revise le 2026-10-15 : iRemotech ne documente aucune gestion de proxy. La sortie reseau est un
+-- attribut de l'iPhone (Wi-Fi heberge, SIM, sortie Wi-Fi dediee par pays). La table proxy est
+-- conservee pour un eventuel second transport, sans usage sur iRemotech.
 CREATE TABLE proxy (
     id            INTEGER PRIMARY KEY,
     fournisseur   TEXT NOT NULL,
@@ -801,13 +840,16 @@ CREATE TABLE proxy (
 
 CREATE TABLE telephone (
     id                     INTEGER PRIMARY KEY,
-    identifiant_geelark    TEXT NOT NULL UNIQUE,
-    region                 TEXT NOT NULL,
-    version_android        TEXT NOT NULL,
-    proxy_id               INTEGER REFERENCES proxy(id),
+    identifiant_iremotech  TEXT NOT NULL UNIQUE,  -- l'id de GET /devices
+    modele_iphone          TEXT,          -- jamais publie par l'editeur, releve par la sonde
+    version_ios            TEXT,          -- idem
+    largeur_capture        INTEGER NOT NULL,  -- snapshot.width : l'espace de coordonnees
+    hauteur_capture        INTEGER NOT NULL,  -- snapshot.height
+    reseau                 TEXT NOT NULL, -- wifi_heberge | sim | wifi_dedie:<pays>
     capacites              TEXT,          -- JSON, sortie de la sonde
     derniere_creation_le   TEXT,          -- porte la regle des 48 h
-    minutes_cumulees       REAL NOT NULL DEFAULT 0
+    forfait_jour           TEXT,          -- JSON, derniere lecture de GET /usage, et son heure
+    minutes_cumulees       REAL NOT NULL DEFAULT 0  -- occupation, pas une facture
 );
 
 CREATE TABLE compte (
@@ -839,9 +881,12 @@ CREATE TABLE session (
     fin               TEXT,
     minutes_cibles    REAL NOT NULL,
     minutes_reelles   REAL,
-    minutes_facturees REAL,
+    minutes_facturees REAL,               -- heritage GeeLark : occupation, non facturee sur iRemotech
+    actions_consommees INTEGER,           -- sur le forfait du jour de l'iPhone
+    trames_recues     INTEGER,
+    captures          INTEGER,
     graine            INTEGER NOT NULL,   -- rend l'incident rejouable a l'identique
-    fidelite_pilote   TEXT,
+    fidelite_pilote   TEXT,               -- websocket | rest | rejeu
     issue             TEXT                -- reussie | interrompue | echouee | annulee
 );
 
@@ -932,8 +977,7 @@ CREATE TABLE incident (
     horodatage    TEXT NOT NULL,
     classe        TEXT NOT NULL,          -- benin | technique | compte
     type          TEXT NOT NULL,
-    capture       BLOB,
-    dump          TEXT,
+    capture       BLOB,                   -- la seule preuve possible : l'appareil ne livre rien d'autre
     traite        INTEGER NOT NULL DEFAULT 0
 );
 
@@ -1056,7 +1100,10 @@ insta simuler --regles F --comptes N --jours D [--rapport F]
 insta compte ajouter --modele M --identifiant X [--telephone T]
 insta compte lister [--etat E] [--modele M]
 insta compte etat <id>
-insta telephone sonder --id T           execute et depouille la sonde
+insta appareil lister                   GET /devices : les iPhones de la cle et leurs captures
+insta appareil forfait [--id T]         GET /usage : ce qui reste du forfait du jour
+insta appareil sonder --id T            premiere capture, premier tap, latence action-image,
+                                        cadence du flux, curseur ; depouille la sonde
 insta session planifier --date D        remplit la file de travaux pour la journee
 insta session executer --compte C [--a-blanc]
 insta flotte etat                       le rapport du matin, une seule structure
@@ -1071,7 +1118,11 @@ jeux de travaux, grâce à la clé unique de la table `travail`.
 
 Toute erreur sortira dans `erreurs` avec un code stable, jamais en texte libre.
 
-`--a-blanc` existera sur toute commande qui coûte de l'argent, et décrira ce qui serait fait.
+`--a-blanc` existera sur toute commande qui coûte de l'argent ou consomme le forfait du jour d'un
+iPhone, et décrira ce qui serait fait.
+
+Aucune commande d'allumage ni d'extinction, révisé le 2026-10-15 : un iPhone iRemotech est toujours
+en ligne, et il n'y a rien à cycler.
 
 ---
 
@@ -1080,9 +1131,9 @@ Toute erreur sortira dans `erreurs` avec un code stable, jamais en texte libre.
 | Classe | Exemples | Politique |
 |---|---|---|
 | Bénin | fenêtre « pas maintenant », demande de notification, bandeau de mise à jour | consommer et continuer, journaliser |
-| Technique | perte ADB, téléphone qui ne démarre pas, dump vide, écran noir | reprise avec temporisation croissante, trois tentatives, puis abandon de session |
-| Compte | écran de vérification, action bloquée, échec silencieux répété | **arrêt immédiat**, capture, quarantaine du compte, aucune tentative de résolution |
-| Budget | plafond de session ou plafond global atteint | fin propre de session, extinction, refus de nouvelle session |
+| Technique | coupure d'un WebSocket, capture vide ou noire, flux muet au-delà de quelques secondes alors qu'on agit, pointeur qui dérive (post-condition spatialement fausse) | reprise avec temporisation croissante, trois tentatives, `recalibrate` pour la dérive, puis abandon de session |
+| Compte | écran de vérification, action bloquée, échec silencieux répété, drapeau levé par `account_status` | **arrêt immédiat**, capture, quarantaine du compte, aucune tentative de résolution |
+| Budget | forfait du jour de l'iPhone épuisé (actions, trames, captures, envois) ou plafond de dépense atteint | fin propre de session, fermeture des canaux, refus de nouvelle session sur cet iPhone jusqu'à minuit UTC |
 
 Le client considère les comptes comme jetables, donc la quarantaine n'ouvrira pas d'alerte bloquante :
 elle sortira le compte de la file et le marquera perdu. Le coupe-circuit global reste utile pour éviter
@@ -1092,7 +1143,7 @@ règles. Il n'y est pas encore.
 La publication ajoute cinq cas. Une publication qui ne tient dans aucune session, même allongée, est
 **non placée** : journalisée, aucune source réservée, jamais rattrapée. Une publication placée que le
 garde-fou empêche de partir est **non émise** : journalisée, sa source libérée. Puis trois cas
-opérationnels. Un envoi de fichier vers la galerie qui échoue est **technique** :
+opérationnels. Un envoi de média par ticket qui échoue est **technique** :
 on retente dans une session suivante du même jour, puis on journalise la publication comme manquée.
 Une bibliothèque épuisée n'est pas une erreur : la publication est journalisée sans source, sans temps
 passé, et le compte continue de consommer.
@@ -1130,20 +1181,24 @@ dépôt déroule la même suite qu'un compte simulé d'une traite. Vérifié par
 Le démonstrateur, avec `--depot DOSSIER`, relit et enregistre l'état entre deux lancements et ne rejoue
 pas un jour déjà vécu.
 
-**Sur le rejeu hors ligne.** Toute la logique de session tourne contre un corpus de dumps enregistrés,
-sans téléphone et sans compte. La couverture de cette voie est ce qui rend le projet maintenable.
+**Sur le rejeu hors ligne.** Toute la logique de session tourne contre un corpus de captures
+enregistrées, sans téléphone et sans compte. La couverture de cette voie est ce qui rend le projet
+maintenable.
 
-**Sur le réel.** Un compte déroule J0, J1 et J2 de bout en bout sur un téléphone GeeLark, avec pseudo,
+**Sur le réel.** Un compte déroule J0, J1 et J2 de bout en bout sur un iPhone iRemotech, avec pseudo,
 nom d'utilisateur et passage en compte professionnel effectivement réalisés et vérifiés par
-post-condition. Le téléphone est éteint à la fin, y compris si la session échoue en cours de route.
-Puis J3 à J11, publications comprises : chaque post, chaque story, l'épinglage à la une du jour 8 et le
-premier reel publiés et vérifiés par post-condition, le média effacé du téléphone après publication.
+post-condition sur la capture. Les canaux sont fermés à la fin, y compris si la session échoue en
+cours de route. Puis J3 à J11, publications comprises : chaque post, chaque story, l'épinglage à la une
+du jour 8 et le premier reel publiés et vérifiés par post-condition, le média effacé de l'iPhone après
+publication.
 
-**Sur le coût.** Les minutes facturées sont comptées par session et par compte, et rangées par origine
-dans `simulation/cout.py` : budget prévu, minutes ajoutées pour publier, dépassement d'une action en
-cours, allumage. Le démonstrateur les imprime par jour et en total. Une session qui dépasse
-son plafond est coupée. Aucun téléphone ne reste allumé après la fin d'un processus, même tué. Le
-temps de publication est compté dans le budget du jour.
+**Sur le coût.** Les actions, trames et captures consommées sont comptées par session et par iPhone
+contre le forfait du jour, et une session qui l'épuiserait est coupée avant le dépassement, dont le
+tarif n'est pas publié. Les minutes de `simulation/cout.py`, rangées par origine (budget prévu,
+minutes ajoutées pour publier, dépassement d'une action en cours, allumage), restent calculées et
+imprimées par le démonstrateur : elles mesurent l'occupation de l'iPhone, loué au mois, et non une
+facture. Aucun canal ne reste ouvert après la fin d'un processus, même tué. Le temps de publication est
+compté dans le budget du jour.
 
 ---
 
@@ -1167,9 +1222,12 @@ temps de publication est compté dans le budget du jour.
    est écrit depuis le 2026-09-21, en JSON : bibliothèque de sources, registre de dérivation,
    moulinette simulée, choix de la source, `PublicateurSimule`, et le placement des publications dans
    `scenario/placement_publications.py`.
-10. `client_geelark.py` et `appareil_geelark.py`.
-11. `trajectoire.py`, `pilote_uiautomator2.py`, `pilote_rejeu.py`.
-12. `capteur_*`, `catalogue`, `classificateur_ecran.py`.
-13. Les actions réelles, en commençant par la navigation, puis la publication : envoi du média dans la
-    galerie, post avec musique et légende, stories et leur épinglage à la une, reel, carrousel.
+10. `client_iremotech.py`, `appareil_iremotech.py`, `flux_images.py`, `canal_controle.py` : c'est la
+    sonde de V0, écrite comme du code du projet et non comme un script jetable.
+11. `trajectoire.py`, `pilote_rest.py`, `pilote_rejeu.py`, puis `pilote_websocket.py` une fois la
+    sonde passée.
+12. `capteur_image.py`, `lecteur_texte.py`, `catalogue`, `classificateur_ecran.py`.
+13. Les actions réelles, en commençant par la navigation, puis la publication : envoi du média par
+    ticket, post avec musique et légende, stories et leur épinglage à la une, reel, carrousel,
+    effacement du média.
 14. `executeur_session.py`, puis la ligne de commande.

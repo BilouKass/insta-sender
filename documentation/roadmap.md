@@ -7,6 +7,12 @@ ajoute la publication, la création de comptes et le texte généré au périmè
 Révisée le 2026-09-21 : la publication fait partie du warmup. Le gel du 2026-09-12 l'en avait
 sortie, sur un malentendu.
 
+Révisée le 2026-10-15 : plateforme iRemotech, imposée le 2026-10-13. Des iPhones physiques dédiés,
+toujours allumés, un pointeur diffusé par WebSocket, une perception par image seule. V0 devient la
+sonde d'un mois décrite en section 9 de `plateforme_iremotech.md` ; V2 et V4 changent de pilote et
+de capteur ; V1, le modèle statistique, ne bouge pas. Les hypothèses non vérifiées sur iRemotech sont
+marquées **[à sonder]**.
+
 Mainteneur unique. Les durées sont en semaines à temps partiel, à diviser par deux à plein temps.
 
 ---
@@ -61,11 +67,13 @@ et publicateur simulés, parc d'un modèle déroulé date par date. `tests/test_
 `tests/test_contenu.py` la vérifient.
 
 **Rappel du raisonnement, qui reste valable pour la suite : V1.** Le moteur de programme et le simulateur ne dépendent d'aucun
-téléphone, d'aucun compte GeeLark et d'aucun corpus. Et le simulateur transforme la prose du client en
+téléphone, d'aucun compte iRemotech et d'aucun corpus. Et le simulateur transforme la prose du client en
 contrat vérifiable, ce qui est la meilleure façon de découvrir maintenant les contradictions de son
 protocole plutôt que dans trois semaines sur un compte payant.
 
-**Dès l'ouverture du compte GeeLark : V0.** Une semaine, mais elle verrouille des choix irréversibles.
+**Dès la location du premier iPhone iRemotech : V0.** Un mois de location à 50 $, une à deux
+semaines de développement, mais elle verrouille des choix irréversibles : le pilote, le capteur, et le
+nombre de comptes par iPhone.
 
 **Le plus tôt possible, en calendrier et non en développement : la campagne d'enregistrement.**
 Dix personnes, une heure chacune, réparties sur plusieurs jours et plusieurs horaires. Cela prend une
@@ -74,19 +82,41 @@ début de V4, V4 attendra. Elle doit démarrer pendant V1.
 
 ---
 
-## V0. Mesurer avant de choisir
+## V0. Mesurer avant de choisir : la sonde d'un mois
 
-*Prérequis : compte GeeLark actif. Effort : 1 semaine.*
+*Prérequis : un iPhone iRemotech loué, 50 $ pour un mois, et une clé d'API aux périmètres `read`,
+`control`, `stream` et `upload`. Effort : 1 à 2 semaines de développement, un mois de calendrier.*
 
-- Client de l'API : authentification, limiteur sur les 200 requêtes par minute, appels par lot,
-  webhooks, codes d'erreur.
-- Cycle de vie complet d'un profil, de la création à l'extinction, en passant par root, ADB et `glogin`.
-- Exécution de la sonde et dépouillement.
-- Banc de latence : aller-retour ADB, coût d'un dump par type d'écran, coût d'une capture.
-- Application sonde qui journalise ce que voit réellement l'application côté événements tactiles.
+Réécrite le 2026-10-15. Rien de ce qui suit n'est un script jetable : c'est le paquet `transport`
+qui s'écrit, et la sonde est son premier usage.
 
-**Sortie** : root utilisable ou non, digitiseur accessible ou non, latence réelle, coût d'un dump.
-Ces quatre valeurs décident du pilote, de l'agent embarqué et du type de capteur.
+- Clé d'API : lecture dans l'environnement, jamais dans le dépôt ; périmètres vérifiés ; erreurs
+  RFC 7807 à code stable remontées telles quelles.
+- Lecture des appareils : `GET /devices` et `GET /devices/{id}`, dimensions de la capture, modèle
+  d'iPhone et version d'iOS s'ils sont exposés, sinon lus sur l'écran des réglages (`open_app`
+  `ios_settings`).
+- Première capture : `GET /devices/{id}/snapshot`, puis le flux `WSS /devices/{id}/stream`, dernière
+  trame tenue à jour par un fil de lecture.
+- Premier tap : une action `tap` par REST, puis une trame `mouse` sur `WSS /devices/{id}/control`,
+  bouton pressé puis relâché. Temps de stabilisation et lenteur de la première pression relevés.
+- Mesure de la latence action-image : l'intervalle entre l'envoi d'un tap et la première trame qui
+  montre son effet, sur cent essais, par REST et par le canal de contrôle.
+- Mesure de la cadence du flux : trames par seconde pendant un défilement, pendant une vidéo, à
+  l'arrêt ; et ce que le forfait du jour décompte réellement pour une trame de contrôle **[à sonder]**.
+- Test de la visibilité du curseur dans Instagram : le curseur iOS apparaît-il dans les trames, où, et
+  sous quelle forme ; et un enregistrement d'écran côté tableau de bord pour comparer.
+- Le voyage du pointeur : un profil de vitesse connu diffusé sur le canal de contrôle, la réponse du
+  fil de reels observée sur le flux, comparée à une action `path` à vitesse constante. Dérive après
+  une heure, effet de `recalibrate`.
+- Le premier login : à la main dans le tableau de bord, ou par un parcours de connexion de notre
+  exécuteur ; iRemotech n'en propose aucun. Noter le temps et les écrans rencontrés.
+- Un envoi de média par `POST /devices/{id}/media/ticket` : où il atterrit, comment on l'efface.
+- Une lecture de l'état du compte par l'automatisation `account_status`, pour voir ce qu'elle rend.
+
+**Sortie** : latence réelle, cadence du flux, dimensions de la capture, curseur visible ou non, pointeur
+qui saute ou qui voyage, texte lisible ou non sur une légende et sur une bio, modèle et version d'iOS.
+Ces valeurs décident du pilote (WebSocket ou REST), du capteur (flux ou captures), du moteur de lecture
+de texte, et, par le coût, du nombre de comptes par iPhone.
 
 ---
 
@@ -148,13 +178,18 @@ visionnage. Détail en section 7 de `conception/format_regles.md`.
 
 *Prérequis : V0 et V1. Effort : 3 à 4 semaines.*
 
-- Interface `PiloteTactile`, implémentation uiautomator2 volontairement dégradée, pilote de rejeu.
-- Catalogue de sélecteurs versionné, en anglais puisque c'est la langue retenue.
-- Classificateur d'écran avec état inconnu explicite, règles d'interruption en données.
-- Corpus de dumps enregistrés, rejeu hors ligne.
+- Interface `PilotePointeur`, implémentation REST (`path`, `tap` avec `hold_ms`) volontairement
+  dégradée, pilote de rejeu.
+- Catalogue de gabarits versionné par version d'application et par taille de capture, en anglais
+  puisque c'est la langue retenue. Lecture de texte sur les zones qui l'exigent, avec le moteur
+  choisi en V0.
+- Classificateur d'écran sur image seule avec état inconnu explicite, règles d'interruption en données.
+- Corpus de captures enregistrées, rejeu hors ligne.
 - Navigation et consommation : feed, reels, recherche, profil, boucle de vidéo, retour en arrière.
-- Actions de profil : pseudo, nom d'utilisateur, passage en compte professionnel.
-- Cycle de vie du téléphone avec comptabilisation des minutes et extinction garantie.
+- Actions de profil : pseudo, nom d'utilisateur, passage en compte professionnel, saisis par l'action
+  `text`.
+- Comptabilisation des actions, trames et captures contre le forfait du jour de l'iPhone, fermeture
+  garantie des canaux, lecture de l'état du compte par `account_status` avant la session.
 
 **Sortie** : le jalon A. Un compte déroule J0 à J2 pour de vrai.
 
@@ -185,15 +220,17 @@ visionnage. Détail en section 7 de `conception/format_regles.md`.
 
 Ajoutée le 2026-09-21, quand la publication est revenue dans le warmup.
 
-- Envoi du média dans la galerie du téléphone, puis effacement après publication.
-- Post photo : galerie, musique choisie dans les suggestions, légende, partage. Post-condition : le
+- Envoi du média par `POST /devices/{id}/media/ticket`, 100 Mo par jour compris dans le forfait, puis
+  effacement après publication par le parcours de l'application Photos ; où atterrit un fichier envoyé
+  n'est pas documenté **[à sonder]**.
+- Post photo : photothèque, musique choisie dans les suggestions, légende, partage. Post-condition : le
   post apparaît dans la grille du profil.
-- Story modèle et story lifestyle, depuis la galerie. Post-condition : la story apparaît dans
+- Story modèle et story lifestyle, depuis la photothèque. Post-condition : la story apparaît dans
   l'anneau du compte.
 - Épinglage à la une au jour 8 : juste après le partage de la story, l'ajouter à une story à la
   une sous le titre fourni. Post-condition : elle apparaît sous la bio.
-- Premier reel au jour 11 et carrousel du maintien, par notre exécuteur. Aucune tâche de publication
-  GeeLark, tranché le 2026-09-21.
+- Premier reel au jour 11 et carrousel du maintien, par notre exécuteur. Tranché le 2026-09-21 face à
+  GeeLark, sans objet sur iRemotech, qui n'a aucune automatisation de publication.
 - `PublicateurAppareil` derrière l'interface `Publicateur` déjà écrite. Le placement, le registre et
   le choix de la source sont écrits en V1 et ne bougent pas.
 - Branchement de la librairie ffmpeg de Baptiste derrière `Moulinette`.
@@ -209,11 +246,14 @@ Ajoutée le 2026-09-21, quand la publication est revenue dans le warmup.
 
 *Prérequis : la campagne d'enregistrement, lancée bien avant. Effort : 3 à 4 semaines.*
 
-- Application d'enregistrement, sans root, avec lecture de l'historique des événements.
+- Application d'enregistrement sur le téléphone des donneurs, Android ou iPhone, sans root, avec
+  lecture de l'historique des événements.
 - Analyseur : ajustement des paramètres par donneur et par contexte.
 - Modèle de population, tirage d'un donneur synthétique par compte.
 - Générateur de trajectoires, bruit de rejeu, fenêtre anti-répétition.
-- Pilote evdev si la sonde l'a validé, sinon minitouch.
+- Pilote WebSocket si la sonde a montré que le pointeur suit le profil de vitesse diffusé ; sinon on
+  reste sur le pilote REST, à vitesse constante par trait, et le corpus ne sert qu'à la forme et aux
+  durées.
 - Test discriminant réel contre synthétique, comme boucle de progrès.
 
 **Sortie** : le jalon C. C'est ici que la qualité arrive, tout ce qui précède la rend possible.
@@ -224,10 +264,12 @@ Ajoutée le 2026-09-21, quand la publication est revenue dans le warmup.
 
 *Prérequis : V3. Effort : 2 à 3 semaines.*
 
-- Planificateur multi-comptes, un processus par téléphone.
+- Planificateur multi-comptes, un processus par iPhone, et plusieurs comptes par iPhone si la
+  question de la section 9 d'`architecture.md` est tranchée ainsi.
 - Règle des 48 heures entre deux créations sur le même téléphone.
 - File d'approvisionnement, pour maintenir un stock de comptes chauds en permanence.
-- Contrôle de budget par compte et global, avec coupure.
+- Contrôle du forfait du jour par iPhone, de `max_active_devices` par clé, et du plafond de dépense
+  global, avec coupure.
 - Contraintes de décorrélation de flotte, déjà déclarées dans le fichier de règles mais pas appliquées.
   Elles supposent un registre partagé entre comptes. Le registre partagé des cibles d'abonnement en fait
   partie : il garantit qu'aucun compte frère ne suit la même personne.
@@ -272,6 +314,9 @@ convertit jamais proprement en code piloté par des distributions, et le protoco
 détaillé pour être câblé. La tentation sera forte parce que le client veut aller vite, et c'est
 précisément pour cela que V1 doit venir avant.
 
-Déléguer la publication à GeeLark, même pour les reels. Tranché le 2026-09-21 : leur API ne publie ni
-story ni story à la une, ne choisit pas la musique dans les suggestions, et sa tâche tournerait hors de
-nos sessions, donc hors des règles de placement et du budget du jour. Notre exécuteur publie tout.
+Déléguer le warmup à l'automatisation `warm_up` d'iRemotech, même pour commencer. Ses préréglages
+tirent uniformément dans des bornes, sans personnalité, sans jour de rupture, sans mémoire d'un jour à
+l'autre, et se facturent en jetons à prix non publié : c'est la boîte noire à taux de like que ce
+projet remplace, comme l'était la RPA GeeLark. Même raisonnement pour la publication, tranché le
+2026-09-21 face à GeeLark : notre exécuteur publie tout, et iRemotech ne propose de toute façon aucune
+publication.

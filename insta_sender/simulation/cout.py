@@ -1,18 +1,24 @@
-"""Estimer ce qu'une journee simulee coute en minutes de telephone GeeLark.
+"""Estimer ce qu'une journee simulee coute sur un iPhone iRemotech, loue au mois.
 
-GeeLark facture a la minute, allumage compris. Le cout d'une journee se lit donc
-dans ses sessions, et se decompose en quatre parts, pour qu'on sache d'ou vient
-chaque minute :
+Revise le 2026-10-15. GeeLark facturait la minute, allumage compris ; iRemotech
+loue l'iPhone au mois, allume en permanence, et le temps d'activite ne coute rien
+de plus. Le cout d'une journee se lit donc en trois grandeurs :
 
-- le budget prevu par le plan de journee, entre 15 et 25 minutes ;
-- les minutes ajoutees pour publier : publier passe avant la duree de la session,
-  tranche le 2026-09-22, et une session peut etre allongee pour qu'une
-  publication tienne avec sa consommation avant et apres ;
-- le depassement : une action de visionnage n'est jamais coupee en son milieu, et
-  la session finit un peu apres l'heure prevue ;
-- l'allumage et l'extinction du telephone, une fois par session.
+- la **part de loyer** du compte pour la journee, due qu'il ait tourne ou non,
+  jour de repos compris ;
+- l'**occupation** de l'iPhone en minutes, gardee par origine : le budget prevu
+  par le plan de journee, les minutes ajoutees pour que les publications
+  tiennent (publier passe avant la duree, tranche le 2026-09-22), et le
+  depassement d'une action de visionnage jamais coupee en son milieu. Elle ne
+  coute rien, mais elle decide combien de comptes un meme iPhone peut porter ;
+- la **consommation du forfait du jour** : les actions envoyees et les trames
+  du flux recues, comparees a ce que l'iPhone inclut par jour. Le depassement se
+  facture a un tarif non publie : il est compte, pas chiffre.
 
-Les minutes deplacees d'une session a une autre, a budget constant, ne coutent
+Deux estimations a recaler par sonde : un evenement fait du journal vaut un
+geste envoye, et le flux pousse `trames_par_seconde` pendant toute l'occupation.
+
+Les minutes deplacees d'une session a une autre, a budget constant, ne changent
 rien et n'apparaissent pas ici.
 """
 
@@ -28,8 +34,10 @@ from insta_sender.simulation.parcours import JourneeSimulee
 
 @dataclass(frozen=True)
 class CoutJournee:
-    """Les minutes facturees d'une journee, par origine, et leur prix."""
+    """L'occupation d'une journee par origine, sa part de forfait et sa part de loyer."""
 
+    jours: int = 0
+    """Nombre de journees cumulees : une ici, plusieurs apres `cumuler`."""
     sessions: int = 0
     minutes_prevues: float = 0.0
     """Le budget du plan de journee."""
@@ -37,66 +45,82 @@ class CoutJournee:
     """Ajoutees aux sessions pour que les publications tiennent."""
     minutes_depassement: float = 0.0
     """Au-dela de la fin prevue, une action en cours n'etant jamais coupee."""
-    minutes_allumage: float = 0.0
-    prix_minute_usd: float = 0.0
+    actions: int = 0
+    """Gestes envoyes a l'iPhone, un par evenement fait du journal."""
+    trames: int = 0
+    """Trames du flux recues, occupation fois cadence."""
+    actions_hors_forfait: int = 0
+    """Au-dela du forfait du jour, compte jour par jour puisqu'il se remet a zero."""
+    trames_hors_forfait: int = 0
+    prix_jour_usd: float = 0.0
+    """La part de loyer d'un compte pour une journee."""
 
     @property
-    def minutes_facturees(self) -> float:
-        """Tout ce que GeeLark facture pour la journee."""
+    def minutes_occupation(self) -> float:
+        """Tout le temps pendant lequel l'iPhone est tenu par la journee."""
         return (
-            self.minutes_prevues
-            + self.minutes_ajoutees_publication
-            + self.minutes_depassement
-            + self.minutes_allumage
+            self.minutes_prevues + self.minutes_ajoutees_publication + self.minutes_depassement
         )
 
     @property
     def cout_usd(self) -> float:
-        """Le prix de la journee."""
-        return self.minutes_facturees * self.prix_minute_usd
+        """Le loyer des journees cumulees. Le forfait depasse n'a pas de prix connu."""
+        return self.jours * self.prix_jour_usd
 
     @property
-    def cout_publication_usd(self) -> float:
-        """La part du prix due aux minutes ajoutees pour publier."""
-        return self.minutes_ajoutees_publication * self.prix_minute_usd
+    def forfait_depasse(self) -> bool:
+        """Vrai si au moins une journee a consomme plus que son forfait."""
+        return self.actions_hors_forfait > 0 or self.trames_hors_forfait > 0
 
 
 def estimer_cout(journee: JourneeSimulee, facturation: Facturation) -> CoutJournee:
-    """Le cout d'une journee simulee. Zero un jour de repos du protocole."""
+    """Le cout d'une journee simulee. Un jour de repos paie son loyer sans rien occuper."""
+    prix_jour = facturation.prix_jour_par_compte_usd
     if journee.plan is None:
-        return CoutJournee(prix_minute_usd=facturation.prix_minute_usd)
+        return CoutJournee(jours=1, prix_jour_usd=prix_jour)
     depassement = 0.0
+    actions = 0
     for simulee in journee.sessions:
+        faits = [e for e in simulee.journal if e.issue is Issue.FAITE]
+        actions += len(faits)
         fin_reelle = max(
-            (
-                e.minute + e.duree_s / 60.0
-                for e in simulee.journal
-                if e.issue is Issue.FAITE and e.temps_consomme
-            ),
+            (e.minute + e.duree_s / 60.0 for e in faits if e.temps_consomme),
             default=simulee.session.fin_minutes,
         )
         depassement += max(0.0, fin_reelle - simulee.session.fin_minutes)
+    prevues = journee.plan.minutes_totales
+    ajoutees = journee.placement.minutes_ajoutees
+    occupation = prevues + ajoutees + depassement
+    trames = round(occupation * 60.0 * facturation.trames_par_seconde)
     return CoutJournee(
+        jours=1,
         sessions=len(journee.sessions),
-        minutes_prevues=journee.plan.minutes_totales,
-        minutes_ajoutees_publication=journee.placement.minutes_ajoutees,
+        minutes_prevues=prevues,
+        minutes_ajoutees_publication=ajoutees,
         minutes_depassement=depassement,
-        minutes_allumage=len(journee.sessions) * facturation.minutes_allumage_par_session,
-        prix_minute_usd=facturation.prix_minute_usd,
+        actions=actions,
+        trames=trames,
+        actions_hors_forfait=max(0, actions - facturation.actions_incluses_par_jour),
+        trames_hors_forfait=max(0, trames - facturation.trames_incluses_par_jour),
+        prix_jour_usd=prix_jour,
     )
 
 
 def cumuler(couts: Iterable[CoutJournee]) -> CoutJournee:
-    """La somme de plusieurs journees, au prix de la derniere."""
+    """La somme de plusieurs journees, au loyer de la derniere."""
     total = CoutJournee()
     for cout in couts:
         total = CoutJournee(
+            jours=total.jours + cout.jours,
             sessions=total.sessions + cout.sessions,
             minutes_prevues=total.minutes_prevues + cout.minutes_prevues,
             minutes_ajoutees_publication=total.minutes_ajoutees_publication
             + cout.minutes_ajoutees_publication,
             minutes_depassement=total.minutes_depassement + cout.minutes_depassement,
-            minutes_allumage=total.minutes_allumage + cout.minutes_allumage,
-            prix_minute_usd=cout.prix_minute_usd,
+            actions=total.actions + cout.actions,
+            trames=total.trames + cout.trames,
+            actions_hors_forfait=total.actions_hors_forfait + cout.actions_hors_forfait,
+            trames_hors_forfait=total.trames_hors_forfait + cout.trames_hors_forfait,
+            prix_jour_usd=cout.prix_jour_usd,
         )
     return total

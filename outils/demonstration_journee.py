@@ -508,16 +508,18 @@ def afficher_session(
 
 
 def afficher_cout(cout: CoutJournee) -> None:
-    """Imprime le cout d'une journee, en minutes facturees et en dollars."""
+    """Imprime l'occupation de l'iPhone, le forfait consomme et la part de loyer du jour."""
     ajout = (
         f", dont +{cout.minutes_ajoutees_publication:.1f} pour publier"
         if cout.minutes_ajoutees_publication > 0
         else ""
     )
+    depasse = " FORFAIT DEPASSE" if cout.forfait_depasse else ""
     print()
     print(
-        f"  ---- cout : {cout.minutes_facturees:.1f} min facturees{ajout},"
-        f" {cout.minutes_allumage:.0f} d'allumage, soit {cout.cout_usd:.3f} $"
+        f"  ---- cout : {cout.minutes_occupation:.1f} min d'occupation{ajout},"
+        f" {cout.actions} actions et {cout.trames} trames sur le forfait du jour{depasse},"
+        f" loyer {cout.cout_usd:.3f} $"
     )
 
 
@@ -650,17 +652,25 @@ def simuler(
     if couts:
         total = cumuler(couts)
         print()
-        print("   COUT ESTIME, en minutes GeeLark facturees")
+        print("   COUT ESTIME, iPhone iRemotech loue au mois")
+        print("   occupation en minutes, sans effet sur le loyer")
         print(f"   {'budget prevu':<34} {total.minutes_prevues:>7.1f}")
         print(f"   {'ajoutees pour publier':<34} {total.minutes_ajoutees_publication:>7.1f}")
         print(f"   {'depassement d une action en cours':<34} {total.minutes_depassement:>7.1f}")
-        allumage = f"allumage, {total.sessions} sessions"
-        print(f"   {allumage:<34} {total.minutes_allumage:>7.1f}")
-        print(
-            f"   {'total':<34} {total.minutes_facturees:>7.1f}"
-            f"   soit {total.cout_usd:.3f} $, dont {total.cout_publication_usd:.3f} $"
-            " pour les minutes ajoutees"
-        )
+        occupation = f"total, {total.sessions} sessions"
+        print(f"   {occupation:<34} {total.minutes_occupation:>7.1f}")
+        print("   forfait du jour, remis a zero chaque jour")
+        print(f"   {'actions envoyees':<34} {total.actions:>7}")
+        print(f"   {'trames du flux':<34} {total.trames:>7}")
+        if total.forfait_depasse:
+            print(
+                f"   {'hors forfait, tarif non publie':<34}"
+                f" {total.actions_hors_forfait:>7} actions, {total.trames_hors_forfait} trames"
+            )
+        else:
+            print(f"   {'hors forfait':<34} {'aucun':>7}")
+        loyer = f"loyer, {total.jours} jours a {total.prix_jour_usd:.3f} $"
+        print(f"   {loyer:<34} {total.cout_usd:>7.2f} $")
     if depot is not None:
         print(f"   etat enregistre dans le depot, dernier jour vecu : {etat.dernier_jour}")
 

@@ -59,6 +59,33 @@ Conséquences techniques pour nous :
 - **Rien d'autre.** Pas d'arbre d'accessibilité, pas de dump XML, pas de `dumpsys`, pas de shell, pas
   d'ADB, pas de root, pas d'installation d'application hors App Store.
 
+**Exécuter du code à nous sur l'iPhone, vérifié le 2026-10-20.** Trois niveaux, trois réponses.
+
+- *Par l'API* : rien. `openapi.yaml` n'a aucun appel d'installation, de désinstallation, de réglage,
+  de shell ni de fichier ; `open_url` n'accepte que `https`, `http`, `instagram`, `tel`, `mailto`,
+  `sms`, `facetime` (tout autre schéma rend `400 invalid_action`), donc pas d'`itms-services` ni de
+  TestFlight par l'API ; `open_app` n'ouvre que des cibles fixes (Instagram, Réglages, Photos, Notes,
+  Téléphone, Messages, Telegram) ; l'envoi de fichier « streams a file into the device's camera roll
+  / storage », des médias, pas des applications.
+- *Par l'interface, à la main ou au pointeur* : la FAQ dit « full access to a genuine iPhone with all
+  native capabilities, including carrier connectivity, App Store access » et « You can install any
+  app ». Installer une application de l'App Store, y compris TestFlight, est donc permis, sous
+  réserve de l'Apple ID avec lequel le téléphone est connecté, que l'éditeur ne décrit pas. Une
+  distribution ad hoc par lien `itms-services` ouvert dans Safari resterait techniquement possible au
+  pointeur, avec l'UDID de l'appareil enregistré dans un compte développeur ; non testé.
+- *Sous le système* : rien, et les CGU interdisent de « violate Apple's terms of service », ce qui
+  couvre le jailbreak ; sans accès physique ni USB, il serait de toute façon hors de portée.
+
+Conséquence pour nous : une application à nous peut tourner **au premier plan** sur l'iPhone, mais
+iOS, sans jailbreak, ne lui laisse ni injecter des gestes dans Instagram, ni lire ses touches, ni
+capturer son écran hors d'une diffusion ReplayKit déclenchée à la main. Un agent de rejeu embarqué est
+donc exclu, API ou pas. Le seul code utile sur l'appareil est une **application sonde** installée par
+TestFlight, ouverte au premier plan pendant la mesure, qui journalise ce que le pointeur lui délivre :
+type de contact (`UITouch.TouchType.indirectPointer`, iOS 13.4 et suivants, visible par une
+application qui déclare `UIApplicationSupportsIndirectInputEvents`), cadence, points fusionnés,
+durée d'appui. C'est aussi la réponse la plus directe à la question « Instagram peut-il voir le
+pointeur » : si cette clé est déclarée, oui, par le type même du contact.
+
 Notre boucle de perception (`conception/boucle_perception.md`) repose sur le dump XML pour les
 hashtags, la légende, l'auteur et le nom de la piste, et conclut qu'« investir dans un modèle de vision
 serait un mauvais placement ». Sur iRemotech, **la vision est la seule perception possible**. La

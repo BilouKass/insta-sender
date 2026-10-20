@@ -237,11 +237,10 @@ insta_sender/
                              etat neuf
     flotte.py                simuler_modele : plusieurs comptes d'un modele, date par date, sur
                              un meme registre
-    cout.py                  estimer_cout : minutes par origine, budget prevu, ajoutees pour
-                             publier, depassement, allumage ; cumuler. Ecrit pour la
-                             facturation a la minute de GeeLark ; sur iRemotech, loue au
-                             mois, ces minutes mesurent l'occupation de l'iPhone, pas une
-                             facture (section 6)
+    cout.py                  estimer_cout : part de loyer du jour, occupation en minutes par
+                             origine (budget prevu, ajoutees pour publier, depassement),
+                             actions et trames contre le forfait du jour ; cumuler. Revise
+                             le 2026-10-15 pour la location au mois d'iRemotech (section 6)
     lecture.py               contenus_du_journal : rattache like, enregistrement et repost
                              au contenu vu, avec sa surface
     variabilite.py           mesurer_flotte : part de variance due au compte, correlation d'un
@@ -484,10 +483,16 @@ session qui dépasse un plafond de minutes : il refuse d'ouvrir une session dont
 couvrirait pas les trames et les actions attendues, et il coupe une session qui l'épuise, parce que le
 dépassement se facture à un prix qu'on ne connaît pas.
 
-`simulation/cout.py` et la section `facturation` du fichier de règles restent écrits pour la
-facturation à la minute. Ils ne sont pas modifiés : le modèle statistique ne change pas, et une minute
-d'occupation reste une grandeur utile pour planifier plusieurs comptes sur un iPhone. Leur sortie se
-lit désormais comme une occupation, pas comme une facture.
+`simulation/cout.py` et la section `facturation` du fichier de règles ont été réécrits le 2026-10-15
+pour ce modèle. Une journée simulée rend trois grandeurs : sa part de loyer, due même un jour de repos
+(prix de l'iPhone remisé par le volume et l'engagement, plus connectivité et part de sortie Wi-Fi,
+divisé par les comptes de l'iPhone et les jours du mois) ; son occupation en minutes, gardée par
+origine parce qu'elle décide combien de comptes un iPhone peut porter ; et sa consommation du forfait,
+actions et trames, comparée aux 500 et 72 000 inclus, le dépassement étant compté sans prix. Première
+lecture sur le démonstrateur : une journée de warmup qui publie envoie environ 360 actions en comptant
+un geste par événement du journal, soit les trois quarts du forfait pour **un seul compte**. Si un
+événement de défilement vaut plusieurs balayages, le forfait est dépassé dès le premier compte ; c'est
+la première chose que la sonde doit mesurer, et un argument de plus contre plusieurs comptes par iPhone.
 
 ---
 

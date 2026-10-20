@@ -11,7 +11,7 @@ protocole client :
     maintien        le regime permanent apres la fin du warmup
     publication     types de publication, placement dans la journee, reutilisation
                     des sources, consultation des stats
-    facturation     prix d'une minute de telephone, pour l'estimation du cout
+    facturation     loyer mensuel de l'iPhone et forfait du jour, pour l'estimation du cout
 
 et, depuis le 2026-09-17, a ce qui distingue un compte d'un autre :
 
@@ -643,11 +643,65 @@ class Publication(Base):
 
 
 class Facturation(Base):
-    """Ce que coute une minute de telephone. Sert a l'estimation, pas au comportement."""
+    """Ce que coute un iPhone iRemotech, loue au mois. Sert a l'estimation, pas au comportement.
 
-    prix_minute_usd: float = Field(ge=0)
-    minutes_allumage_par_session: float = Field(ge=0)
-    """Temps facture pour allumer et eteindre le telephone, a mesurer en V0."""
+    Revise le 2026-10-15 pour iRemotech : plus de minute facturee. L'iPhone est
+    loue au mois, allume en permanence, et le temps d'activite ne coute rien de
+    plus. Ce qui se compte, c'est la part de loyer de chaque compte, et le
+    forfait du jour de l'iPhone, en actions et en trames, dont le depassement se
+    facture a un tarif non publie. Chiffres dans `documentation/plateforme_iremotech.md`.
+    """
+
+    prix_iphone_mois_usd: float = Field(ge=0)
+    """Un iPhone dedie, hebergement, alimentation et Wi-Fi heberge compris : 50 $."""
+    remises_volume: dict[int, float] = Field(default_factory=dict)
+    """Remise sur le prix de l'iPhone a partir de N appareils : {10: 0.05, 25: 0.10, ...}."""
+    remise_annuelle: float = Field(ge=0, le=1, default=0.0)
+    """0.20 avec engagement annuel, cumulee avec la remise de volume."""
+    taille_flotte: int = Field(ge=1, default=1)
+    """Nombre d'iPhones loues, pour choisir la remise de volume."""
+    connectivite_iphone_mois_usd: float = Field(ge=0, default=0.0)
+    """Par iPhone, jamais remise : 0 Wi-Fi heberge, 15 SIM 50 Go, 20 SIM 150 Go."""
+    sortie_wifi_mois_usd: float = Field(ge=0, default=0.0)
+    """Un forfait de sortie Wi-Fi dediee par pays, 40 $, partage entre plusieurs iPhones."""
+    iphones_par_sortie_wifi: int = Field(ge=1, default=5)
+    comptes_par_iphone: int = Field(ge=1, default=1)
+    """Un compte par identite materielle, sauf decision contraire."""
+    jours_par_mois: float = Field(gt=0, default=30.0)
+    actions_incluses_par_jour: int = Field(ge=0, default=500)
+    """Forfait du jour par iPhone, remis a zero a minuit UTC."""
+    trames_incluses_par_jour: int = Field(ge=0, default=72_000)
+    trames_par_seconde: float = Field(ge=0, default=2.0)
+    """Cadence supposee du flux pendant une session ; a mesurer par sonde."""
+
+    @property
+    def remise_volume(self) -> float:
+        """La remise du palier le plus haut que la flotte atteint."""
+        paliers = [
+            remise
+            for seuil, remise in self.remises_volume.items()
+            if self.taille_flotte >= seuil
+        ]
+        return max(paliers, default=0.0)
+
+    @property
+    def prix_iphone_mois_remise_usd(self) -> float:
+        """Le prix d'un iPhone, remises de volume et annuelle appliquees l'une sur l'autre."""
+        return self.prix_iphone_mois_usd * (1 - self.remise_volume) * (1 - self.remise_annuelle)
+
+    @property
+    def loyer_iphone_mois_usd(self) -> float:
+        """Par mois et par iPhone : prix remise, connectivite, part de sortie Wi-Fi."""
+        return (
+            self.prix_iphone_mois_remise_usd
+            + self.connectivite_iphone_mois_usd
+            + self.sortie_wifi_mois_usd / self.iphones_par_sortie_wifi
+        )
+
+    @property
+    def prix_jour_par_compte_usd(self) -> float:
+        """La part de loyer d'un compte pour une journee, qu'il ait tourne ou non."""
+        return self.loyer_iphone_mois_usd / self.comptes_par_iphone / self.jours_par_mois
 
 
 # ---------------------------------------------------------------------------

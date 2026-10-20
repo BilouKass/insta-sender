@@ -36,7 +36,7 @@ client ne peut pas s'y exprimer, le format est incomplet.
 | `programme` | le calendrier J0 à J11 |
 | `maintien` | le régime permanent après le warmup |
 | `publication` | placement des publications dans la journée, réutilisation des sources, durées |
-| `facturation` | prix d'une minute de téléphone, pour l'estimation du coût, sans effet sur le comportement |
+| `facturation` | loyer mensuel de l'iPhone iRemotech, remises, connectivité, comptes par iPhone et forfait du jour, pour l'estimation du coût, sans effet sur le comportement |
 | `profils` | surcharges nommées par chemins pointés |
 | `variantes` | bras A/B pondérés |
 
@@ -314,12 +314,27 @@ publication:
     delai_max_story_h: 24
 
 facturation:
-  prix_minute_usd: 0.007
-  minutes_allumage_par_session: 1.0
+  prix_iphone_mois_usd: 50.0                 # un iPhone dedie, allume en permanence
+  remises_volume: {10: 0.05, 25: 0.10, 50: 0.15, 100: 0.20}
+  remise_annuelle: 0.0                       # 0.20 avec engagement annuel, cumulable
+  taille_flotte: 1
+  connectivite_iphone_mois_usd: 0.0          # 0 Wi-Fi heberge, 15 SIM 50 Go, 20 SIM 150 Go
+  sortie_wifi_mois_usd: 0.0                  # 40 par forfait de sortie dediee, partage
+  iphones_par_sortie_wifi: 5
+  comptes_par_iphone: 1
+  jours_par_mois: 30
+  actions_incluses_par_jour: 500             # forfait du jour, remis a zero a minuit UTC
+  trames_incluses_par_jour: 72000
+  trames_par_seconde: 2.0                    # cadence du flux supposee, a sonder
 ```
 
 `facturation` est la dix-neuvième section. Elle ne change aucun comportement : elle sert à
-l'estimation du coût.
+l'estimation du coût. Révisée le 2026-10-15 pour iRemotech : plus de prix à la minute. Le loyer d'un
+iPhone est son prix remisé (remise de volume du palier atteint par `taille_flotte`, puis remise
+annuelle, l'une sur l'autre), plus la connectivité, jamais remisée, plus la part d'une sortie Wi-Fi
+dédiée ; divisé par `comptes_par_iphone` et `jours_par_mois`, il donne la part de loyer d'un compte
+pour une journée, due même un jour de repos. Le forfait du jour sert à compter les actions et les
+trames d'une journée simulée et à signaler un dépassement, dont iRemotech ne publie pas le tarif.
 
 **Changer un jour pour un seul profil.** Un chemin de surcharge peut viser un jour du programme par son
 numéro, pas par sa position : `programme.8.stories_a_la_une` désigne le jour dont `jour: 8`. Une clé

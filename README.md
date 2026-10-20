@@ -266,9 +266,9 @@ insta_sender/
                     l'etat mis a jour en place
                     lecture.py, relecture du journal par contenu
                     flotte.py, les comptes d'un modele date par date
-                    cout.py, les minutes d'une journee par origine ;
-                    ecrit pour la facturation GeeLark, lu comme une
-                    occupation de l'iPhone sur iRemotech
+                    cout.py, part de loyer du jour, occupation par
+                    origine, actions et trames contre le forfait
+                    du jour de l'iPhone iRemotech
                     variabilite.py, ce qui distingue un compte et
                     relie ses journees
   persistance/      depot.py, interface DepotComptes et     [ecrit]
@@ -345,9 +345,10 @@ sessions, chaque publication est marquée `>>` avec la source tirée dans la bib
 légende. Les stories du jour 8 sont signalées épinglées à la une, le reel s'ajoute au jour 11, le
 carrousel arrive en maintien. Chaque publication a lieu après 2 à 4 minutes de scroll et en laisse 1 à
 3 après elle ; la visite du profil qui lit les stats de la session précédente est marquée `>>` aussi.
-Chaque jour se termine par ses minutes d'appareil, l'ancien compteur de facturation GeeLark qui mesure
-désormais l'occupation de l'iPhone, et le total sépare le budget prévu,
-les minutes ajoutées aux sessions pour que les publications tiennent, le dépassement et l'allumage. Par défaut, les médias viennent d'une bibliothèque fictive en mémoire,
+Chaque jour se termine par son coût sur iRemotech : l'occupation de l'iPhone en minutes, les actions et
+les trames consommées sur le forfait du jour, et la part de loyer du compte, due même un jour de repos ;
+le total sépare le budget prévu, les minutes ajoutées aux sessions pour que les publications tiennent
+et le dépassement, puis le forfait et le loyer. Par défaut, les médias viennent d'une bibliothèque fictive en mémoire,
 neuf sources par type ; `--bibliotheque DOSSIER` lit une vraie bibliothèque rangée en
 `<modele>/<type>/<source>/`, et `--sans-medias` ne simule que le temps passé à publier.
 
@@ -460,7 +461,7 @@ uv run python outils/maj_schema.py --verifier   # regles/schema_regles.json suit
 | V2 | perception sur image seule et premier contact réel | à venir |
 | V3 | engagement complet | à venir |
 | V3 bis | publication réelle du warmup : posts, stories et épinglage à la une, reels, carrousels | à venir, simulée depuis le 2026-09-21 |
-| V4 | gestes réels sur le pointeur, corpus de dix donneurs | à venir |
+| V4 | gestes réels sur le pointeur, corpus de dix donneurs | **abandonné le 2026-10-20** : gestes générés analytiquement en V2, voir Q25 de `decisions.md` |
 | V5 | flotte, budget, incidents | à venir |
 | V6 | texte généré, Insights, régime au-delà de mille abonnés | **hors périmètre V1** |
 
@@ -502,6 +503,7 @@ l'organisateur.
 |---|---|
 | `documentation/decisions.md` | ce qui est tranché, ce qui reste ouvert |
 | `documentation/roadmap.md` | V0 à V7, jalons visibles, chemin critique |
+| `documentation/roadmap_technique.md` | la vue de l'ingénieur : état réel du code au 2026-10-20, chantiers, dépendances, tests d'acceptation, risques |
 | `documentation/conception/architecture.md` | couches, modèle de données, cycle d'une session, coûts |
 | `documentation/conception/specifications.md` | contrats, schéma SQL, ligne de commande, critères d'acceptation |
 | `regles/warmup_client.yaml` | **le protocole J0 à J11 encodé. Source de vérité du format.** |
@@ -513,6 +515,7 @@ l'organisateur.
 | `documentation/conception/portage_prototype.md` | ce qui a été récupéré du prototype, et comment |
 | `documentation/plateforme_geelark.md` | historique : faits vérifiés sur GeeLark, plateforme abandonnée le 2026-10-13 |
 | `documentation/plateforme_iremotech.md` | **la plateforme retenue** : iPhones physiques pilotés au pointeur, faits vérifiés le 2026-10-07, API, forfaits, sonde d'un mois |
+| `documentation/perception_image_modeles.md` | percevoir l'interface par l'image : alternatives, comparatif des modèles de localisation et de lecture de texte, recommandation en trois niveaux (2026-10-15) |
 | `documentation/questions_associe.md` | questionnaire de cadrage produit |
 | `documentation/questions_cadrage.md` | questions de cadrage et faits déjà établis par la recherche |
 | `documentation/reponde_client.md` | le protocole J0 à J11 tel que fourni par le client |

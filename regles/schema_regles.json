@@ -1399,22 +1399,84 @@
     },
     "Facturation": {
       "additionalProperties": false,
-      "description": "Ce que coute une minute de telephone. Sert a l'estimation, pas au comportement.",
+      "description": "Ce que coute un iPhone iRemotech, loue au mois. Sert a l'estimation, pas au comportement.\n\nRevise le 2026-10-15 pour iRemotech : plus de minute facturee. L'iPhone est\nloue au mois, allume en permanence, et le temps d'activite ne coute rien de\nplus. Ce qui se compte, c'est la part de loyer de chaque compte, et le\nforfait du jour de l'iPhone, en actions et en trames, dont le depassement se\nfacture a un tarif non publie. Chiffres dans `documentation/plateforme_iremotech.md`.",
       "properties": {
-        "prix_minute_usd": {
+        "prix_iphone_mois_usd": {
           "minimum": 0,
-          "title": "Prix Minute Usd",
+          "title": "Prix Iphone Mois Usd",
           "type": "number"
         },
-        "minutes_allumage_par_session": {
+        "remises_volume": {
+          "additionalProperties": {
+            "type": "number"
+          },
+          "title": "Remises Volume",
+          "type": "object"
+        },
+        "remise_annuelle": {
+          "default": 0.0,
+          "maximum": 1,
           "minimum": 0,
-          "title": "Minutes Allumage Par Session",
+          "title": "Remise Annuelle",
+          "type": "number"
+        },
+        "taille_flotte": {
+          "default": 1,
+          "minimum": 1,
+          "title": "Taille Flotte",
+          "type": "integer"
+        },
+        "connectivite_iphone_mois_usd": {
+          "default": 0.0,
+          "minimum": 0,
+          "title": "Connectivite Iphone Mois Usd",
+          "type": "number"
+        },
+        "sortie_wifi_mois_usd": {
+          "default": 0.0,
+          "minimum": 0,
+          "title": "Sortie Wifi Mois Usd",
+          "type": "number"
+        },
+        "iphones_par_sortie_wifi": {
+          "default": 5,
+          "minimum": 1,
+          "title": "Iphones Par Sortie Wifi",
+          "type": "integer"
+        },
+        "comptes_par_iphone": {
+          "default": 1,
+          "minimum": 1,
+          "title": "Comptes Par Iphone",
+          "type": "integer"
+        },
+        "jours_par_mois": {
+          "default": 30.0,
+          "exclusiveMinimum": 0,
+          "title": "Jours Par Mois",
+          "type": "number"
+        },
+        "actions_incluses_par_jour": {
+          "default": 500,
+          "minimum": 0,
+          "title": "Actions Incluses Par Jour",
+          "type": "integer"
+        },
+        "trames_incluses_par_jour": {
+          "default": 72000,
+          "minimum": 0,
+          "title": "Trames Incluses Par Jour",
+          "type": "integer"
+        },
+        "trames_par_seconde": {
+          "default": 2.0,
+          "minimum": 0,
+          "title": "Trames Par Seconde",
           "type": "number"
         }
       },
       "required": [
-        "prix_minute_usd",
-        "minutes_allumage_par_session"
+        "prix_iphone_mois_usd"
       ],
       "title": "Facturation",
       "type": "object"

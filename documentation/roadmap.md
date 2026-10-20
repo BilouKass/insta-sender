@@ -13,7 +13,15 @@ sonde d'un mois décrite en section 9 de `plateforme_iremotech.md` ; V2 et V4 ch
 de capteur ; V1, le modèle statistique, ne bouge pas. Les hypothèses non vérifiées sur iRemotech sont
 marquées **[à sonder]**.
 
+Révisée le 2026-10-20 : V4 abandonnée. Un pointeur n'a ni pression, ni surface de contact, ni second
+doigt, et iOS le distingue d'un doigt : le corpus de gestes et la campagne d'enregistrement ne paient
+plus leur coût. Les trajectoires viennent d'un générateur analytique écrit en V2. Le jalon C disparaît.
+
 Mainteneur unique. Les durées sont en semaines à temps partiel, à diviser par deux à plein temps.
+
+La vue par chantiers techniques, avec l'état réel du code au 2026-10-20, les dépendances, les tests
+d'acceptation et les risques, est dans `roadmap_technique.md`. Ce document garde la vue par versions
+et par jalons.
 
 ---
 
@@ -31,8 +39,12 @@ J11. Calendrier et règles en section 1 bis de `conception/specifications.md`.
 |---|---|---|
 | **A** | Un compte réel déroule J0 à J2, pseudo et passage en pro compris | V0, V1, V2 |
 | **B** | Un compte réel déroule J0 à J11, publications comprises | + V3, V3 bis |
-| **C** | Même chose, avec une cinématique gestuelle crédible | + V4 |
+| ~~**C**~~ | ~~Même chose, avec une cinématique gestuelle crédible~~ | abandonné le 2026-10-20, avec V4 |
 | **D** | Vingt comptes en parallèle, rapport du matin | + V5 |
+
+Le jalon B porte déjà des gestes générés analytiquement, écrits en V2 : profil de vitesse en cloche
+asymétrique, réglé par compte, bruité et non répété. Il n'y a plus de palier de qualité gestuelle
+entre B et D.
 
 Le jalon A est atteignable sans corpus de gestes et sans publication. C'est le premier objectif.
 
@@ -43,8 +55,9 @@ reel, et rendait le jour 8 impossible. Tout revient avec la révision du 2026-09
 
 ## Chemin critique et parallélisme
 
-Trois choses avancent à des rythmes différents et il faut les lancer dans cet ordre, pas dans l'ordre
-des versions.
+Deux choses avancent à des rythmes différents et il faut les lancer dans cet ordre, pas dans l'ordre
+des versions. Une troisième, la campagne d'enregistrement des gestes, a été annulée le 2026-10-20 avec
+V4.
 
 **Le cœur de V1 est fait au 2026-09-12.** Couches comportement, scénario et simulation écrites et testées. On
 compte 163 tests au 2026-09-15, dont 50 de conformité au protocole client et au modèle de visionnage,
@@ -75,10 +88,8 @@ protocole plutôt que dans trois semaines sur un compte payant.
 semaines de développement, mais elle verrouille des choix irréversibles : le pilote, le capteur, et le
 nombre de comptes par iPhone.
 
-**Le plus tôt possible, en calendrier et non en développement : la campagne d'enregistrement.**
-Dix personnes, une heure chacune, réparties sur plusieurs jours et plusieurs horaires. Cela prend une
-semaine de calendrier minimum et ne consomme presque pas de temps de développement. Si elle démarre au
-début de V4, V4 attendra. Elle doit démarrer pendant V1.
+~~**Le plus tôt possible, en calendrier et non en développement : la campagne d'enregistrement.**~~
+Annulée le 2026-10-20, voir V4.
 
 ---
 
@@ -179,7 +190,12 @@ visionnage. Détail en section 7 de `conception/format_regles.md`.
 *Prérequis : V0 et V1. Effort : 3 à 4 semaines.*
 
 - Interface `PilotePointeur`, implémentation REST (`path`, `tap` avec `hold_ms`) volontairement
-  dégradée, pilote de rejeu.
+  dégradée, pilote de rejeu, puis pilote WebSocket si la sonde a montré que le pointeur suit le
+  profil de vitesse diffusé.
+- Générateur analytique de trajectoires, définitif depuis l'abandon de V4 : profil de vitesse en
+  cloche asymétrique paramétré par la catégorie de vitesse que le moteur tire déjà, courbure,
+  tremblement et dépassement terminal tirés par compte depuis sa graine, bruit de rejeu, fenêtre
+  anti-répétition.
 - Catalogue de gabarits versionné par version d'application et par taille de capture, en anglais
   puisque c'est la langue retenue. Lecture de texte sur les zones qui l'exigent, avec le moteur
   choisi en V0.
@@ -242,21 +258,18 @@ Ajoutée le 2026-09-21, quand la publication est revenue dans le warmup.
 
 ---
 
-## V4. Les gestes réels
+## V4. Les gestes réels — abandonnée le 2026-10-20
 
-*Prérequis : la campagne d'enregistrement, lancée bien avant. Effort : 3 à 4 semaines.*
+Prévue : campagne d'enregistrement de dix donneurs, analyseur par donneur, modèle de population,
+donneur synthétique par compte, test discriminant réel contre synthétique. Sortie prévue : le jalon C.
 
-- Application d'enregistrement sur le téléphone des donneurs, Android ou iPhone, sans root, avec
-  lecture de l'historique des événements.
-- Analyseur : ajustement des paramètres par donneur et par contexte.
-- Modèle de population, tirage d'un donneur synthétique par compte.
-- Générateur de trajectoires, bruit de rejeu, fenêtre anti-répétition.
-- Pilote WebSocket si la sonde a montré que le pointeur suit le profil de vitesse diffusé ; sinon on
-  reste sur le pilote REST, à vitesse constante par trait, et le corpus ne sert qu'à la forme et aux
-  durées.
-- Test discriminant réel contre synthétique, comme boucle de progrès.
-
-**Sortie** : le jalon C. C'est ici que la qualité arrive, tout ce qui précède la rend possible.
+**Pourquoi l'abandon.** Le corpus décrit des doigts ; iRemotech ne rejoue qu'un pointeur. Le
+pointeur garde la forme, le profil de vitesse et la durée d'appui, mais perd la pression, la surface
+de contact et le second doigt, et iOS signale le contact comme `indirectPointer` à toute application
+qui le demande, l'état d'AssistiveTouch étant de toute façon lisible par toutes. Une cinématique fidèle ne cache pas ce signal, et le corpus coûtait 3 à 4
+semaines, dix donneurs et un consentement sur une donnée biométrique. Ce qui en restait d'utile, le
+générateur de trajectoires, le bruit de rejeu et la fenêtre anti-répétition, passe en V2 sous forme
+analytique. Décision Q25 de `decisions.md`.
 
 ---
 

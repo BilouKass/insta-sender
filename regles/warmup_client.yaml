@@ -1275,8 +1275,18 @@ publication:
 # Facturation : pour l'estimation du cout, sans effet sur le comportement.
 # ---------------------------------------------------------------------------
 facturation:
-  prix_minute_usd: 0.007           # GeeLark, allumage compris
-  minutes_allumage_par_session: 1.0  # ordre de grandeur, a mesurer en V0
+  prix_iphone_mois_usd: 50.0                 # iRemotech : un iPhone dedie, allume en permanence
+  remises_volume: {10: 0.05, 25: 0.10, 50: 0.15, 100: 0.20}   # des N iPhones
+  remise_annuelle: 0.0                       # 0.20 avec engagement annuel, cumulable
+  taille_flotte: 1
+  connectivite_iphone_mois_usd: 0.0          # 0 Wi-Fi heberge, 15 SIM 50 Go, 20 SIM 150 Go
+  sortie_wifi_mois_usd: 0.0                  # 40 par forfait de sortie dediee (US, DE, FR)
+  iphones_par_sortie_wifi: 5
+  comptes_par_iphone: 1                      # un compte par identite materielle
+  jours_par_mois: 30
+  actions_incluses_par_jour: 500             # forfait du jour par iPhone, minuit UTC
+  trames_incluses_par_jour: 72000
+  trames_par_seconde: 2.0                    # cadence du flux supposee, a sonder
 
 # ---------------------------------------------------------------------------
 # Profils : surcharges nommees du jeu de regles

@@ -193,9 +193,9 @@ essaie, dans l'ordre, du moins cher au plus cher :
 3. en allongeant les sessions qui publient, de `allongement_max_min` au plus chacune, 8 minutes par
    défaut, en retenant le tirage qui ajoute le moins.
 
-Les minutes ajoutées sont **comptées à part** dans l'estimation du coût, `simulation/cout.py`, écrit
-pour la facturation à la minute de GeeLark ; sur iRemotech, loué au mois, elles mesurent l'occupation
-de l'iPhone et non une facture. Une publication qui ne tient même pas ainsi n'a pas lieu : elle est rendue
+Les minutes ajoutées sont **comptées à part** dans l'estimation du coût, `simulation/cout.py` : sur
+iRemotech, loué au mois, elles mesurent l'occupation de l'iPhone, et leurs actions et trames se
+décomptent du forfait du jour. Une publication qui ne tient même pas ainsi n'a pas lieu : elle est rendue
 « non placée », journalisée, aucune source n'est réservée pour elle, et elle n'est jamais rattrapée le
 lendemain.
 
@@ -320,7 +320,9 @@ class Appareil(Protocol):
     def canal_controle(self) -> CanalControle: ...  # WSS /devices/{id}/control, 120 msg/s
     def envoyer_media(self, local: Path) -> None: ...  # POST /devices/{id}/media/ticket
     def capacites(self) -> CapacitesAppareil: ...
-    def forfait_du_jour(self) -> ForfaitJour: ...  # GET /usage : actions, trames, captures, envois
+    def forfait_du_jour(
+        self,
+    ) -> ForfaitJour: ...  # GET /usage : actions, trames, captures, envois
 ```
 
 `ActionAppareil` est une union discriminée des actions de `POST /devices/{id}/actions` que le projet
@@ -719,7 +721,8 @@ def placer_publications(
 
 # simulation/cout.py
 def estimer_cout(journee: JourneeSimulee, facturation: Facturation) -> CoutJournee:
-    """Budget prevu, minutes ajoutees pour publier, depassement, allumage."""
+    """Part de loyer du jour ; occupation : budget prevu, minutes ajoutees pour publier,
+    depassement ; actions et trames contre le forfait du jour. Revise le 2026-10-15."""
 
 
 # contenu/source.py
@@ -1194,10 +1197,10 @@ publication.
 
 **Sur le coût.** Les actions, trames et captures consommées sont comptées par session et par iPhone
 contre le forfait du jour, et une session qui l'épuiserait est coupée avant le dépassement, dont le
-tarif n'est pas publié. Les minutes de `simulation/cout.py`, rangées par origine (budget prévu,
-minutes ajoutées pour publier, dépassement d'une action en cours, allumage), restent calculées et
-imprimées par le démonstrateur : elles mesurent l'occupation de l'iPhone, loué au mois, et non une
-facture. Aucun canal ne reste ouvert après la fin d'un processus, même tué. Le temps de publication est
+tarif n'est pas publié. `simulation/cout.py`, révisé le 2026-10-15, rend pour chaque journée simulée
+sa part de loyer, son occupation par origine (budget prévu, minutes ajoutées pour publier, dépassement
+d'une action en cours) et ses actions et trames contre le forfait du jour ; le démonstrateur les
+imprime. Aucun canal ne reste ouvert après la fin d'un processus, même tué. Le temps de publication est
 compté dans le budget du jour.
 
 ---

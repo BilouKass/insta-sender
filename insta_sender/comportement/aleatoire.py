@@ -98,12 +98,17 @@ class Aleatoire:
 
     def __init__(self, graine: int) -> None:
         self.graine: int = graine & _MASQUE_64
-        self._generateur: np.random.Generator = np.random.default_rng(self.graine)
+        # Cree au premier tirage : un sous-flux derive puis jamais tire ne coute
+        # rien, et la creation d'un generateur numpy est la part la plus chere
+        # d'une journee simulee (mesure le 2026-10-20). Meme graine, memes tirages.
+        self._generateur: np.random.Generator | None = None
         self._enfants: dict[str, Aleatoire] = {}
 
     @property
     def generateur(self) -> np.random.Generator:
         """Acces direct au generateur numpy, pour les lois qui en ont besoin."""
+        if self._generateur is None:
+            self._generateur = np.random.default_rng(self.graine)
         return self._generateur
 
     def derive(self, etiquette: str) -> Aleatoire:
@@ -123,11 +128,11 @@ class Aleatoire:
 
     def uniforme(self, bas: float = 0.0, haut: float = 1.0) -> float:
         """Reel dans [bas, haut)."""
-        return float(self._generateur.uniform(bas, haut))
+        return float(self.generateur.uniform(bas, haut))
 
     def entier(self, bas: int, haut: int) -> int:
         """Entier dans [bas, haut], bornes INCLUSES."""
-        return int(self._generateur.integers(bas, haut + 1))
+        return int(self.generateur.integers(bas, haut + 1))
 
     def bernoulli(self, probabilite: float) -> bool:
         """Vrai avec la probabilite donnee. Borne silencieusement dans [0, 1]."""
@@ -135,28 +140,45 @@ class Aleatoire:
             return False
         if probabilite >= 1.0:
             return True
-        return bool(self._generateur.random() < probabilite)
+        return bool(self.generateur.random() < probabilite)
 
     def choisir(self, options: Sequence[T], poids: Sequence[float] | None = None) -> T:
-        """Choisit un element, avec des poids optionnels non normalises."""
+        """Choisit un element, avec des poids optionnels non normalises.
+
+        Reproduit a l'identique `Generator.choice(n, p=poids / total)` : les poids
+        sont normalises un a un, cumules dans l'ordre, la somme cumulee est
+        ramenee a sa derniere valeur, puis un seul reel est tire et l'indice est
+        le nombre de valeurs cumulees qui lui sont inferieures ou egales. Ecrit en
+        Python pur le 2026-10-20 : numpy coutait 70 microsecondes par appel sur
+        trois ou quatre options, un tiers d'une journee simulee.
+        """
         if not options:
             raise ValueError("choisir() sur une sequence vide")
         if poids is None:
-            return options[int(self._generateur.integers(0, len(options)))]
+            return options[int(self.generateur.integers(0, len(options)))]
         if len(poids) != len(options):
             raise ValueError(f"{len(poids)} poids pour {len(options)} options")
-        tableau = np.asarray(poids, dtype=float)
-        if np.any(tableau < 0):
+        if any(poid < 0 for poid in poids):
             raise ValueError("poids negatif")
-        total = tableau.sum()
+        # La somme passe par numpy : au-dela de huit valeurs, son ordre d'addition
+        # n'est pas sequentiel, et le total doit etre le meme bit a bit qu'avant.
+        total = float(np.asarray(poids, dtype=float).sum())
         if total <= 0:
             raise ValueError("somme des poids nulle")
-        return options[int(self._generateur.choice(len(options), p=tableau / total))]
+        cumules: list[float] = []
+        cumul = 0.0
+        for poid in poids:
+            cumul += float(poid) / total
+            cumules.append(cumul)
+        dernier = cumules[-1]
+        tirage = self.generateur.random()
+        indice = sum(1 for valeur in cumules if valeur / dernier <= tirage)
+        return options[min(indice, len(options) - 1)]
 
     def melanger(self, sequence: Sequence[T]) -> list[T]:
         """Copie melangee. Ne modifie pas l'entree."""
         copie = list(sequence)
-        self._generateur.shuffle(copie)
+        self.generateur.shuffle(copie)
         return copie
 
     def __repr__(self) -> str:

@@ -78,17 +78,20 @@ gestes enregistre, n'ont plus de débouché sur l'appareil : un pointeur n'a ni 
 
 ## 3. Arborescence
 
-Six paquets sont écrits : `comportement`, `scenario`, `compte`, `contenu`, `persistance` et
-`simulation`. `perception` l'est partiellement, son graphe de navigation seulement. Ils
-sont décrits tels qu'ils sont dans le code. Les autres sont à venir, et leur découpage reste une cible.
+Huit paquets sont écrits : `comportement`, `scenario`, `compte`, `contenu`, `persistance`,
+`simulation`, `configuration` et `interface`, les deux derniers depuis le 2026-10-20, chantier C1.
+`perception` l'est partiellement, son graphe de navigation seulement. Ils sont décrits tels qu'ils
+sont dans le code. Les autres sont à venir, et leur découpage reste une cible.
 `compte` et `persistance` ne sont pas des couches de la pile : ils portent ce qui survit d'une journée
 à l'autre, et l'organisateur à venir les lira et les écrira autour de chaque journée.
 
 ```
 insta_sender/
-  configuration/                                                    [a venir]
-    parametres.py            chargement .env + fichiers, aucun secret en dur
-    journalisation.py        logs structures JSON, un evenement par action
+  configuration/                                                    [ecrit]
+    parametres.py            pydantic-settings, prefixe INSTA_, .env de la racine, chemins
+                             ancres sur le projet ; dossier des donnees, regles, depot
+                             (json ou sqlite), niveau de journal ; aucun secret encore
+    journalisation.py        structlog, une ligne JSON par evenement sur l'erreur standard
 
   transport/                                                        [a venir]
     client_iremotech.py      API REST : cle Bearer et ses perimetres, erreurs RFC 7807 a
@@ -219,12 +222,17 @@ insta_sender/
     depot.py                 Protocol DepotComptes (charger, enregistrer, identifiants),
                              DepotFichiers : un fichier JSON par compte, ecriture atomique
                              par fichier temporaire puis remplacement ; charger_ou_creer
-    schema.sql               SQLite derriere la meme interface, decision Q13         [a venir]
-    migrations/                                                                      [a venir]
+    sqlite.py                DepotSqlite, meme interface, WAL, une transaction par
+                             enregistrement ; tables compte, tirage_historique,
+                             quota_consomme, quota_plafond, quota_reprise
+    migrations.py            scripts SQL numerotes, table version_schema, appliques a
+                             l'ouverture ; jamais modifies, toujours ajoutes
 
-  interface/                                                        [a venir]
-    cli.py                   commandes, sortie JSON, conçue pour etre pilotee par un agent
-    rapport.py               etat de la flotte en une commande
+  interface/                                              [ecrit le 2026-10-20]
+    cli.py                   typer, enveloppe JSON {ok, donnees, erreurs}, codes stables :
+                             regles valider|schema, simuler, compte lister|etat ; depot
+                             choisi par les parametres ; commandes d'appareil a venir
+    rapport.py               etat de la flotte en une commande                   [a venir]
 
   simulation/                                                       [ecrit]
     moteur.py                MoteurSession : execution de l'arbre de comportement, perception
@@ -246,7 +254,9 @@ insta_sender/
     variabilite.py           mesurer_flotte : part de variance due au compte, correlation d'un
                              jour a l'autre et entre comptes une fois le rythme de semaine de
                              chaque compte retire, identification d'un compte
-    rapport_simulation.py    histogrammes, quotas atteints, verification des regles  [a venir]
+    rapport_simulation.py    des milliers de comptes en processus paralleles : moyennes par
+                             jour du protocole, histogrammes numeriques, contraintes
+                             relachees, cout cumule ; rapport JSON et texte
 
 regles/
   warmup_client.yaml         le protocole J0..J11 encode, dix-neuf sections dont personnalite,
@@ -266,9 +276,6 @@ outils/
                              week-end, comptes simules en parallele
   maj_schema.py              regenere regles/schema_regles.json depuis le schema pydantic ;
                              --verifier sort en echec si le fichier commite a derive
-  sonde_appareil.sh          sonde Android de la phase GeeLark, conservee comme historique ;
-                             sans objet sur iRemotech. La sonde iRemotech est le contenu
-                             de V0 (roadmap.md)
 
 tests/
   conftest.py                fichier de regles charge une fois pour toute la session de tests

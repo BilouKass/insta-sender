@@ -597,8 +597,17 @@ def simuler(
         )
         if journee.plan.contrainte_relachee:
             print("   ATTENTION : contrainte de non-repetition relachee sur le budget")
+        if journee.plan.contrainte_sessions_relachee:
+            print(
+                "   ATTENTION : contrainte de non-repetition relachee sur le nombre de sessions"
+            )
         if journee.plan.placement_relache:
             print("   ATTENTION : ecart minimal entre sessions relache au placement")
+        if journee.quotas is not None and journee.quotas.contraintes_relachees:
+            quotas_relaches = ", ".join(journee.quotas.contraintes_relachees)
+            print(f"   ATTENTION : non-repetition du plafond relachee sur {quotas_relaches}")
+        if journee.repartition_follows_repetee:
+            print("   ATTENTION : repartition des abonnements par creneau identique a un jour recent")
         actifs = sorted(journee.jour.quotas_actifs)
         if actifs:
             plafonds = ", ".join(f"{nom} <= {journee.quotas.plafond(nom)}" for nom in actifs)

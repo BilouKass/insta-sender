@@ -7,3 +7,5 @@ __pycache__/
 .ruff_cache/
 *.db
 .env
+# etat local d'execution : comptes du depot, base SQLite, rapports de simulation
+donnees/

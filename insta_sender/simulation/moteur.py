@@ -50,6 +50,7 @@ from enum import StrEnum
 from typing import Any
 
 from insta_sender.comportement.aleatoire import Aleatoire
+from insta_sender.comportement.contraintes import tirer_sous_contrainte
 from insta_sender.compte.etat import HistoriqueQuotas
 from insta_sender.scenario.modeles import ModeleBase, Reference, decaler_logit, expression
 from insta_sender.scenario.personnalite import AjustementsJour
@@ -59,7 +60,7 @@ from insta_sender.scenario.placement_publications import (
     PublicationAConsulter,
     PublicationPrevue,
 )
-from insta_sender.scenario.plan_journee import SessionPlanifiee
+from insta_sender.scenario.plan_journee import SessionPlanifiee, contrainte_scalaire
 from insta_sender.scenario.programme import JourEffectif
 from insta_sender.scenario.schema import (
     Activite,
@@ -175,6 +176,8 @@ class CompteurQuotas:
     """Plafonds des fenetres d'un jour, tires pour cette journee."""
     consommes: dict[str, int] = field(default_factory=dict)
     """Consommations de la journee, pour les bilans. Les decisions lisent la fenetre."""
+    contraintes_relachees: list[str] = field(default_factory=list)
+    """Quotas dont la non-repetition du plafond n'a pas pu etre tenue aujourd'hui."""
     _memoire: HistoriqueQuotas = field(init=False, repr=False)
 
     def __post_init__(self) -> None:
@@ -189,6 +192,44 @@ class CompteurQuotas:
             return declaration
         return max(0, resoudre_loi(self.regles, declaration).tirer_entier(alea))
 
+    def _tirer_plafond_journalier(self, nom: str, alea: Aleatoire) -> int:
+        """Le plafond d'un quota a fenetre d'un jour, sous contrainte de non-repetition.
+
+        Le fichier de regles declare la contrainte sur le nom de la distribution que
+        le quota reference, `follows_par_jour` pour `follows_jour`. Les plafonds des
+        jours precedents sont ceux que l'etat du compte a retenus, cle (quota, jour),
+        et les plus anciens sont oublies au-dela de la fenetre d'historique. Sans
+        contrainte declaree, le tirage est celui d'avant, a l'identique.
+        """
+        declaration = self.regles.quotas[nom].maximum
+        contrainte = (
+            contrainte_scalaire(self.regles, declaration.ref.partition(".")[2])
+            if isinstance(declaration, Reference)
+            else None
+        )
+        if isinstance(declaration, int) or contrainte is None:
+            plafond = self._tirer_plafond(nom, alea)
+        else:
+            historique = [
+                float(self._memoire.plafonds[(nom, jour)])
+                for jour in range(self.jour - contrainte.fenetre_jours, self.jour)
+                if (nom, jour) in self._memoire.plafonds
+            ]
+            tirage = tirer_sous_contrainte(
+                resoudre_loi(self.regles, declaration),
+                alea,
+                contrainte,
+                historique,
+                entier=True,
+            )
+            plafond = max(0, int(tirage.valeur))
+            if tirage.contrainte_relachee:
+                self.contraintes_relachees.append(nom)
+        self._memoire.plafonds[(nom, self.jour)] = plafond
+        for cle in [c for c in self._memoire.plafonds if c[0] == nom and c[1] < self.jour - 30]:
+            del self._memoire.plafonds[cle]
+        return plafond
+
     def plafond(self, nom: str, minute: float = 0.0) -> int:
         """Plafond du quota pour la fenetre qui contient l'instant donne."""
         quota = self.regles.quotas[nom]
@@ -196,7 +237,7 @@ class CompteurQuotas:
         if jours == 1:
             if nom not in self.plafonds:
                 alea = self.alea.derive(f"quota:{nom}")
-                self.plafonds[nom] = self._tirer_plafond(nom, alea)
+                self.plafonds[nom] = self._tirer_plafond_journalier(nom, alea)
             return self.plafonds[nom]
         if jours is not None:
             tranche = self.jour // jours

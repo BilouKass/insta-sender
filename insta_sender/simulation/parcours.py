@@ -47,7 +47,12 @@ from insta_sender.scenario.placement_publications import (
     PublicationPrevue,
     placer_publications,
 )
-from insta_sender.scenario.plan_journee import JourPlanifie, SessionPlanifiee, planifier_journee
+from insta_sender.scenario.plan_journee import (
+    JourPlanifie,
+    SessionPlanifiee,
+    contrainte_profil,
+    planifier_journee,
+)
 from insta_sender.scenario.programme import (
     JourEffectif,
     jour_effectif,
@@ -59,8 +64,12 @@ from insta_sender.simulation.moteur import (
     CompteurQuotas,
     ConsultationEmise,
     Evenement,
+    Issue,
     MoteurSession,
 )
+
+ACTION_SUIVRE = "suivre_compte"
+"""L'action du fichier de regles qui consomme le quota `follows_jour`."""
 
 
 @dataclass(frozen=True)
@@ -110,6 +119,10 @@ class JourneeSimulee:
     """Vide sans `ChaineContenu` : aucun media n'a ete choisi."""
     consultations: tuple[ConsultationEmise, ...] = ()
     """Les visites du profil faites pour lire les stats, et ce qu'elles ont lu."""
+    repartition_follows_repetee: bool = False
+    """La repartition des abonnements par creneau a reproduit celle d'un jour recent,
+    contrainte `repartition_follows_par_creneau`. Mesuree, pas encore refusee : la
+    repartition emerge de l'arbre de comportement et n'a pas de point de tirage."""
 
     def evenements(self) -> Iterator[Evenement]:
         """Tous les evenements de la journee, dans l'ordre."""
@@ -157,8 +170,9 @@ def derouler_journee(
         ajustements,
         alea_jour.derive("plan"),
         etat.historique_minutes,
+        etat.historique_sessions,
     )
-    etat.noter_budget(plan.minutes_totales)
+    etat.noter_budget(plan.minutes_totales, len(plan.sessions))
     quotas = CompteurQuotas(
         regles, alea_jour.derive("quotas"), jour=numero, historique=etat.quotas
     )
@@ -235,6 +249,7 @@ def derouler_journee(
     etat.stats_a_consulter = _a_consulter_ensuite(
         regles, etat.stats_a_consulter, placement, emises, consultations, medias, date_jour
     )
+    repetee = _noter_repartition_follows(regles, etat, sessions)
 
     return JourneeSimulee(
         etat.identifiant,
@@ -247,7 +262,36 @@ def derouler_journee(
         placement,
         tuple(publications),
         tuple(consultations),
+        repetee,
     )
+
+
+def _noter_repartition_follows(
+    regles: ReglesWarmup, etat: EtatCompte, sessions: list[SessionSimulee]
+) -> bool:
+    """Retient la part des abonnements par creneau, et dit si elle repete un jour recent.
+
+    Client : « jamais 3 abonnements juste sur la session du matin », lu comme une
+    contrainte `profil_different` sur la repartition. Elle n'est que mesuree ici :
+    la refuser demanderait un budget d'abonnements par session, qui n'existe pas
+    dans le modele de comportement. Un jour sans abonnement ne compte pas.
+    """
+    contrainte = contrainte_profil(regles, "repartition_follows_par_creneau")
+    if contrainte is None:
+        return False
+    noms = [creneau.nom for creneau in regles.creneaux_horaires]
+    comptes = dict.fromkeys(noms, 0)
+    for simulee in sessions:
+        for evenement in simulee.journal:
+            if evenement.issue is Issue.FAITE and evenement.libelle == ACTION_SUIVRE:
+                comptes[simulee.session.creneau] = comptes.get(simulee.session.creneau, 0) + 1
+    total = sum(comptes.values())
+    if total == 0:
+        return False
+    parts = [comptes[nom] / total for nom in noms]
+    repetee = not contrainte.respectee(parts, etat.historique_repartition_follows)
+    etat.noter_repartition_follows(parts)
+    return repetee
 
 
 def _noter_releves(

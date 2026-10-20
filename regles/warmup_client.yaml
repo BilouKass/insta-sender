@@ -545,8 +545,13 @@ contraintes:
     # alternance jour haut, jour bas (correlation -0,30 d'un jour au suivant)
     # et plafonnait a 0,3 la part de variance due au compte. Changee le 2026-09-17.
     - {cle: minutes_par_jour, mode: etendue_min, fenetre_jours: 2, ecart_min: 1.0}
-    - {cle: nb_sessions_jour, mode: ecart_min, fenetre_jours: 3, ecart_min: 1.0}
-    - {cle: follows_par_jour, mode: ecart_min, fenetre_jours: 3, ecart_min: 1.0}
+    # Appliquees depuis le 2026-10-20, en etendue_min comme les minutes : en
+    # ecart_min, sur deux a quatre sessions, la contrainte forcait une alternance
+    # (r1 mesure a -0,32) et ramenait la part de variance due au compte a 0,01.
+    # Lu comme : jamais trois jours de suite le meme nombre de sessions, ni le
+    # meme plafond d'abonnements.
+    - {cle: nb_sessions_jour, mode: etendue_min, fenetre_jours: 2, ecart_min: 1.0}
+    - {cle: follows_par_jour, mode: etendue_min, fenetre_jours: 2, ecart_min: 1.0}
     # Client : "jamais 3 abonnements juste sur la session du matin".
     - {cle: repartition_follows_par_creneau, mode: profil_different, fenetre_jours: 2, ecart_min: 0.35}
 

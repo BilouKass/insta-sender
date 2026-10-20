@@ -802,9 +802,13 @@ SQLite en mode WAL. Migrations en fichiers SQL numérotés, avec une table de ve
 pas encore écrit dans le code : il reste la cible.
 
 Ce qui existe au 2026-09-17 : `persistance/depot.py` enregistre un fichier JSON par compte, la forme
-exacte de `EtatCompte.vers_dict()`, derrière l'interface `DepotComptes` (décision Q13). SQLite viendra
-derrière la même interface. Le contenu de l'état fixe déjà ce que le schéma devra porter, et impose
-trois retouches par rapport au schéma ci-dessous, signalées en commentaire dans les tables concernées :
+exacte de `EtatCompte.vers_dict()`, derrière l'interface `DepotComptes` (décision Q13). SQLite est
+écrit depuis le 2026-10-20 derrière la même interface, `persistance/sqlite.py`, avec les migrations
+numérotées de `persistance/migrations.py` ; ses tables `compte`, `tirage_historique`, `quota_consomme`,
+`quota_plafond` et `quota_reprise` appliquent les trois retouches ci-dessous. Le reste du schéma
+ci-dessous reste une cible pour l'organisateur. Le contenu de l'état fixe déjà ce que le schéma devra
+porter, et impose trois retouches par rapport au schéma ci-dessous, signalées en commentaire dans les
+tables concernées :
 
 - `compte` devra stocker le profil (`facteurs`, `bruits`, `jour_rupture`, `version_regles`) et
   l'humeur du jour, en JSON dans la ligne ou dans une table dédiée. Aujourd'hui `graine` et
@@ -1088,7 +1092,11 @@ stockées telles quelles.
 
 ## 4. Ligne de commande
 
-Aucune de ces commandes n'est encore écrite dans le code.
+Écrites le 2026-10-20 dans `insta_sender/interface/cli.py` : `regles valider`, `regles schema`,
+`simuler`, `compte lister`, `compte etat`. Les commandes d'appareil, de session, de flotte et de
+corpus restent à écrire avec leurs chantiers. Codes d'erreur en place : `regles.structure`,
+`regles.semantique`, `fichier.introuvable`, `compte.inconnu`, `parametres.invalides`, `argument`,
+`interrompu`, `interne`.
 
 Sortie JSON sur la sortie standard, journaux structurés sur l'erreur standard. Enveloppe unique :
 

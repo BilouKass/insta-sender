@@ -30,12 +30,14 @@ budget, et lui seul.
 from __future__ import annotations
 
 import math
+from collections.abc import Sequence
 from dataclasses import dataclass
 
 from insta_sender.comportement.aleatoire import Aleatoire
 from insta_sender.comportement.contraintes import (
     ContrainteEcartMin,
     ContrainteEtendueMin,
+    ContrainteProfilDifferent,
     ContrainteScalaire,
     ResultatTirage,
     tirer_sous_contrainte,
@@ -72,7 +74,10 @@ class JourPlanifie:
     minutes_totales: float
     sessions: tuple[SessionPlanifiee, ...]
     contrainte_relachee: bool
+    """La non-repetition du budget de minutes n'a pas pu etre tenue."""
     placement_relache: bool
+    contrainte_sessions_relachee: bool = False
+    """La non-repetition du nombre de sessions n'a pas pu etre tenue."""
 
 
 def _en_minutes(horloge: str) -> float:
@@ -95,6 +100,7 @@ def planifier_journee(
     ajustements: AjustementsJour,
     alea: Aleatoire,
     historique_minutes: list[float],
+    historique_sessions: Sequence[int] = (),
 ) -> JourPlanifie:
     """Construit le decoupage d'une journee pour un compte donne.
 
@@ -124,7 +130,20 @@ def planifier_journee(
         minutes, relachee = loi_minutes.tirer(alea.derive("minutes")), False
 
     loi_nombre = ajustements.loi(regles, plan.nb_sessions)
-    nombre = max(1, loi_nombre.tirer_entier(alea.derive("nombre")))
+    contrainte_sessions = contrainte_scalaire(regles, "nb_sessions_jour")
+    sessions_relachee = False
+    if contrainte_sessions is not None:
+        tirage_nombre = tirer_sous_contrainte(
+            loi_nombre,
+            alea.derive("nombre"),
+            contrainte_sessions,
+            [float(n) for n in historique_sessions],
+            entier=True,
+        )
+        nombre, sessions_relachee = int(tirage_nombre.valeur), tirage_nombre.contrainte_relachee
+    else:
+        nombre = loi_nombre.tirer_entier(alea.derive("nombre"))
+    nombre = max(1, nombre)
     plancher = min(plan.duree_minimale_session_min / minutes, 0.95 / nombre)
     parts = plan.repartition.tirer_parts(alea.derive("parts"), nombre, part_minimale=plancher)
     durees = [minutes * part for part in parts]
@@ -143,17 +162,33 @@ def planifier_journee(
         sessions=tuple(sessions),
         contrainte_relachee=relachee,
         placement_relache=placement_relache,
+        contrainte_sessions_relachee=sessions_relachee,
     )
 
 
-def _contrainte_minutes(regles: ReglesWarmup) -> ContrainteScalaire | None:
-    """Retrouve la contrainte de non-repetition portant sur le budget quotidien."""
+def contrainte_scalaire(
+    regles: ReglesWarmup, cle: str
+) -> ContrainteEtendueMin | ContrainteEcartMin | None:
+    """La contrainte de non-repetition scalaire declaree pour cette cle, s'il y en a une."""
     for declaration in regles.contraintes.non_repetition:
-        if declaration.cle == "minutes_par_jour" and isinstance(
+        if declaration.cle == cle and isinstance(
             declaration, ContrainteEtendueMin | ContrainteEcartMin
         ):
             return declaration
     return None
+
+
+def contrainte_profil(regles: ReglesWarmup, cle: str) -> ContrainteProfilDifferent | None:
+    """La contrainte de repartition declaree pour cette cle, s'il y en a une."""
+    for declaration in regles.contraintes.non_repetition:
+        if declaration.cle == cle and isinstance(declaration, ContrainteProfilDifferent):
+            return declaration
+    return None
+
+
+def _contrainte_minutes(regles: ReglesWarmup) -> ContrainteScalaire | None:
+    """Retrouve la contrainte de non-repetition portant sur le budget quotidien."""
+    return contrainte_scalaire(regles, "minutes_par_jour")
 
 
 def _placer(

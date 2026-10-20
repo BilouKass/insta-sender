@@ -271,9 +271,16 @@ insta_sender/
                     du jour de l'iPhone iRemotech
                     variabilite.py, ce qui distingue un compte et
                     relie ses journees
+                    rapport_simulation.py, des milliers de comptes
+                    en parallele : moyennes par jour, histogrammes,
+                    contraintes relachees, cout
   persistance/      depot.py, interface DepotComptes et     [ecrit]
                     DepotFichiers, un JSON par compte ;
-                    SQLite derriere la meme interface       [a venir]
+                    sqlite.py et migrations.py, SQLite en WAL
+                    derriere la meme interface, migrations
+                    numerotees et table version_schema
+  configuration/    parametres INSTA_* lus dans l'environnement [ecrit]
+                    et le .env de la racine ; journal JSON structlog
   contenu/          bibliotheque, registre JSON, moulinette [ecrit]
                     et publicateur simules, choix de la source
   action/           catalogue metier                        [a venir]
@@ -283,16 +290,18 @@ insta_sender/
   geste/            trajectoires, pilote pointeur           [a venir]
   transport/        client iRemotech REST + WebSocket       [a venir]
   orchestration/    planificateur, budget, incidents        [a venir]
-  interface/        ligne de commande a sortie JSON         [a venir]
+  interface/        cli.py, la ligne de commande `insta` a  [ecrit]
+                    sortie JSON : regles valider, regles schema,
+                    simuler, compte lister, compte etat
 
 regles/             warmup_client.yaml, le protocole J0-J11 encode
                     schema_regles.json, genere pour l'autocompletion
 tests/              dont conftest.py, test_architecture.py, test_conformite_protocole.py,
-                    test_personnalite.py, test_persistance.py, test_variabilite.py,
-                    test_publication.py, test_contenu.py, test_cout.py
-                    et test_demonstrateur.py
-outils/             demonstration_journee.py, mesure_variabilite.py, maj_schema.py,
-                    sonde_appareil.sh (sonde Android de la phase GeeLark, historique)
+                    test_personnalite.py, test_persistance.py, test_sqlite.py,
+                    test_variabilite.py, test_non_repetition.py, test_publication.py,
+                    test_contenu.py, test_cout.py, test_rapport_simulation.py,
+                    test_cli.py et test_demonstrateur.py
+outils/             demonstration_journee.py, mesure_variabilite.py, maj_schema.py
 documentation/      cadrage, decisions, conception, feuille de route
 ```
 
@@ -325,9 +334,24 @@ que le fil de session diffuse le pointeur. Attention, le forfait du jour est par
 
 ```bash
 uv sync
-uv run pytest                    # 303 tests
+uv run pytest                    # 332 tests
 uv run python outils/demonstration_journee.py --jours 0,3,4
 ```
+
+La ligne de commande `insta` sort du JSON sur la sortie standard et ses journaux sur l'erreur
+standard ; ses paramètres se lisent dans l'environnement ou un `.env` à la racine, préfixe `INSTA_`
+(`INSTA_DOSSIER_DONNEES`, `INSTA_REGLES`, `INSTA_DEPOT` valant `json` ou `sqlite`).
+
+```bash
+uv run insta regles valider                                   # structure, semantique, expressions
+uv run insta regles schema --sortie regles/schema_regles.json
+uv run insta simuler --comptes 10000 --jours 0-11 --rapport donnees/rapports/dix_mille.json
+uv run insta compte lister
+uv run insta compte etat <identifiant>
+```
+
+`simuler` déroule la flotte en parallèle, un compte par tâche, et écrit le rapport en JSON et en
+texte : moyennes par jour du protocole, histogrammes, contraintes relâchées, coût iRemotech.
 
 Le démonstrateur déroule des journées entières du protocole, session par session et action par action,
 sans téléphone et sans coût. Il affiche d'abord le profil du compte, tiré une fois de sa graine : ses
@@ -456,7 +480,7 @@ uv run python outils/maj_schema.py --verifier   # regles/schema_regles.json suit
 
 | Version | Contenu | État |
 |---|---|---|
-| V1 | moteur de programme et simulateur, sans téléphone, personnalité et état persistant par compte | **fait**, sauf ligne de commande, dépôt SQLite (le dépôt JSON par fichier est écrit), contraintes de non-répétition autres que les minutes, simulateur à dix mille comptes et histogrammes. Publication simulée écrite le 2026-09-21 |
+| V1 | moteur de programme et simulateur, sans téléphone, personnalité et état persistant par compte | **fait**, fermé le 2026-10-20 (chantier C1) : ligne de commande, dépôt SQLite, contraintes de non-répétition sur le nombre de sessions et le plafond d'abonnements, répartition des abonnements mesurée, simulateur à dix mille comptes avec histogrammes. Publication simulée écrite le 2026-09-21 |
 | V0 | client iRemotech, sonde d'un mois : clé, appareils, capture, tap, latence, cadence du flux, curseur | en attente du premier iPhone iRemotech |
 | V2 | perception sur image seule et premier contact réel | à venir |
 | V3 | engagement complet | à venir |

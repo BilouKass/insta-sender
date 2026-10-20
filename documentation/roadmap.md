@@ -173,15 +173,17 @@ minute. Et les contradictions de son protocole sortent ici.
 non-répétition, le plancher de durée de session, la probabilité d'abonnement et le cumul du temps de
 visionnage. Détail en section 7 de `conception/format_regles.md`.
 
-**Reste à faire dans V1** :
+**V1 fermée le 2026-10-20**, chantier C1 de `roadmap_technique.md` :
 
-- la ligne de commande, `insta_sender/interface/` ;
-- le dépôt SQLite dans `insta_sender/persistance/`, derrière l'interface `DepotComptes` que le dépôt
-  JSON par fichier implémente déjà. Il viendra avec l'organisateur, décision Q13 ;
-- les contraintes de non-répétition restantes, sur le nombre de sessions, les abonnements par jour et
-  la répartition des abonnements par créneau. Elles sont déclarées et validées au chargement, pas
-  appliquées par le moteur ;
-- le simulateur à dix mille comptes et ses histogrammes.
+- la ligne de commande `insta`, `insta_sender/interface/cli.py` : `regles valider`, `regles schema`,
+  `simuler`, `compte lister`, `compte etat` ;
+- le dépôt SQLite, `insta_sender/persistance/sqlite.py`, derrière `DepotComptes`, migrations
+  numérotées ; un compte repris depuis SQLite déroule la même suite qu'un compte simulé d'une traite ;
+- les contraintes de non-répétition sur le nombre de sessions et le plafond d'abonnements, appliquées
+  en `etendue_min` ; la répartition des abonnements par créneau est mesurée, pas refusée, voir
+  `decisions.md` ;
+- le simulateur à dix mille comptes, `insta_sender/simulation/rapport_simulation.py`, avec ses
+  histogrammes et le compte des contraintes relâchées.
 
 ---
 

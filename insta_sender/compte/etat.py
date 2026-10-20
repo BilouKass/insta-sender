@@ -111,10 +111,25 @@ class EtatCompte:
     """Publications de la derniere session d'un jour : leurs stats se lisent dans la
     premiere session du jour suivant."""
 
-    def noter_budget(self, minutes: float) -> None:
-        """Retient le budget du jour, en oubliant les plus anciens."""
+    historique_sessions: list[int] = field(default_factory=list)
+    """Nombre de sessions des derniers jours, pour la contrainte `nb_sessions_jour`."""
+    historique_repartition_follows: list[list[float]] = field(default_factory=list)
+    """Part des abonnements par creneau, un vecteur par jour qui en a eu, pour la
+    contrainte `repartition_follows_par_creneau`."""
+
+    def noter_budget(self, minutes: float, sessions: int | None = None) -> None:
+        """Retient le budget du jour et son nombre de sessions, en oubliant les plus anciens."""
         self.historique_minutes.append(minutes)
         del self.historique_minutes[:-JOURS_HISTORIQUE_MINUTES]
+        if sessions is not None:
+            self.historique_sessions.append(sessions)
+            del self.historique_sessions[:-JOURS_HISTORIQUE_MINUTES]
+
+    def noter_repartition_follows(self, parts: list[float]) -> None:
+        """Retient la repartition des abonnements du jour par creneau, s'il y en a eu."""
+        if parts and sum(parts) > 0:
+            self.historique_repartition_follows.append(parts)
+            del self.historique_repartition_follows[:-JOURS_HISTORIQUE_MINUTES]
 
     def vers_dict(self) -> dict[str, Any]:
         """Forme JSON complete, relue par `depuis_dict`."""
@@ -134,6 +149,10 @@ class EtatCompte:
             "derniere_date": self.derniere_date.isoformat() if self.derniere_date else None,
             "signature_publications": self.signature_publications,
             "stats_a_consulter": [p.vers_dict() for p in self.stats_a_consulter],
+            "historique_sessions": list(self.historique_sessions),
+            "historique_repartition_follows": [
+                list(parts) for parts in self.historique_repartition_follows
+            ],
         }
 
     @classmethod
@@ -164,6 +183,12 @@ class EtatCompte:
             stats_a_consulter=[
                 PublicationAConsulter.depuis_dict(p)
                 for p in donnees.get("stats_a_consulter", [])
+            ],
+            # Absents des etats enregistres avant le 2026-10-20.
+            historique_sessions=[int(n) for n in donnees.get("historique_sessions", [])],
+            historique_repartition_follows=[
+                [float(part) for part in parts]
+                for parts in donnees.get("historique_repartition_follows", [])
             ],
         )
 

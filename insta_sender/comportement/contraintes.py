@@ -198,6 +198,7 @@ def tirer_sous_contrainte(
     contrainte: ContrainteScalaire,
     historique: Sequence[float],
     tentatives: int = _TENTATIVES_PAR_DEFAUT,
+    entier: bool = False,
 ) -> ResultatTirage:
     """Tire dans la loi jusqu'a satisfaire la contrainte, avec repli borne.
 
@@ -207,20 +208,26 @@ def tirer_sous_contrainte(
         contrainte: la regle de non-repetition, en mode etendue_min ou ecart_min.
         historique: les valeurs precedentes, de la plus ancienne a la plus recente.
         tentatives: borne dure sur le nombre de rejets.
+        entier: tirer par `tirer_entier`, pour un nombre de sessions ou un plafond
+            de quota ; la valeur rendue est alors entiere, portee par un float.
 
     Returns:
         Un `ResultatTirage`. Si `contrainte_relachee` vaut True, la valeur retenue
         est celle qui s'ecartait le plus de l'historique parmi les candidats testes.
         Ce cas doit etre journalise, il signale une contrainte trop serree pour la loi.
     """
+
+    def tirer() -> float:
+        return float(loi.tirer_entier(alea)) if entier else loi.tirer(alea)
+
     if not historique:
-        return ResultatTirage(loi.tirer(alea), tentatives=1, contrainte_relachee=False)
+        return ResultatTirage(tirer(), tentatives=1, contrainte_relachee=False)
 
     meilleur_candidat = None
     meilleure_distance = -1.0
 
     for numero in range(1, tentatives + 1):
-        candidat = loi.tirer(alea)
+        candidat = tirer()
         if contrainte.respectee(candidat, historique):
             return ResultatTirage(candidat, tentatives=numero, contrainte_relachee=False)
         distance = contrainte.distance(candidat, historique)

@@ -152,6 +152,9 @@ class RapportSimulation:
                 "actions_hors_forfait": self.cout.actions_hors_forfait,
                 "trames_hors_forfait": self.cout.trames_hors_forfait,
                 "prix_jour_usd": round(self.cout.prix_jour_usd, 4),
+                "prix_mille_actions_usd": self.cout.prix_mille_actions_usd,
+                "cout_loyer_usd": round(self.cout.cout_loyer_usd, 2),
+                "cout_depassement_usd": round(self.cout.cout_depassement_usd, 2),
                 "cout_usd": round(self.cout.cout_usd, 2),
             },
         }
@@ -382,9 +385,14 @@ def rendre_texte(rapport: RapportSimulation, largeur_barre: int = 40) -> str:
     hors = f"{cout.actions_hors_forfait} actions, {cout.trames_hors_forfait} trames"
     lignes.append(f"  {'hors forfait':<28} {hors if cout.forfait_depasse else 'aucun':>10}")
     lignes.append(
-        f"  {'loyer':<28} {cout.cout_usd:>10.2f} $"
+        f"  {'loyer':<28} {cout.cout_loyer_usd:>10.2f} $"
         f"   ({cout.jours} comptes-jours a {cout.prix_jour_usd:.3f} $)"
     )
+    lignes.append(
+        f"  {'depassement':<28} {cout.cout_depassement_usd:>10.2f} $"
+        f"   ({cout.actions_hors_forfait} actions a {cout.prix_mille_actions_usd:.2f} $ / 1000)"
+    )
+    lignes.append(f"  {'prix de revient':<28} {cout.cout_usd:>10.2f} $")
     return "\n".join(lignes) + "\n"
 
 

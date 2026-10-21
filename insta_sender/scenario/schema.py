@@ -673,6 +673,9 @@ class Facturation(Base):
     trames_incluses_par_jour: int = Field(ge=0, default=72_000)
     trames_par_seconde: float = Field(ge=0, default=2.0)
     """Cadence supposee du flux pendant une session ; a mesurer par sonde."""
+    prix_mille_actions_usd: float = Field(ge=0, default=0.0)
+    """Facturation a l'usage des actions au-dela du forfait du jour, par millier :
+    0,10 $ d'apres Baptiste le 2026-10-21, iRemotech ne le publiant pas."""
 
     @property
     def remise_volume(self) -> float:

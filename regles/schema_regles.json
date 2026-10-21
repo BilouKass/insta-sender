@@ -1473,6 +1473,12 @@
           "minimum": 0,
           "title": "Trames Par Seconde",
           "type": "number"
+        },
+        "prix_mille_actions_usd": {
+          "default": 0.0,
+          "minimum": 0,
+          "title": "Prix Mille Actions Usd",
+          "type": "number"
         }
       },
       "required": [

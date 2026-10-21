@@ -65,9 +65,17 @@ def test_le_loyer_est_le_meme_chaque_jour(
 ) -> None:
     """Le temps d'activite ne coute rien de plus : un jour charge vaut un jour de repos."""
     assert regles.facturation is not None
-    prix = {estimer_cout(j, regles.facturation).cout_usd for j in journees}
+    prix = {estimer_cout(j, regles.facturation).cout_loyer_usd for j in journees}
     assert len(prix) == 1
     assert prix.pop() == pytest.approx(50.0 / 30.0)
+
+
+def test_le_depassement_se_paie_au_millier_d_actions() -> None:
+    journee = CoutJournee(1, 3, 20.0, 0.0, 0.0, 640, 2700, 140, 0, 50.0 / 30.0, 0.10)
+    assert journee.cout_depassement_usd == pytest.approx(0.014)
+    assert journee.cout_usd == pytest.approx(50.0 / 30.0 + 0.014)
+    sans = CoutJournee(1, 3, 20.0, 0.0, 0.0, 300, 2700, 0, 0, 50.0 / 30.0, 0.10)
+    assert sans.cout_usd == pytest.approx(sans.cout_loyer_usd)
 
 
 def test_une_journee_consomme_des_actions_et_des_trames_dans_le_forfait(

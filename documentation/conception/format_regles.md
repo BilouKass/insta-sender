@@ -326,6 +326,7 @@ facturation:
   actions_incluses_par_jour: 500             # forfait du jour, remis a zero a minuit UTC
   trames_incluses_par_jour: 72000
   trames_par_seconde: 2.0                    # cadence du flux supposee, a sonder
+  prix_mille_actions_usd: 0.10               # au-dela du forfait, d'apres Baptiste le 2026-10-21
 ```
 
 `facturation` est la dix-neuvième section. Elle ne change aucun comportement : elle sert à

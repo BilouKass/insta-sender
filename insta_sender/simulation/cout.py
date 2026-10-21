@@ -54,6 +54,8 @@ class CoutJournee:
     trames_hors_forfait: int = 0
     prix_jour_usd: float = 0.0
     """La part de loyer d'un compte pour une journee."""
+    prix_mille_actions_usd: float = 0.0
+    """Le prix d'un millier d'actions au-dela du forfait du jour."""
 
     @property
     def minutes_occupation(self) -> float:
@@ -63,9 +65,19 @@ class CoutJournee:
         )
 
     @property
-    def cout_usd(self) -> float:
-        """Le loyer des journees cumulees. Le forfait depasse n'a pas de prix connu."""
+    def cout_loyer_usd(self) -> float:
+        """Le loyer des journees cumulees, du quel que soit l'usage."""
         return self.jours * self.prix_jour_usd
+
+    @property
+    def cout_depassement_usd(self) -> float:
+        """Les actions au-dela du forfait, facturees a l'usage. Les trames n'ont pas de prix."""
+        return self.actions_hors_forfait / 1000.0 * self.prix_mille_actions_usd
+
+    @property
+    def cout_usd(self) -> float:
+        """Le prix de revient : loyer plus depassement."""
+        return self.cout_loyer_usd + self.cout_depassement_usd
 
     @property
     def forfait_depasse(self) -> bool:
@@ -76,8 +88,11 @@ class CoutJournee:
 def estimer_cout(journee: JourneeSimulee, facturation: Facturation) -> CoutJournee:
     """Le cout d'une journee simulee. Un jour de repos paie son loyer sans rien occuper."""
     prix_jour = facturation.prix_jour_par_compte_usd
+    prix_actions = facturation.prix_mille_actions_usd
     if journee.plan is None:
-        return CoutJournee(jours=1, prix_jour_usd=prix_jour)
+        return CoutJournee(
+            jours=1, prix_jour_usd=prix_jour, prix_mille_actions_usd=prix_actions
+        )
     depassement = 0.0
     actions = 0
     for simulee in journee.sessions:
@@ -103,6 +118,7 @@ def estimer_cout(journee: JourneeSimulee, facturation: Facturation) -> CoutJourn
         actions_hors_forfait=max(0, actions - facturation.actions_incluses_par_jour),
         trames_hors_forfait=max(0, trames - facturation.trames_incluses_par_jour),
         prix_jour_usd=prix_jour,
+        prix_mille_actions_usd=prix_actions,
     )
 
 
@@ -122,5 +138,6 @@ def cumuler(couts: Iterable[CoutJournee]) -> CoutJournee:
             actions_hors_forfait=total.actions_hors_forfait + cout.actions_hors_forfait,
             trames_hors_forfait=total.trames_hors_forfait + cout.trames_hors_forfait,
             prix_jour_usd=cout.prix_jour_usd,
+            prix_mille_actions_usd=cout.prix_mille_actions_usd,
         )
     return total

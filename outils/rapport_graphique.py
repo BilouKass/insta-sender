@@ -8,8 +8,8 @@ Trois figures, ecrites a cote du JSON sauf `--sortie` :
     <nom>_moyennes.png       les moyennes par jour du protocole, une grandeur par panneau
     <nom>_histogrammes.png   les distributions sur tous les comptes-jours
     <nom>_forfait.png        ce qu'un compte-jour consomme du forfait de l'iPhone, et le loyer
-    <nom>_couts.png          les trois tarifications iRemotech par compte et par mois : loyer
-                             public, depassement du forfait et jetons a prix non publies
+    <nom>_couts.png          le prix de revient : loyer public et depassement du forfait au prix
+                             connu, de un a dix comptes par iPhone, flotte jusqu'a dix mille
 
 Demande l'extra `rapport` : `uv sync --extra rapport`. Une seule teinte par figure,
 marques fines, pas de double axe ; les bornes du client sont tracees en pointille
@@ -291,15 +291,40 @@ def _depassement_par_iphone_jour(
     return esperance, probabilite
 
 
-def figure_couts(rapport: dict[str, Any]) -> plt.Figure:
-    """Les trois tarifications d'iRemotech, par compte et par mois.
+PRIX_MILLE_ACTIONS_PAR_DEFAUT = 0.10
+"""Prix du depassement par millier d'actions, si le rapport ne le porte pas."""
+REMISES_VOLUME = ((100, 0.20), (50, 0.15), (25, 0.10), (10, 0.05))
+COMPTES_PAR_IPHONE = tuple(range(1, 11))
+FLOTTES = (10, 25, 50, 100, 200, 500, 1000, 2000, 5000, 10000)
 
-    Le loyer est public. Le depassement du forfait et les jetons du warm-up
-    iRemotech se facturent a des prix non publies : ils sont traces en fonction
-    de ce prix, pour lire ce que chaque hypothese couterait.
+
+def _remise(iphones: int) -> float:
+    return next((remise for seuil, remise in REMISES_VOLUME if iphones >= seuil), 0.0)
+
+
+def figure_couts(rapport: dict[str, Any]) -> plt.Figure:
+    """Le prix de revient iRemotech : loyer public, plus depassement du forfait au prix connu.
+
+    De un a dix comptes par iPhone : ce que le forfait du jour laisse passer, ce
+    que le depassement coute, le prix de revient d'un compte, puis celui d'une
+    flotte jusqu'a dix mille comptes, remises de volume comprises.
     """
-    figure, axes = plt.subplots(2, 2, figsize=(12, 8.5), constrained_layout=True)
-    loyer, depassement, cout_depassement, jetons = axes.flat
+    prix_actions = (
+        rapport["cout"].get("prix_mille_actions_usd") or PRIX_MILLE_ACTIONS_PAR_DEFAUT
+    )
+    centres, probabilites = _distribution_actions(rapport)
+    comptes = list(COMPTES_PAR_IPHONE)
+    depassements: list[float] = []
+    parts_jours: list[float] = []
+    for k in comptes:
+        esperance, probabilite = _depassement_par_iphone_jour(centres, probabilites, k)
+        depassements.append(esperance * JOURS_PAR_MOIS)
+        parts_jours.append(probabilite)
+    loyers = [50.0 / k for k in comptes]
+    surcouts = [d / 1000 * prix_actions / k for d, k in zip(depassements, comptes, strict=True)]
+
+    figure, axes = plt.subplots(2, 2, figsize=(13, 9), constrained_layout=True)
+    loyer, forfait, revient, flotte = axes.flat
 
     noms = [nom for nom, _ in LOYER_PAR_CONFIGURATION]
     valeurs = [valeur for _, valeur in LOYER_PAR_CONFIGURATION]
@@ -308,168 +333,81 @@ def figure_couts(rapport: dict[str, Any]) -> plt.Figure:
         loyer.text(valeur, rang, f" {valeur:.1f} $", va="center", color=ENCRE, fontsize=8)
     loyer.invert_yaxis()
     loyer.set_xlim(0, max(valeurs) * 1.2)
-    loyer.set_title("1. Loyer de l'iPhone, par compte et par mois (grille publique)")
+    loyer.set_title("1. Loyer de l'iPhone par compte et par mois, grille publique")
     loyer.tick_params(axis="y", labelsize=8)
 
-    centres, probabilites = _distribution_actions(rapport)
-    comptes_par_iphone = [1, 2, 3, 4]
-    esperances: list[float] = []
-    for k in comptes_par_iphone:
-        esperance, probabilite = _depassement_par_iphone_jour(centres, probabilites, k)
-        esperances.append(esperance * JOURS_PAR_MOIS)
-        depassement.text(
-            k,
-            esperance * JOURS_PAR_MOIS,
-            f" {100 * probabilite:.0f} % des jours",
-            ha="center",
-            va="bottom",
-            color=ENCRE,
-            fontsize=8,
+    forfait.bar(comptes, depassements, color=TEINTE, width=0.7, linewidth=0)
+    for k, d, part in zip(comptes, depassements, parts_jours, strict=True):
+        forfait.text(
+            k, d, f"{100 * part:.0f} %", ha="center", va="bottom", color=ENCRE, fontsize=8
         )
-    depassement.bar(comptes_par_iphone, esperances, color=TEINTE, width=0.5, linewidth=0)
-    depassement.set_xticks(comptes_par_iphone)
-    depassement.set_xlabel("comptes par iPhone")
-    depassement.set_ylabel("actions au-dela des 500 du jour, par iPhone-mois")
-    depassement.set_ylim(0, max(esperances) * 1.25 or 1)
-    depassement.set_title("2. Forfait du jour : actions facturees a l'usage, par iPhone-mois")
+    forfait.set_xticks(comptes)
+    forfait.set_xlabel("comptes par iPhone")
+    forfait.set_ylabel("actions au-dela des 500 du jour, par iPhone-mois")
+    forfait.set_ylim(0, max(depassements) * 1.15 or 1)
+    forfait.set_title("2. Depassement du forfait du jour, et part des jours qui le depassent")
 
-    prix = [x * 0.5 for x in range(0, 41)]
-    for k, esperance in zip(comptes_par_iphone, esperances, strict=True):
-        couts = [esperance / 1000 * x / k for x in prix]
-        cout_depassement.plot(prix, couts, linewidth=2, label=f"{k} compte(s) par iPhone")
-        cout_depassement.text(
-            prix[-1], couts[-1], f" {k}", va="center", color=ENCRE, fontsize=8
-        )
-    cout_depassement.legend(fontsize=8, frameon=False)
-    cout_depassement.set_xlabel(
-        "prix suppose du depassement, $ pour 1 000 actions (non publie)"
-    )
-    cout_depassement.set_ylabel("$ par compte et par mois")
-    cout_depassement.set_title("2 bis. Ce que le depassement couterait, par compte-mois")
-
-    cout = rapport["cout"]
-    minutes_par_compte_mois = cout["minutes_occupation"] / cout["jours"] * JOURS_PAR_MOIS
-    jetons_par_compte_mois = minutes_par_compte_mois * 12_000
-    prix_million = [x * 0.25 for x in range(0, 41)]
-    jetons.plot(
-        prix_million,
-        [jetons_par_compte_mois / 1e6 * x for x in prix_million],
-        color=TEINTE,
-        linewidth=2,
-    )
-    jetons.axhline(50.0, color=GRIS, linewidth=1, linestyle="--")
-    jetons.text(
-        prix_million[-1],
-        50.0,
-        "loyer d'un iPhone ",
-        ha="right",
-        va="bottom",
-        color=GRIS,
-        fontsize=8,
-    )
-    jetons.set_xlabel("prix suppose du million de jetons, $ (non publie)")
-    jetons.set_ylabel("$ par compte et par mois")
-    jetons.set_title(
-        f"3. Jetons du warm-up iRemotech ({minutes_par_compte_mois:.0f} min/mois, 12 000/min)"
-    )
-    figure.suptitle(
-        "Les trois tarifications iRemotech, par compte et par mois : seule la premiere est"
-        " publiee, les deux autres sont tracees en fonction de leur prix inconnu",
-        fontsize=11,
-    )
-    return figure
-
-
-PRIX_MILLE_ACTIONS_PAR_DEFAUT = 0.10
-REMISES_VOLUME = ((100, 0.20), (50, 0.15), (25, 0.10), (10, 0.05))
-
-
-def _remise(iphones: int) -> float:
-    return next((remise for seuil, remise in REMISES_VOLUME if iphones >= seuil), 0.0)
-
-
-def figure_prix_de_revient(rapport: dict[str, Any]) -> plt.Figure:
-    """Loyer plus depassement du forfait, au prix donne : par compte-mois, puis par flotte."""
-    prix_actions = (
-        rapport["cout"].get("prix_mille_actions_usd") or PRIX_MILLE_ACTIONS_PAR_DEFAUT
-    )
-    centres, probabilites = _distribution_actions(rapport)
-    comptes_par_iphone = list(range(1, 11))
-    depassements = [
-        _depassement_par_iphone_jour(centres, probabilites, k)[0] * JOURS_PAR_MOIS
-        for k in comptes_par_iphone
-    ]
-    figure, (gauche, droite) = plt.subplots(1, 2, figsize=(13, 5), constrained_layout=True)
-
-    loyers = [50.0 / k for k in comptes_par_iphone]
-    surcouts = [
-        d / 1000 * prix_actions / k
-        for d, k in zip(depassements, comptes_par_iphone, strict=True)
-    ]
-    gauche.bar(comptes_par_iphone, loyers, color=TEINTE, width=0.7, linewidth=0, label="loyer")
-    gauche.bar(
-        comptes_par_iphone,
+    revient.bar(comptes, loyers, color=TEINTE, width=0.7, linewidth=0, label="loyer")
+    revient.bar(
+        comptes,
         surcouts,
         bottom=loyers,
         color="#eb6834",
         width=0.7,
         linewidth=0,
-        label=f"depassement a {prix_actions:.2f} $ le millier",
+        label=f"depassement a {prix_actions:.2f} \\$ le millier d'actions",
     )
-    for k, loyer, surcout in zip(comptes_par_iphone, loyers, surcouts, strict=True):
-        gauche.text(
+    for k, base, sup in zip(comptes, loyers, surcouts, strict=True):
+        revient.text(
             k,
-            loyer + surcout,
-            f"{loyer + surcout:.1f}",
+            base + sup,
+            f"{base + sup:.1f}",
             ha="center",
             va="bottom",
             color=ENCRE,
             fontsize=8,
         )
-    gauche.set_xticks(comptes_par_iphone)
-    gauche.set_xlabel("comptes par iPhone")
-    gauche.set_ylabel("$ par compte et par mois")
-    gauche.set_ylim(0, 60)
-    gauche.legend(fontsize=8, frameon=False)
-    gauche.set_title("Prix de revient d'un compte par mois")
+    revient.set_xticks(comptes)
+    revient.set_xlabel("comptes par iPhone")
+    revient.set_ylabel("$ par compte et par mois")
+    revient.set_ylim(0, 60)
+    revient.legend(fontsize=8, frameon=False)
+    revient.set_title("3. Prix de revient d'un compte par mois")
 
-    flottes = [10, 25, 50, 100, 200, 500]
-    retenus = (1, 2, 3, 5, 10)
-    for k, depassement in zip(comptes_par_iphone, depassements, strict=True):
-        if k not in retenus:
+    for k, depassement in zip(comptes, depassements, strict=True):
+        if k not in (1, 2, 3, 5, 10):
             continue
         couts = []
-        for comptes in flottes:
-            iphones = math.ceil(comptes / k)
-            loyer = iphones * 50.0 * (1 - _remise(iphones))
-            couts.append(loyer + iphones * depassement / 1000 * prix_actions)
-        droite.plot(
-            flottes,
-            couts,
-            linewidth=2,
-            marker="o",
-            markersize=5,
-            label=f"{k} compte(s) par iPhone",
+        for taille in FLOTTES:
+            iphones = math.ceil(taille / k)
+            couts.append(
+                iphones * 50.0 * (1 - _remise(iphones))
+                + iphones * depassement / 1000 * prix_actions
+            )
+        flotte.plot(
+            FLOTTES, couts, linewidth=2, marker="o", markersize=4, label=f"{k} par iPhone"
         )
-        droite.text(
-            flottes[-1],
+        flotte.text(
+            FLOTTES[-1],
             couts[-1],
-            f" {couts[-1]:,.0f} $".replace(",", " "),
+            f" {_milliers(couts[-1])} $",
             va="center",
             color=ENCRE,
             fontsize=8,
         )
-    droite.set_xscale("log")
-    droite.set_xticks(flottes)
-    droite.set_xticklabels([str(f) for f in flottes])
-    droite.set_xlabel("comptes dans la flotte")
-    droite.set_ylabel("$ par mois, remises de volume comprises")
-    droite.set_ylim(bottom=0)
-    droite.legend(fontsize=8, frameon=False)
-    droite.set_title("Prix de revient mensuel d'une flotte")
+    flotte.set_xscale("log")
+    flotte.set_yscale("log")
+    flotte.set_xticks(FLOTTES)
+    flotte.set_xticklabels([_milliers(f) for f in FLOTTES], fontsize=8)
+    flotte.yaxis.set_major_formatter(lambda v, _: _milliers(v))
+    flotte.set_xlabel("comptes dans la flotte")
+    flotte.set_ylabel("$ par mois, remises de volume comprises")
+    flotte.legend(fontsize=8, frameon=False, title="comptes par iPhone", title_fontsize=8)
+    flotte.set_title("4. Prix de revient mensuel d'une flotte, jusqu'a dix mille comptes")
+
     figure.suptitle(
-        f"Prix de revient iRemotech : iPhone a 50 \\$ par mois plus {prix_actions:.2f} \\$"
-        " par millier d'actions au-dela des 500 du jour, Wi-Fi heberge",
+        f"Prix de revient iRemotech : iPhone a 50 \\$ par mois, Wi-Fi heberge, plus"
+        f" {prix_actions:.2f} \\$ par millier d'actions au-dela des 500 du jour",
         fontsize=11,
     )
     return figure
@@ -493,7 +431,6 @@ def principal() -> None:
         ("histogrammes", figure_histogrammes),
         ("forfait", figure_forfait),
         ("couts", figure_couts),
-        ("prix_de_revient", figure_prix_de_revient),
     ):
         figure = fabrique(rapport)
         chemin = dossier / f"{arguments.rapport.stem}_{suffixe}.png"

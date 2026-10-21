@@ -320,7 +320,6 @@ def figure_couts(rapport: dict[str, Any]) -> plt.Figure:
         esperance, probabilite = _depassement_par_iphone_jour(centres, probabilites, k)
         depassements.append(esperance * JOURS_PAR_MOIS)
         parts_jours.append(probabilite)
-    loyers = [50.0 / k for k in comptes]
     surcouts = [d / 1000 * prix_actions / k for d, k in zip(depassements, comptes, strict=True)]
 
     figure, axes = plt.subplots(2, 2, figsize=(13, 9), constrained_layout=True)
@@ -350,48 +349,51 @@ def figure_couts(rapport: dict[str, Any]) -> plt.Figure:
     forfait.set_ylim(0, max(depassements) * 1.15 or 1)
     forfait.set_title("2. Depassement du forfait du jour, et part des jours qui le depassent")
 
-    revient.bar(comptes, loyers, color=TEINTE, width=0.7, linewidth=0, label="loyer")
-    revient.bar(
-        comptes,
-        surcouts,
-        bottom=loyers,
-        color="#eb6834",
-        width=0.7,
-        linewidth=0,
-        label=f"depassement a {prix_actions:.2f} \\$ le millier d'actions",
+    # Un groupe de barres par nombre de comptes, une barre par palier de remise sur
+    # l'appareil, une seule teinte du clair au fonce : plein tarif de 1 a 9 iPhones,
+    # -5 % de 10 a 24, -10 % de 25 a 49, -15 % de 50 a 99, -20 % a partir de 100.
+    paliers = (
+        ("1 a 9 iPhones, plein tarif", 0.0, "#b5d3f3"),
+        ("10 a 24 : -5 %", 0.05, "#8ab8ea"),
+        ("25 a 49 : -10 %", 0.10, "#5f9ce0"),
+        ("50 a 99 : -15 %", 0.15, "#2a78d6"),
+        ("100 et plus : -20 %", 0.20, "#1a4f93"),
     )
-    for k, base, sup in zip(comptes, loyers, surcouts, strict=True):
-        revient.text(
-            k,
-            base + sup,
-            f"{base + sup:.1f}",
-            ha="center",
-            va="bottom",
-            color=ENCRE,
-            fontsize=8,
+    largeur = 0.16
+    for rang, (nom, remise, couleur) in enumerate(paliers):
+        positions = [k + (rang - 2) * largeur for k in comptes]
+        bases = [50.0 * (1 - remise) / k for k in comptes]
+        revient.bar(positions, bases, color=couleur, width=largeur, linewidth=0, label=nom)
+        revient.bar(
+            positions,
+            surcouts,
+            bottom=bases,
+            color="#eb6834",
+            width=largeur,
+            linewidth=0,
+            label=(
+                f"depassement a {prix_actions:.2f} \\$ le millier d'actions"
+                if rang == 0
+                else None
+            ),
         )
-    # Les paliers de remise sur l'appareil : 1 a 9 iPhones plein tarif, -5 % de 10
-    # a 24, -10 % de 25 a 49, -15 % de 50 a 99, -20 % a partir de 100.
-    for seuil, remise, marqueur in (
-        (10, 0.05, "v"),
-        (25, 0.10, "s"),
-        (50, 0.15, "D"),
-        (100, 0.20, "^"),
-    ):
-        revient.plot(
-            comptes,
-            [50.0 * (1 - remise) / k + sup for k, sup in zip(comptes, surcouts, strict=True)],
-            linestyle="none",
-            marker=marqueur,
-            markersize=5,
-            color=GRIS,
-            label=f"des {seuil} iPhones : -{100 * remise:.0f} %",
-        )
+        if remise in (0.0, 0.20):
+            for position, base, sup in zip(positions, bases, surcouts, strict=True):
+                revient.text(
+                    position,
+                    base + sup,
+                    f"{base + sup:.1f}",
+                    ha="center",
+                    va="bottom",
+                    color=ENCRE,
+                    fontsize=6.5,
+                    rotation=90,
+                )
     revient.set_xticks(comptes)
     revient.set_xlabel("comptes par iPhone")
     revient.set_ylabel("$ par compte et par mois")
-    revient.set_ylim(0, 60)
-    revient.legend(fontsize=8, frameon=False, ncol=2)
+    revient.set_ylim(0, 62)
+    revient.legend(fontsize=7, frameon=False, ncol=2)
     revient.set_title("3. Prix de revient d'un compte par mois, par palier de remise")
 
     for k, depassement in zip(comptes, depassements, strict=True):

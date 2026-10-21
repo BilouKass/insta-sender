@@ -333,7 +333,10 @@ def figure_couts(rapport: dict[str, Any]) -> plt.Figure:
         loyer.text(valeur, rang, f" {valeur:.1f} $", va="center", color=ENCRE, fontsize=8)
     loyer.invert_yaxis()
     loyer.set_xlim(0, max(valeurs) * 1.2)
-    loyer.set_title("1. Loyer de l'iPhone par compte et par mois, grille publique")
+    loyer.set_title(
+        "1. Loyer par compte et par mois : 50 \\$ l'iPhone, -5 % des 10, -10 % des 25,"
+        " -15 % des 50, -20 % des 100"
+    )
     loyer.tick_params(axis="y", labelsize=8)
 
     forfait.bar(comptes, depassements, color=TEINTE, width=0.7, linewidth=0)
@@ -367,12 +370,29 @@ def figure_couts(rapport: dict[str, Any]) -> plt.Figure:
             color=ENCRE,
             fontsize=8,
         )
+    # Les paliers de remise sur l'appareil : 1 a 9 iPhones plein tarif, -5 % de 10
+    # a 24, -10 % de 25 a 49, -15 % de 50 a 99, -20 % a partir de 100.
+    for seuil, remise, marqueur in (
+        (10, 0.05, "v"),
+        (25, 0.10, "s"),
+        (50, 0.15, "D"),
+        (100, 0.20, "^"),
+    ):
+        revient.plot(
+            comptes,
+            [50.0 * (1 - remise) / k + sup for k, sup in zip(comptes, surcouts, strict=True)],
+            linestyle="none",
+            marker=marqueur,
+            markersize=5,
+            color=GRIS,
+            label=f"des {seuil} iPhones : -{100 * remise:.0f} %",
+        )
     revient.set_xticks(comptes)
     revient.set_xlabel("comptes par iPhone")
     revient.set_ylabel("$ par compte et par mois")
     revient.set_ylim(0, 60)
-    revient.legend(fontsize=8, frameon=False)
-    revient.set_title("3. Prix de revient d'un compte par mois")
+    revient.legend(fontsize=8, frameon=False, ncol=2)
+    revient.set_title("3. Prix de revient d'un compte par mois, par palier de remise")
 
     for k, depassement in zip(comptes, depassements, strict=True):
         if k not in (1, 2, 3, 5, 10):

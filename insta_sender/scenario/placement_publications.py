@@ -51,6 +51,7 @@ from collections import Counter, defaultdict
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import date
+from functools import lru_cache
 from graphlib import TopologicalSorter
 from itertools import pairwise
 from typing import Any
@@ -524,13 +525,10 @@ def _ordonner(
     """
     assert regles.publication is not None
     declares = regles.publication.types
-    graphe = {t: set(p.precede) for t, p in declares.items()}
-    presents = {types[i] for i in retenus}
-    contraints = [
-        t
-        for t in TopologicalSorter(graphe).static_order()
-        if t in presents and t in declares and declares[t].precede
-    ]
+    contraints = _types_contraints(
+        tuple((t, tuple(p.precede)) for t, p in declares.items()),
+        frozenset(types[i] for i in retenus),
+    )
 
     ordre = alea.melanger([i for i in retenus if types[i] not in contraints])
     for type_publication in contraints:
@@ -541,6 +539,26 @@ def _ordonner(
             )
             ordre.insert(alea.entier(0, premier), indice)
     return ordre
+
+
+@lru_cache(maxsize=256)
+def _types_contraints(
+    precedences: tuple[tuple[TypePublication, tuple[TypePublication, ...]], ...],
+    presents: frozenset[TypePublication],
+) -> tuple[TypePublication, ...]:
+    """Les types presents qui en precedent d'autres, dans l'ordre topologique.
+
+    Ne depend que des regles et des types du jour, pas du tirage : calcule une
+    fois par combinaison, au lieu d'une fois par candidat (soixante-dix par jour,
+    mesure le 2026-10-21).
+    """
+    graphe = {t: set(p) for t, p in precedences}
+    declares = dict(precedences)
+    return tuple(
+        t
+        for t in TopologicalSorter(graphe).static_order()
+        if t in presents and t in declares and declares[t]
+    )
 
 
 def _choisir_sessions(

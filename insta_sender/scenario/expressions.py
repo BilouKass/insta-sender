@@ -135,10 +135,13 @@ class ExpressionCompilee:
         une garde qui cite une variable non encore alimentee ne doit pas faire
         planter une session en cours, elle doit simplement ne pas se declencher.
         """
+        # Seules les variables de l'expression sont lues, et lues directement :
+        # parcourir tout le contexte a chaque garde coutait un dixieme d'une
+        # journee simulee (mesure le 2026-10-21). Memes valeurs, meme resultat.
         env: dict[str, Any] = {"__builtins__": {}}
-        env.update(dict.fromkeys(self.variables, 0))
-        env.update({cle: valeur for cle, valeur in contexte.items() if cle in self.variables})
-        env.update({"min": min, "max": max, "abs": abs})
+        for variable in self.variables:
+            env[variable] = contexte.get(variable, 0)
+        env["min"], env["max"], env["abs"] = min, max, abs
         if fonctions:
             env.update(fonctions)
         return eval(self._code, env)

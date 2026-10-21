@@ -140,16 +140,19 @@ changements avant chaque semaine de C0.
 
 *Prérequis : aucun. Effort : 2 semaines, entrelacées.*
 
-**Fait le 2026-10-20**, sauf un point de mesure. Ligne de commande, dépôt SQLite, deux contraintes
-appliquées en `etendue_min` et la troisième mesurée (voir `decisions.md`, lignes C1), simulateur de
-flotte. Acceptation : `insta simuler --comptes 10000 --jours 0-11 --processus 14` a tourné en
-**21 minutes** sur la machine de développement, seize cœurs logiques, 54 ms par compte-jour sur un
-cœur après optimisation de `Aleatoire.choisir` (91 ms avant). La cible des dix minutes n'est pas
-tenue : la parallélisation ne rend qu'un facteur cinq sur quatorze processus, et la moitié du temps
-d'une journée part dans `placer_publications`, qui construit environ soixante-dix candidats par jour.
-Prochain gain sans changer un tirage : ne construire le graphe d'ordre des publications qu'une fois
-par jour au lieu d'une fois par candidat. Java n'est pas justifié pour un facteur deux sur un outil
-hors ligne. Deux lectures du rapport à retenir : sur 110 000 journées simulées avec un seul compte
+**Fait le 2026-10-20, acceptation tenue le 2026-10-21.** Ligne de commande, dépôt SQLite, deux
+contraintes appliquées en `etendue_min` et la troisième mesurée (voir `decisions.md`, lignes C1),
+simulateur de flotte. `insta simuler --comptes 10000 --jours 0-11 --processus 14` tourne en
+**7 min 50 s** sur la machine de développement, seize cœurs logiques, contre 21 minutes la veille :
+31 ms par compte-jour sur un cœur, 91 au départ, sans changer un seul tirage, l'empreinte des
+journées simulées étant identique bit à bit. Les gains, dans l'ordre : `Aleatoire.choisir` en
+Python pur à l'identique de `Generator.choice` ; générateur numpy créé au premier tirage ;
+`uniforme` par `bas + (haut - bas) * random()`, le calcul même de numpy ; la partie statique de
+l'ordre des publications calculée une fois par combinaison de types au lieu d'une fois par candidat ;
+l'évaluateur d'expressions qui ne lit plus que ses variables ; les fonctions de garde construites
+une fois par moteur. Le profil est désormais plat : le parcours de l'arbre de comportement domine,
+et la création des générateurs, environ deux cents par compte-jour, reste à dix pour cent. Java
+n'a plus d'objet. Deux lectures du rapport à retenir : sur 110 000 journées simulées avec un seul compte
 par iPhone, 400 actions dépassent déjà le forfait quotidien de 500, en comptant un geste par
 événement du journal ; et la répartition des abonnements par créneau répète celle d'un jour récent
 dans 12 % des journées, ce que la contrainte non appliquée aurait refusé.

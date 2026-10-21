@@ -127,8 +127,13 @@ class Aleatoire:
     # ---- primitives de tirage -------------------------------------------------
 
     def uniforme(self, bas: float = 0.0, haut: float = 1.0) -> float:
-        """Reel dans [bas, haut)."""
-        return float(self.generateur.uniform(bas, haut))
+        """Reel dans [bas, haut).
+
+        Meme calcul que `Generator.uniform`, `bas + (haut - bas) * u`, sans son
+        analyse d'arguments : quatre fois plus rapide, memes bits (verifie sur
+        deux cent mille tirages le 2026-10-21).
+        """
+        return bas + (haut - bas) * self.generateur.random()
 
     def entier(self, bas: int, haut: int) -> int:
         """Entier dans [bas, haut], bornes INCLUSES."""
@@ -160,9 +165,15 @@ class Aleatoire:
             raise ValueError(f"{len(poids)} poids pour {len(options)} options")
         if any(poid < 0 for poid in poids):
             raise ValueError("poids negatif")
-        # La somme passe par numpy : au-dela de huit valeurs, son ordre d'addition
-        # n'est pas sequentiel, et le total doit etre le meme bit a bit qu'avant.
-        total = float(np.asarray(poids, dtype=float).sum())
+        # Sous huit valeurs, numpy additionne sequentiellement depuis zero : la
+        # boucle Python rend les memes bits. Au-dela, son ordre d'addition change
+        # (huit accumulateurs) et seul numpy garantit le meme total qu'avant.
+        if len(poids) < 8:
+            total = 0.0
+            for poid in poids:
+                total += float(poid)
+        else:
+            total = float(np.asarray(poids, dtype=float).sum())
         if total <= 0:
             raise ValueError("somme des poids nulle")
         cumules: list[float] = []

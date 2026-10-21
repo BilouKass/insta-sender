@@ -352,12 +352,18 @@ class MoteurSession:
     # -- fonctions exposees au mini-langage des gardes ----------------------
 
     def _fonctions(self) -> dict[str, Any]:
-        return {
-            "quota_restant": lambda nom: self.quotas.restant(nom, self._minute),
-            "quota_sature": lambda nom: self.quotas.sature(nom, self._minute),
-            "capacite_active": self.jour.autorise,
-            "heure": lambda: self._minute / 60.0,
-        }
+        # Construites une fois par moteur : les fermetures lisent la minute et les
+        # quotas au moment de l'appel, pas a la construction.
+        fonctions = getattr(self, "_fonctions_memo", None)
+        if fonctions is None:
+            fonctions = {
+                "quota_restant": lambda nom: self.quotas.restant(nom, self._minute),
+                "quota_sature": lambda nom: self.quotas.sature(nom, self._minute),
+                "capacite_active": self.jour.autorise,
+                "heure": lambda: self._minute / 60.0,
+            }
+            self._fonctions_memo = fonctions
+        return fonctions
 
     # -- deroulement --------------------------------------------------------
 

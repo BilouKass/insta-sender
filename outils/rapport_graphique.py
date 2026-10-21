@@ -1,0 +1,260 @@
+"""Trace le rapport d'une simulation de flotte en PNG, depuis le JSON de `insta simuler`.
+
+    uv run python outils/rapport_graphique.py donnees/rapports/dix_mille.json
+    uv run python outils/rapport_graphique.py donnees/rapports/dix_mille.json --sortie dossier/
+
+Trois figures, ecrites a cote du JSON sauf `--sortie` :
+
+    <nom>_moyennes.png       les moyennes par jour du protocole, une grandeur par panneau
+    <nom>_histogrammes.png   les distributions sur tous les comptes-jours
+    <nom>_forfait.png        ce qu'un compte-jour consomme du forfait de l'iPhone, et le loyer
+
+Demande l'extra `rapport` : `uv sync --extra rapport`. Une seule teinte par figure,
+marques fines, pas de double axe ; les bornes du client sont tracees en pointille
+la ou elles existent.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import math
+from itertools import pairwise
+from pathlib import Path
+from typing import Any
+
+import matplotlib
+
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+
+TEINTE = "#2a78d6"
+"""Une seule teinte pour les series ; les bornes sont en gris."""
+GRIS = "#8A8F98"
+ENCRE = "#1F2328"
+
+PANNEAUX_MOYENNES: tuple[tuple[str, str, tuple[float, float] | None], ...] = (
+    ("minutes_budget", "Budget de minutes par jour", (15.0, 25.0)),
+    ("nb_sessions", "Nombre de sessions", (2.0, 4.0)),
+    ("part_trois_sessions", "Part des journees a trois sessions", None),
+    ("contenus_par_minute", "Contenus vus par minute", None),
+    ("likes", "Likes par jour", None),
+    ("abonnements", "Abonnements par jour", None),
+)
+
+TITRES_HISTOGRAMMES = {
+    "minutes_budget": "Budget de minutes",
+    "nb_sessions": "Sessions par jour",
+    "debut_premiere_session_h": "Heure de la premiere session",
+    "contenus_par_minute": "Contenus par minute",
+    "taux_like_reels": "Taux de like des reels",
+    "likes": "Likes par jour",
+    "abonnements": "Abonnements par jour",
+}
+
+
+def _style() -> None:
+    plt.rcParams.update(
+        {
+            "font.size": 9,
+            "axes.edgecolor": GRIS,
+            "axes.labelcolor": ENCRE,
+            "axes.titlesize": 10,
+            "axes.titleweight": "bold",
+            "axes.spines.top": False,
+            "axes.spines.right": False,
+            "axes.grid": True,
+            "axes.axisbelow": True,
+            "grid.color": "#E6E8EB",
+            "grid.linewidth": 0.6,
+            "xtick.color": GRIS,
+            "ytick.color": GRIS,
+            "figure.facecolor": "white",
+            "axes.facecolor": "white",
+        }
+    )
+
+
+def _milliers(valeur: float) -> str:
+    return f"{valeur:,.0f}".replace(",", " ")
+
+
+def figure_moyennes(rapport: dict[str, Any]) -> plt.Figure:
+    """Une grandeur par panneau, en ligne sur les jours du protocole."""
+    jours = sorted(int(j) for j in rapport["par_jour"])
+    figure, axes = plt.subplots(2, 3, figsize=(12, 6.5), constrained_layout=True)
+    for axe, (metrique, titre, bornes) in zip(axes.flat, PANNEAUX_MOYENNES, strict=True):
+        xs: list[int] = []
+        ys: list[float] = []
+        for jour in jours:
+            bilan = rapport["par_jour"][str(jour)]
+            valeur = (
+                bilan["part_trois_sessions"]
+                if metrique == "part_trois_sessions"
+                else bilan["moyennes"][metrique]
+            )
+            if valeur is not None and bilan["journees"] > 0:
+                xs.append(jour)
+                ys.append(valeur)
+        axe.plot(xs, ys, color=TEINTE, linewidth=2, marker="o", markersize=5)
+        if bornes is not None:
+            for borne in bornes:
+                axe.axhline(borne, color=GRIS, linewidth=1, linestyle="--")
+            axe.text(
+                xs[-1],
+                bornes[1],
+                "borne client ",
+                color=GRIS,
+                va="bottom",
+                ha="right",
+                fontsize=8,
+            )
+        if metrique == "part_trois_sessions":
+            axe.set_ylim(0, 1)
+            axe.yaxis.set_major_formatter(lambda v, _: f"{100 * v:.0f} %")
+        elif metrique not in {"minutes_budget", "nb_sessions"}:
+            axe.set_ylim(bottom=0)
+        axe.set_title(titre)
+        axe.set_xlabel("jour du protocole")
+        axe.set_xticks(jours)
+    figure.suptitle(
+        f"{rapport['comptes']} comptes simules, jours {jours[0]} a {jours[-1]} : "
+        "moyennes par jour du protocole (le jour 0 est un repos)",
+        fontsize=11,
+    )
+    return figure
+
+
+def figure_histogrammes(rapport: dict[str, Any]) -> plt.Figure:
+    """Une distribution par panneau, barres fines, effectif total en titre."""
+    noms = [nom for nom in TITRES_HISTOGRAMMES if nom in rapport["histogrammes"]]
+    lignes = math.ceil(len(noms) / 3)
+    figure, axes = plt.subplots(lignes, 3, figsize=(12, 3.2 * lignes), constrained_layout=True)
+    for axe in axes.flat[len(noms) :]:
+        axe.set_visible(False)
+    for axe, nom in zip(axes.flat, noms, strict=False):
+        histogramme = rapport["histogrammes"][nom]
+        bornes = histogramme["bornes"]
+        effectifs = histogramme["effectifs"]
+        largeurs = [h - b for b, h in pairwise(bornes)]
+        axe.bar(
+            bornes[:-1],
+            effectifs,
+            width=[0.92 * largeur for largeur in largeurs],
+            align="edge",
+            color=TEINTE,
+            linewidth=0,
+        )
+        axe.set_title(TITRES_HISTOGRAMMES[nom])
+        axe.set_ylabel("comptes-jours")
+        if histogramme["hors_bornes"]:
+            axe.text(
+                0.98,
+                0.95,
+                f"{_milliers(histogramme['hors_bornes'])} hors bornes",
+                transform=axe.transAxes,
+                ha="right",
+                va="top",
+                color=GRIS,
+                fontsize=8,
+            )
+        if nom == "taux_like_reels":
+            axe.xaxis.set_major_formatter(lambda v, _: f"{100 * v:.0f} %")
+    journees = sum(b["journees"] for b in rapport["par_jour"].values())
+    figure.suptitle(
+        f"Distributions sur les {_milliers(journees)} comptes-jours avec un plan", fontsize=11
+    )
+    return figure
+
+
+def figure_forfait(rapport: dict[str, Any]) -> plt.Figure:
+    """Ce qu'un compte-jour moyen consomme du forfait de l'iPhone, face a ce qui est inclus."""
+    cout = rapport["cout"]
+    journees_actives = sum(b["journees"] for b in rapport["par_jour"].values()) or 1
+    actions_jour = cout["actions"] / journees_actives
+    trames_jour = cout["trames"] / journees_actives
+    figure, (gauche, milieu, droite) = plt.subplots(
+        1, 3, figsize=(12, 4), constrained_layout=True
+    )
+    for axe, valeur, inclus, titre, unite in (
+        (gauche, actions_jour, 500, "Actions envoyees par compte-jour", "actions"),
+        (milieu, trames_jour, 72_000, "Trames du flux par compte-jour", "trames"),
+    ):
+        axe.bar(["compte-jour moyen"], [valeur], color=TEINTE, width=0.5, linewidth=0)
+        axe.axhline(inclus, color=GRIS, linewidth=1.2, linestyle="--")
+        axe.text(
+            0.3,
+            inclus,
+            f" forfait du jour : {_milliers(inclus)}",
+            color=GRIS,
+            va="bottom",
+            fontsize=8,
+        )
+        axe.text(0, valeur, f"{_milliers(valeur)} ", color=ENCRE, va="bottom", ha="center")
+        axe.set_ylim(0, max(valeur, inclus) * 1.25)
+        axe.set_title(titre)
+        axe.set_ylabel(unite)
+        axe.set_xlim(-0.6, 0.9)
+    droite.axis("off")
+    hors = cout["actions_hors_forfait"]
+    lignes = [
+        f"{rapport['comptes']} comptes, {_milliers(cout['jours'])} comptes-jours,",
+        f"{_milliers(journees_actives)} avec un plan",
+        "",
+        f"Loyer : {_milliers(cout['cout_usd'])} $",
+        f"  {cout['prix_jour_usd']:.3f} $ par compte-jour : un iPhone par",
+        "  compte a 50 $/mois, Wi-Fi heberge, sans remise",
+        "",
+        f"Occupation : {_milliers(cout['minutes_occupation'] / 60)} h,",
+        f"  dont {_milliers(cout['minutes_ajoutees_publication'] / 60)} h pour publier",
+        "",
+        f"Hors forfait : {hors} actions sur {_milliers(journees_actives)} journees",
+        "  tarif du depassement non publie par iRemotech",
+        "",
+        "Contraintes relachees :",
+    ] + [f"  {nom} : {_milliers(n)}" for nom, n in rapport["relachements"].items()]
+    droite.text(
+        0,
+        1,
+        "\n".join(lignes),
+        va="top",
+        ha="left",
+        fontsize=9,
+        color=ENCRE,
+        family="monospace",
+        transform=droite.transAxes,
+    )
+    figure.suptitle(
+        "Forfait du jour de l'iPhone iRemotech et loyer, hypothese un geste par evenement",
+        fontsize=11,
+    )
+    return figure
+
+
+def principal() -> None:
+    """Point d'entree en ligne de commande."""
+    analyseur = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    analyseur.add_argument(
+        "rapport", type=Path, help="le JSON ecrit par insta simuler --rapport"
+    )
+    analyseur.add_argument("--sortie", type=Path, default=None, help="dossier des PNG")
+    analyseur.add_argument("--ppp", type=int, default=150, help="resolution des PNG")
+    arguments = analyseur.parse_args()
+    rapport = json.loads(arguments.rapport.read_text(encoding="utf-8"))
+    dossier = arguments.sortie or arguments.rapport.parent
+    dossier.mkdir(parents=True, exist_ok=True)
+    _style()
+    for suffixe, fabrique in (
+        ("moyennes", figure_moyennes),
+        ("histogrammes", figure_histogrammes),
+        ("forfait", figure_forfait),
+    ):
+        figure = fabrique(rapport)
+        chemin = dossier / f"{arguments.rapport.stem}_{suffixe}.png"
+        figure.savefig(chemin, dpi=arguments.ppp)
+        plt.close(figure)
+        print(chemin)
+
+
+if __name__ == "__main__":
+    principal()

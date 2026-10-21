@@ -48,7 +48,15 @@ def test_les_moyennes_tiennent_dans_les_bornes_du_client(rapport: RapportSimulat
 
 def test_les_histogrammes_comptent_les_journees_avec_plan(rapport: RapportSimulation) -> None:
     journees_avec_plan = sum(b.journees for b in rapport.par_jour.values())
-    assert set(rapport.histogrammes) == set(HISTOGRAMMES)
+    assert set(rapport.histogrammes) == set(HISTOGRAMMES) | {"actions_par_jour"}
+    actions = rapport.histogrammes["actions_par_jour"]
+    assert actions.total == journees_avec_plan
+    au_dela = [
+        e for b, e in zip(actions.bornes[:-1], actions.effectifs, strict=True) if b >= 500
+    ]
+    assert sum(au_dela) == 0, (
+        "sur trente comptes, aucune journee ne devrait depasser le forfait"
+    )
     minutes = rapport.histogrammes["minutes_budget"]
     assert minutes.total == journees_avec_plan
     assert minutes.hors_bornes == 0

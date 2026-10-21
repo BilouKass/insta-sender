@@ -8,6 +8,8 @@ Trois figures, ecrites a cote du JSON sauf `--sortie` :
     <nom>_moyennes.png       les moyennes par jour du protocole, une grandeur par panneau
     <nom>_histogrammes.png   les distributions sur tous les comptes-jours
     <nom>_forfait.png        ce qu'un compte-jour consomme du forfait de l'iPhone, et le loyer
+    <nom>_couts.png          les trois tarifications iRemotech par compte et par mois : loyer
+                             public, depassement du forfait et jetons a prix non publies
 
 Demande l'extra `rapport` : `uv sync --extra rapport`. Une seule teinte par figure,
 marques fines, pas de double axe ; les bornes du client sont tracees en pointille
@@ -231,6 +233,153 @@ def figure_forfait(rapport: dict[str, Any]) -> plt.Figure:
     return figure
 
 
+FORFAIT_ACTIONS = 500
+JOURS_PAR_MOIS = 30
+LOYER_PAR_CONFIGURATION: tuple[tuple[str, float], ...] = (
+    ("un compte par iPhone,\nWi-Fi heberge", 50.0),
+    ("+ SIM 50 Go", 65.0),
+    ("+ SIM 150 Go", 70.0),
+    ("+ sortie Wi-Fi dediee\n(40 $ pour 5)", 58.0),
+    ("10 iPhones, -5 %", 47.5),
+    ("100 iPhones, annuel\n-20 % et -20 %", 32.0),
+    ("deux comptes\npar iPhone", 25.0),
+    ("trois comptes\npar iPhone", 50.0 / 3),
+)
+"""Loyer par compte et par mois, en dollars, d'apres la grille publique d'iRemotech."""
+
+
+def _distribution_actions(rapport: dict[str, Any]) -> tuple[list[float], list[float]]:
+    """Centres de classes et probabilites des actions par compte-jour, d'apres l'histogramme."""
+    histogramme = rapport["histogrammes"]["actions_par_jour"]
+    bornes = histogramme["bornes"]
+    effectifs = histogramme["effectifs"]
+    total = sum(effectifs) + histogramme["hors_bornes"]
+    centres = [(b + h) / 2 for b, h in pairwise(bornes)]
+    probabilites = [e / total for e in effectifs]
+    if histogramme["hors_bornes"]:
+        centres.append(bornes[-1])
+        probabilites.append(histogramme["hors_bornes"] / total)
+    return centres, probabilites
+
+
+def _depassement_par_iphone_jour(
+    centres: list[float], probabilites: list[float], comptes: int
+) -> tuple[float, float]:
+    """Esperance des actions au-dela du forfait et probabilite de le depasser, pour un iPhone
+    qui porte `comptes` comptes dont les journees sont tirees independamment."""
+    pas = centres[1] - centres[0]
+    taille = len(centres)
+    somme = [0.0] * (taille * comptes)
+    somme[:taille] = probabilites
+    courant = list(probabilites)
+    for _ in range(comptes - 1):
+        suivant = [0.0] * (len(courant) + taille - 1)
+        for i, pi in enumerate(courant):
+            if pi == 0.0:
+                continue
+            for j, pj in enumerate(probabilites):
+                suivant[i + j] += pi * pj
+        courant = suivant
+    origine = centres[0] * comptes
+    esperance = 0.0
+    probabilite = 0.0
+    for indice, p in enumerate(courant):
+        valeur = origine + indice * pas
+        if valeur > FORFAIT_ACTIONS:
+            esperance += p * (valeur - FORFAIT_ACTIONS)
+            probabilite += p
+    return esperance, probabilite
+
+
+def figure_couts(rapport: dict[str, Any]) -> plt.Figure:
+    """Les trois tarifications d'iRemotech, par compte et par mois.
+
+    Le loyer est public. Le depassement du forfait et les jetons du warm-up
+    iRemotech se facturent a des prix non publies : ils sont traces en fonction
+    de ce prix, pour lire ce que chaque hypothese couterait.
+    """
+    figure, axes = plt.subplots(2, 2, figsize=(12, 8.5), constrained_layout=True)
+    loyer, depassement, cout_depassement, jetons = axes.flat
+
+    noms = [nom for nom, _ in LOYER_PAR_CONFIGURATION]
+    valeurs = [valeur for _, valeur in LOYER_PAR_CONFIGURATION]
+    loyer.barh(noms, valeurs, color=TEINTE, height=0.6, linewidth=0)
+    for rang, valeur in enumerate(valeurs):
+        loyer.text(valeur, rang, f" {valeur:.1f} $", va="center", color=ENCRE, fontsize=8)
+    loyer.invert_yaxis()
+    loyer.set_xlim(0, max(valeurs) * 1.2)
+    loyer.set_title("1. Loyer de l'iPhone, par compte et par mois (grille publique)")
+    loyer.tick_params(axis="y", labelsize=8)
+
+    centres, probabilites = _distribution_actions(rapport)
+    comptes_par_iphone = [1, 2, 3, 4]
+    esperances: list[float] = []
+    for k in comptes_par_iphone:
+        esperance, probabilite = _depassement_par_iphone_jour(centres, probabilites, k)
+        esperances.append(esperance * JOURS_PAR_MOIS)
+        depassement.text(
+            k,
+            esperance * JOURS_PAR_MOIS,
+            f" {100 * probabilite:.0f} % des jours",
+            ha="center",
+            va="bottom",
+            color=ENCRE,
+            fontsize=8,
+        )
+    depassement.bar(comptes_par_iphone, esperances, color=TEINTE, width=0.5, linewidth=0)
+    depassement.set_xticks(comptes_par_iphone)
+    depassement.set_xlabel("comptes par iPhone")
+    depassement.set_ylabel("actions au-dela des 500 du jour, par iPhone-mois")
+    depassement.set_ylim(0, max(esperances) * 1.25 or 1)
+    depassement.set_title("2. Forfait du jour : actions facturees a l'usage, par iPhone-mois")
+
+    prix = [x * 0.5 for x in range(0, 41)]
+    for k, esperance in zip(comptes_par_iphone, esperances, strict=True):
+        couts = [esperance / 1000 * x / k for x in prix]
+        cout_depassement.plot(prix, couts, linewidth=2, label=f"{k} compte(s) par iPhone")
+        cout_depassement.text(
+            prix[-1], couts[-1], f" {k}", va="center", color=ENCRE, fontsize=8
+        )
+    cout_depassement.legend(fontsize=8, frameon=False)
+    cout_depassement.set_xlabel(
+        "prix suppose du depassement, $ pour 1 000 actions (non publie)"
+    )
+    cout_depassement.set_ylabel("$ par compte et par mois")
+    cout_depassement.set_title("2 bis. Ce que le depassement couterait, par compte-mois")
+
+    cout = rapport["cout"]
+    minutes_par_compte_mois = cout["minutes_occupation"] / cout["jours"] * JOURS_PAR_MOIS
+    jetons_par_compte_mois = minutes_par_compte_mois * 12_000
+    prix_million = [x * 0.25 for x in range(0, 41)]
+    jetons.plot(
+        prix_million,
+        [jetons_par_compte_mois / 1e6 * x for x in prix_million],
+        color=TEINTE,
+        linewidth=2,
+    )
+    jetons.axhline(50.0, color=GRIS, linewidth=1, linestyle="--")
+    jetons.text(
+        prix_million[-1],
+        50.0,
+        "loyer d'un iPhone ",
+        ha="right",
+        va="bottom",
+        color=GRIS,
+        fontsize=8,
+    )
+    jetons.set_xlabel("prix suppose du million de jetons, $ (non publie)")
+    jetons.set_ylabel("$ par compte et par mois")
+    jetons.set_title(
+        f"3. Jetons du warm-up iRemotech ({minutes_par_compte_mois:.0f} min/mois, 12 000/min)"
+    )
+    figure.suptitle(
+        "Les trois tarifications iRemotech, par compte et par mois : seule la premiere est"
+        " publiee, les deux autres sont tracees en fonction de leur prix inconnu",
+        fontsize=11,
+    )
+    return figure
+
+
 def principal() -> None:
     """Point d'entree en ligne de commande."""
     analyseur = argparse.ArgumentParser(description=__doc__.splitlines()[0])
@@ -248,6 +397,7 @@ def principal() -> None:
         ("moyennes", figure_moyennes),
         ("histogrammes", figure_histogrammes),
         ("forfait", figure_forfait),
+        ("couts", figure_couts),
     ):
         figure = fabrique(rapport)
         chemin = dossier / f"{arguments.rapport.stem}_{suffixe}.png"

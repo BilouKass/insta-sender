@@ -47,6 +47,11 @@ HISTOGRAMMES: dict[str, tuple[float, float, int]] = {
 }
 """Metrique -> (borne basse, borne haute, nombre de classes)."""
 
+HISTOGRAMME_ACTIONS = ("actions_par_jour", 0.0, 1000.0, 50)
+"""Actions envoyees par compte-jour, lues dans le cout et non dans les metriques : c'est
+ce que le forfait du jour de l'iPhone compte, et sa distribution dit combien de comptes
+un iPhone peut porter."""
+
 
 @dataclass(frozen=True)
 class JourResume:
@@ -264,6 +269,7 @@ def agreger(
     repos: Counter[int] = Counter()
     relachements: Counter[str] = Counter()
     valeurs: dict[str, list[float]] = {nom: [] for nom in HISTOGRAMMES}
+    actions_par_jour: list[float] = []
     couts: list[CoutJournee] = []
     for resume in resumes:
         couts.append(resume.cout)
@@ -272,6 +278,7 @@ def agreger(
             repos[resume.numero] += 1
             continue
         par_jour.setdefault(resume.numero, []).append(resume.metriques)
+        actions_par_jour.append(float(resume.cout.actions))
         for nom in HISTOGRAMMES:
             valeur = resume.metriques[METRIQUES.index(nom)]
             if not math.isnan(valeur):
@@ -296,8 +303,11 @@ def agreger(
         bilans[numero] = BilanJour(numero, len(lignes), repos[numero], moyennes, part_trois)
 
     histogrammes: dict[str, Histogramme] = {}
-    for nom, (bas, haut, classes) in HISTOGRAMMES.items():
-        serie = np.array(valeurs[nom], dtype=float)
+    nom_actions, bas_actions, haut_actions, classes_actions = HISTOGRAMME_ACTIONS
+    series = [(nom, valeurs[nom], *bornes) for nom, bornes in HISTOGRAMMES.items()]
+    series.append((nom_actions, actions_par_jour, bas_actions, haut_actions, classes_actions))
+    for nom, liste, bas, haut, classes in series:
+        serie = np.array(liste, dtype=float)
         effectifs, bornes = np.histogram(serie, bins=classes, range=(bas, haut))
         hors = int(((serie < bas) | (serie > haut)).sum()) if serie.size else 0
         histogrammes[nom] = Histogramme(

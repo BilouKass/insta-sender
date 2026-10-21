@@ -334,8 +334,8 @@ def figure_couts(rapport: dict[str, Any]) -> plt.Figure:
     loyer.invert_yaxis()
     loyer.set_xlim(0, max(valeurs) * 1.2)
     loyer.set_title(
-        "1. Loyer par compte et par mois : 50 \\$ l'iPhone, -5 % des 10, -10 % des 25,"
-        " -15 % des 50, -20 % des 100"
+        "1. Loyer par compte et par mois, grille publique\n"
+        "50 \\$ l'iPhone ; -5 % des 10, -10 % des 25, -15 % des 50, -20 % des 100"
     )
     loyer.tick_params(axis="y", labelsize=8)
 

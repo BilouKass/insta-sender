@@ -394,25 +394,25 @@ def figure_prix_de_revient(rapport: dict[str, Any]) -> plt.Figure:
         rapport["cout"].get("prix_mille_actions_usd") or PRIX_MILLE_ACTIONS_PAR_DEFAUT
     )
     centres, probabilites = _distribution_actions(rapport)
-    comptes_par_iphone = [1, 2, 3, 4]
+    comptes_par_iphone = list(range(1, 11))
     depassements = [
         _depassement_par_iphone_jour(centres, probabilites, k)[0] * JOURS_PAR_MOIS
         for k in comptes_par_iphone
     ]
-    figure, (gauche, droite) = plt.subplots(1, 2, figsize=(12, 5), constrained_layout=True)
+    figure, (gauche, droite) = plt.subplots(1, 2, figsize=(13, 5), constrained_layout=True)
 
     loyers = [50.0 / k for k in comptes_par_iphone]
     surcouts = [
         d / 1000 * prix_actions / k
         for d, k in zip(depassements, comptes_par_iphone, strict=True)
     ]
-    gauche.bar(comptes_par_iphone, loyers, color=TEINTE, width=0.55, linewidth=0, label="loyer")
+    gauche.bar(comptes_par_iphone, loyers, color=TEINTE, width=0.7, linewidth=0, label="loyer")
     gauche.bar(
         comptes_par_iphone,
         surcouts,
         bottom=loyers,
         color="#eb6834",
-        width=0.55,
+        width=0.7,
         linewidth=0,
         label=f"depassement a {prix_actions:.2f} $ le millier",
     )
@@ -420,11 +420,11 @@ def figure_prix_de_revient(rapport: dict[str, Any]) -> plt.Figure:
         gauche.text(
             k,
             loyer + surcout,
-            f"{loyer + surcout:.2f} $",
+            f"{loyer + surcout:.1f}",
             ha="center",
             va="bottom",
             color=ENCRE,
-            fontsize=9,
+            fontsize=8,
         )
     gauche.set_xticks(comptes_par_iphone)
     gauche.set_xlabel("comptes par iPhone")
@@ -434,7 +434,10 @@ def figure_prix_de_revient(rapport: dict[str, Any]) -> plt.Figure:
     gauche.set_title("Prix de revient d'un compte par mois")
 
     flottes = [10, 25, 50, 100, 200, 500]
-    for k, depassement in zip(comptes_par_iphone[:3], depassements[:3], strict=True):
+    retenus = (1, 2, 3, 5, 10)
+    for k, depassement in zip(comptes_par_iphone, depassements, strict=True):
+        if k not in retenus:
+            continue
         couts = []
         for comptes in flottes:
             iphones = math.ceil(comptes / k)

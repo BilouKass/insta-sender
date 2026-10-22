@@ -1,0 +1,60 @@
+---
+title: Diagramme d'objets, projet actuel : le jour 3 d'un compte simule
+---
+flowchart TB
+  classDef objet fill:#f6f8fb,stroke:#2a78d6,stroke-width:1px,text-align:left
+
+  subgraph regles_et_parametres["Regles et parametres"]
+    regles["<u>regles : ReglesWarmup</u><br/>version_schema = 2.0<br/>programme = J0..J11, maintien<br/>activites = defiler_reels, consulter_profil, ...<br/>quotas = follows_jour, likes_jour, ...<br/>contraintes.non_repetition = 4 declarations"]
+    facturation["<u>facturation : Facturation</u><br/>prix_iphone_mois_usd = 50<br/>remises_volume = {10: 5 %, 25: 10 %, 50: 15 %, 100: 20 %}<br/>comptes_par_iphone = 1<br/>actions_incluses_par_jour = 500<br/>prix_mille_actions_usd = 0.10"]
+    parametres["<u>parametres : Parametres</u><br/>dossier_donnees = donnees/<br/>regles = regles/warmup_client.yaml<br/>depot = sqlite"]
+  end
+
+  subgraph compte["Le compte entre deux journees"]
+    etat["<u>sim_00042 : EtatCompte</u><br/>graine = 6761635850768806354<br/>dernier_jour = 3<br/>derniere_date = 2026-09-15<br/>historique_minutes = [19.7, 21.3, 18.4]<br/>historique_sessions = [3, 4, 2]<br/>humeur = {energie: 0.12, sociabilite: -0.31}"]
+    profil["<u>profil : ProfilCompte</u><br/>facteurs = 2 facteurs latents<br/>bruits = 8 traits<br/>jour_rupture = (samedi, dimanche)<br/>version_regles = 2.0"]
+    historique["<u>quotas : HistoriqueQuotas</u><br/>horodatages = {follows_jour: [4321.5, 4388.2], likes_jour: [...]}<br/>plafonds = {(follows_jour, 3): 2, (likes_jour, 3): 18}<br/>reprises = {suivre_compte: 4402.0}"]
+    depot["<u>depot : DepotSqlite</u><br/>chemin = donnees/insta.sqlite3<br/>version = 1"]
+  end
+
+  subgraph journee["La journee 3, deroulee par parcours.derouler_journee"]
+    jour["<u>jour : JourEffectif</u><br/>jour = 3, repos = faux<br/>plan_journee = standard<br/>capacites = {aimer_contenu, suivre_compte, ...}<br/>quotas_actifs = {follows_jour, likes_jour}"]
+    ajustements["<u>ajustements : AjustementsJour</u><br/>intensite_rupture = 0.0<br/>decalages_logit = {p_aimer_contenu: +0.21}<br/>poids_creneaux = {matin: 1.1, midi: 1.3, soir: 0.9}"]
+    plan["<u>plan : JourPlanifie</u><br/>minutes_totales = 19.66<br/>contrainte_relachee = faux<br/>contrainte_sessions_relachee = faux"]
+    s0["<u>s0 : SessionPlanifiee</u><br/>index = 0, creneau = matin<br/>debut = 07:32, duree = 6.4 min"]
+    s1["<u>s1 : SessionPlanifiee</u><br/>index = 1, creneau = midi<br/>debut = 12:05, duree = 7.9 min"]
+    s2["<u>s2 : SessionPlanifiee</u><br/>index = 2, creneau = soir<br/>debut = 19:48, duree = 5.4 min"]
+    placement["<u>placement : PlacementJour</u><br/>publications = [post photo, session 1, 12:11]<br/>allongements = {1: +2.3 min}<br/>non_placees = []"]
+    compteur["<u>compteur : CompteurQuotas</u><br/>jour = 3<br/>plafonds = {follows_jour: 2, likes_jour: 18}<br/>consommes = {likes_jour: 7, follows_jour: 1}<br/>contraintes_relachees = []"]
+    moteur["<u>moteur : MoteurSession</u><br/>session = s0<br/>contexte = {ecran: reels, memoire_taille: 14, ...}<br/>journal = 41 evenements"]
+    perception["<u>perception : PerceptionSimulee</u><br/>part_niche = 0.35"]
+    evenement["<u>e17 : Evenement</u><br/>minute = 2.3, activite = defiler_reels<br/>libelle = visionner_reel, issue = FAITE<br/>duree_s = 8.6, detail = balayage / moyen"]
+    simulee["<u>journee : JourneeSimulee</u><br/>compte = sim_00042, date = 2026-09-15<br/>sessions = 3<br/>repartition_follows_repetee = faux"]
+    cout["<u>cout : CoutJournee</u><br/>minutes_occupation = 21.9<br/>actions = 295, trames = 2 754<br/>actions_hors_forfait = 0<br/>cout_loyer_usd = 1.667, cout_usd = 1.667"]
+  end
+
+  class regles,facturation,parametres,etat,profil,historique,depot,jour,ajustements,plan,s0,s1,s2,placement,compteur,moteur,perception,evenement,simulee,cout objet
+
+  regles --- facturation
+  parametres -.->|ouvre| depot
+  depot -->|charger / enregistrer| etat
+  etat --- profil
+  etat --- historique
+  regles -.->|jour_effectif| jour
+  profil -.->|ajustements_du_jour| ajustements
+  etat -->|historique_minutes, historique_sessions| plan
+  plan --- s0
+  plan --- s1
+  plan --- s2
+  plan -->|placer_publications| placement
+  historique -->|memoire| compteur
+  compteur --- moteur
+  perception --- moteur
+  ajustements --- moteur
+  s0 -->|derouler| moteur
+  moteur -->|journalise| evenement
+  moteur -->|SessionSimulee x3| simulee
+  plan --- simulee
+  compteur --- simulee
+  simulee -->|estimer_cout, facturation| cout
+  simulee -.->|met a jour en place| etat

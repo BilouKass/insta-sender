@@ -1,0 +1,301 @@
+---
+title: Diagramme de classes, projet final (cible de conception, iRemotech)
+---
+classDiagram
+direction LR
+
+namespace noyau_statistique_inchange {
+  class ReglesWarmup
+  class Activite
+  class Noeud
+  class ProfilCompte
+  class AjustementsJour
+  class JourPlanifie
+  class PlacementJour
+  class EtatCompte
+  class DepotComptes {
+    <<Protocol>>
+  }
+  class DepotSqlite
+  class SourceContenu {
+    <<Protocol>>
+  }
+  class SourceBibliotheque
+  class MoteurSession {
+    +perception: Perception
+    +derouler(session, elements) Evenement[]
+  }
+  class CompteurQuotas
+  class CoutJournee
+}
+
+namespace transport {
+  class ClientIremotech {
+    +url: str
+    +cle: SecretStr
+    +perimetres: read|control|stream|upload
+    +lister_appareils() Appareil[]
+    +capture(public_id) bytes
+    +action(public_id, action) dict
+    +ticket_media(public_id) MediaTicket
+    +usage() Forfait
+    -reprise sur 429/503, erreurs RFC 7807
+  }
+  class Appareil {
+    <<Protocol>>
+    +identifiant: str
+    +capacites: CapacitesAppareil
+    +capture() Image
+    +flux() FluxImages
+    +canal() CanalControle
+    +action(action)
+    +envoyer_media(fichier)
+  }
+  class AppareilIremotech
+  class CapacitesAppareil {
+    +snapshot_largeur, snapshot_hauteur
+    +version_ios: str
+    +cadence_flux: float
+    +latence_action_image_ms: float
+    +stabilisation_pointeur_ms: float
+  }
+  class FluxImages {
+    +derniere_trame: Image
+    +recue_le: datetime
+    +trames_recues: int
+    +ouvrir(), fermer()
+  }
+  class CanalControle {
+    +pointeur: (x, y)
+    +bouton: 0|1
+    +envoyer(trame_souris | scroll | key | text)
+    +cadence_max = 120/s
+  }
+  class Forfait {
+    +actions, trames, captures, envois
+    +remis_a_zero_a: datetime UTC
+  }
+}
+
+namespace perception {
+  class Perception {
+    <<Protocol>>
+    +observer(besoin) Observation
+    +nouveau_contenu(alea, orientation) dict
+  }
+  class PerceptionReelle
+  class CapteurImage {
+    +derniere_trame() Image
+    +capture() Image
+    +a_change(precedente, courante) bool
+  }
+  class Observation {
+    +image: Image
+    +horodatage
+    +besoin: BesoinPerception
+  }
+  class BesoinPerception {
+    <<enumeration>>
+    AUCUN, IMAGE, TEXTE
+  }
+  class ClassificateurEcran {
+    +reconnaitre(observation, catalogue) EtatEcran
+  }
+  class EtatEcran {
+    +ecran: Ecran
+    +score: float
+    +preuves
+    +INCONNU
+  }
+  class CatalogueGabarits {
+    +version_instagram
+    +taille_capture
+    +gabarits: dict~Ecran, Gabarit[]~
+    +zones: dict
+  }
+  class ResolveurSelecteurs {
+    +resoudre(selecteur, image) Zone
+    +telemetrie_derive
+  }
+  class LecteurTexte {
+    <<Protocol>>
+    +lire(image, zone) str
+  }
+  class LecteurRapidOCR
+  class Catalogue
+  class PileEcrans
+}
+
+namespace geste {
+  class Trajectoire {
+    +points: (t_ms, x, y)[]
+    +type: tap|balayage|appui_long
+    +duree_ms
+    +verifier_invariants()
+  }
+  class GenerateurGestes {
+    +tirer(type, contexte, profil, alea) Trajectoire
+    +lois par compte depuis la graine
+  }
+  class PilotePointeur {
+    <<Protocol>>
+    +jouer(trajectoire)
+  }
+  class PiloteWebSocket {
+    +canal: CanalControle
+    +horloge locale
+  }
+  class PiloteRest {
+    +action path ou swipe
+  }
+  class PiloteRejeu {
+    +journal
+  }
+  class MiseAEchelle {
+    +vers_pixels(point, capacites)
+    +vers_normalise(pixel, capacites)
+  }
+}
+
+namespace action {
+  class Action {
+    <<Protocol>>
+    +nom: str
+    +besoin_perception: BesoinPerception
+    +precondition(contexte, etat_ecran) bool
+    +executer(appareil, pilote, perception) ResultatAction
+    +post_condition(observation) bool
+  }
+  class AllerAuxReels
+  class VisionnerReel
+  class SuivreCompte
+  class AimerContenu
+  class PublierPost
+  class PublierStory
+  class RepondreDM
+  class ResultatAction {
+    <<enumeration>>
+    FAITE, IGNOREE, ECHEC, INTERROMPUE
+  }
+}
+
+namespace orchestration {
+  class Planificateur {
+    +planifier(date) Travail[]
+    +quel compte, quelle session, quelle heure, quel iPhone
+  }
+  class Travail {
+    +compte, session, heure, iphone
+    +cle unique (compte, date, index)
+  }
+  class ExecuteurSession {
+    +executer(travail) SessionExecutee
+    +ouvre et ferme les canaux, meme en echec
+  }
+  class BudgetJour {
+    +iphone: str
+    +actions, trames, captures, envois
+    +forfait: Forfait
+    +refuser_si_insuffisant(session)
+    +couper_si_epuise()
+  }
+  class CycleDeVie {
+    +regle des 48 h entre creations
+    +ouverture et fermeture garanties
+  }
+  class Incidents {
+    +classer(erreur) ClasseIncident
+    +quarantaine(compte)
+    +recycler(compte)
+  }
+  class Rapport {
+    +etat_flotte() dict
+  }
+}
+
+namespace interface_et_configuration {
+  class Parametres {
+    +cle_iremotech: SecretStr
+    +dossier_donnees, regles, depot
+  }
+  class cli {
+    <<module>>
+    +regles valider|schema, simuler, compte ...
+    +appareil lister|forfait|sonder
+    +session planifier|executer
+    +flotte etat
+    +corpus importer|ajuster
+  }
+}
+
+Appareil <|.. AppareilIremotech
+AppareilIremotech --> ClientIremotech
+AppareilIremotech --> CapacitesAppareil
+AppareilIremotech ..> FluxImages : flux()
+AppareilIremotech ..> CanalControle : canal()
+ClientIremotech ..> Forfait : usage()
+
+Perception <|.. PerceptionReelle
+PerceptionReelle --> CapteurImage
+PerceptionReelle --> ClassificateurEcran
+PerceptionReelle --> LecteurTexte
+PerceptionReelle --> PileEcrans
+CapteurImage --> FluxImages
+CapteurImage --> Appareil
+CapteurImage ..> Observation
+ClassificateurEcran --> CatalogueGabarits
+ClassificateurEcran --> ResolveurSelecteurs
+ClassificateurEcran ..> EtatEcran
+PileEcrans --> Catalogue
+LecteurTexte <|.. LecteurRapidOCR
+Observation --> BesoinPerception
+
+PilotePointeur <|.. PiloteWebSocket
+PilotePointeur <|.. PiloteRest
+PilotePointeur <|.. PiloteRejeu
+PiloteWebSocket --> CanalControle
+PiloteRest --> Appareil
+PilotePointeur ..> Trajectoire
+PilotePointeur --> MiseAEchelle
+GenerateurGestes ..> Trajectoire
+GenerateurGestes --> ProfilCompte
+
+Action <|.. AllerAuxReels
+Action <|.. VisionnerReel
+Action <|.. SuivreCompte
+Action <|.. AimerContenu
+Action <|.. PublierPost
+Action <|.. PublierStory
+Action <|.. RepondreDM
+Action --> Perception
+Action --> PilotePointeur
+Action --> GenerateurGestes
+Action ..> ResultatAction
+PublierPost ..> SourceContenu : media
+PublierPost ..> Appareil : envoyer_media
+
+MoteurSession --> Perception : simulee ou reelle
+MoteurSession ..> Action : noeud.action -> Action
+MoteurSession --> CompteurQuotas
+Noeud ..> Action : meme nom
+
+ExecuteurSession --> Travail
+ExecuteurSession --> MoteurSession
+ExecuteurSession --> Appareil
+ExecuteurSession --> BudgetJour
+ExecuteurSession --> DepotComptes : charge, enregistre
+ExecuteurSession ..> Incidents
+ExecuteurSession ..> CoutJournee
+Planificateur --> DepotComptes
+Planificateur --> ReglesWarmup
+Planificateur ..> Travail
+Planificateur --> CycleDeVie
+BudgetJour --> Forfait
+Rapport --> DepotComptes
+Rapport --> BudgetJour
+
+cli --> Parametres
+cli ..> Planificateur
+cli ..> ExecuteurSession
+cli ..> Rapport
+cli ..> ClientIremotech

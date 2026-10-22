@@ -1,0 +1,77 @@
+---
+title: Diagramme d'objets, projet final : une session reelle en cours sur un iPhone iRemotech
+---
+flowchart TB
+  classDef objet fill:#f6f8fb,stroke:#2a78d6,stroke-width:1px,text-align:left
+  classDef distant fill:#fff4ee,stroke:#eb6834,stroke-width:1px,text-align:left
+
+  subgraph planif["Le matin, l'organisateur"]
+    planificateur["<u>planificateur : Planificateur</u><br/>date = 2026-11-03<br/>travaux = 37 sessions pour 12 comptes"]
+    travail["<u>t07 : Travail</u><br/>compte = studio_lena, session = s0<br/>heure = 07:32 (fuseau du compte)<br/>iphone = OPS-3D81<br/>cle = (studio_lena, 2026-11-03, 0)"]
+    etat["<u>studio_lena : EtatCompte</u><br/>dernier_jour = 7, derniere_date = 2026-11-02<br/>historique_minutes = [20.1, 18.7, 22.4]<br/>quotas.plafonds = {(follows_jour, 8): 3}"]
+    depot["<u>depot : DepotSqlite</u><br/>chemin = donnees/insta.sqlite3"]
+  end
+
+  subgraph iremotech["Chez iRemotech, en Espagne"]
+    api["<u>api : ClientIremotech</u><br/>url = api.iremotech.com/v1<br/>perimetres = read, control, stream, upload<br/>derniere_reponse = 200, 84 ms"]
+    iphone["<u>OPS-3D81 : AppareilIremotech</u><br/>public_id = OPS-3D81<br/>capacites.snapshot = 390 x 844<br/>capacites.version_ios = 18.x (a sonder)<br/>capacites.cadence_flux = 2.1 /s (mesuree)"]
+    flux["<u>flux : FluxImages</u><br/>derniere_trame = 07:34:12.218<br/>trames_recues = 1 540 aujourd'hui"]
+    canal["<u>canal : CanalControle</u><br/>pointeur = (188, 612), bouton = 1<br/>messages ce dernier s = 58"]
+    forfait["<u>forfait : Forfait</u><br/>actions = 118 / 500<br/>trames = 1 540 / 72 000<br/>envois = 0 / 100 Mo<br/>remis_a_zero_a = 2026-11-04 00:00 UTC"]
+  end
+
+  subgraph session["La session s0, executee"]
+    executeur["<u>executeur : ExecuteurSession</u><br/>travail = t07<br/>debut_reel = 07:32:41<br/>canaux ouverts = flux, canal"]
+    budget["<u>budget : BudgetJour</u><br/>iphone = OPS-3D81<br/>attendu pour la session = 110 actions, 900 trames<br/>reste avant coupure = 382 actions"]
+    moteur["<u>moteur : MoteurSession</u><br/>perception = perception_reelle<br/>contexte = {ecran: REELS, duree_contenu_s: 14.0, temps_visionnage_s: 6.2}<br/>journal = 23 evenements"]
+    perception["<u>perception_reelle : PerceptionReelle</u><br/>capteur = capteur, classificateur = classificateur<br/>lecteur = lecteur, pile = pile"]
+    capteur["<u>capteur : CapteurImage</u><br/>source = flux<br/>derniere_observation = 07:34:12.218"]
+    classificateur["<u>classificateur : ClassificateurEcran</u><br/>catalogue = instagram_v390x844<br/>dernier_etat = REELS, score = 0.97"]
+    lecteur["<u>lecteur : LecteurRapidOCR</u><br/>derniere_lecture = #nurselife #scrubs, 212 ms"]
+    pile["<u>pile : PileEcrans</u><br/>[ACCUEIL, REELS]"]
+    action["<u>action : VisionnerReel</u><br/>besoin_perception = IMAGE<br/>precondition = ecran REELS : vrai<br/>post_condition = barre de progression avancee"]
+    generateur["<u>generateur : GenerateurGestes</u><br/>lois du compte studio_lena, graine 4411...<br/>tremblement = 1.8 px, depassement = 0.06"]
+    trajectoire["<u>balayage : Trajectoire</u><br/>type = balayage vers le haut<br/>points = 42, duree_ms = 380<br/>de (195, 640) a (189, 231), en unites normalisees"]
+    pilote["<u>pilote : PiloteWebSocket</u><br/>canal = canal<br/>horloge locale, 110 msg/s"]
+    echelle["<u>echelle : MiseAEchelle</u><br/>capacites.snapshot = 390 x 844"]
+    evenement["<u>e23 : Evenement</u><br/>minute = 1.9, libelle = visionner_reel<br/>issue = FAITE, duree_s = 6.2<br/>detail = balayage / moyen, score 0.97"]
+    cout["<u>cout : CoutJournee</u><br/>actions = 118, trames = 1 540<br/>actions_hors_forfait = 0<br/>cout_usd = 1.667 (loyer du jour)"]
+    incidents["<u>incidents : Incidents</u><br/>derniere classe = aucune<br/>quarantaine = {}"]
+  end
+
+  class planificateur,travail,etat,depot,executeur,budget,moteur,perception,capteur,classificateur,lecteur,pile,action,generateur,trajectoire,pilote,echelle,evenement,cout,incidents objet
+  class api,iphone,flux,canal,forfait distant
+
+  depot -->|charger| etat
+  etat --> planificateur
+  planificateur -->|planifier 2026-11-03| travail
+  travail --> executeur
+  executeur -->|charge, enregistre a la fin| depot
+  executeur --> budget
+  api -->|GET /usage| forfait
+  forfait --> budget
+  executeur -->|ouvre| flux
+  executeur -->|ouvre| canal
+  api --> iphone
+  iphone --> flux
+  iphone --> canal
+  executeur --> moteur
+  moteur --> perception
+  perception --> capteur
+  perception --> classificateur
+  perception --> lecteur
+  perception --> pile
+  capteur --> flux
+  moteur -->|noeud.action = visionner_reel| action
+  action -->|observer| perception
+  action -->|tirer| generateur
+  generateur --> trajectoire
+  action -->|jouer| pilote
+  pilote --> echelle
+  pilote -->|trames mouse, bouton tenu| canal
+  action -->|post_condition sur la capture| capteur
+  action -->|FAITE| evenement
+  evenement --> moteur
+  budget -.->|coupe si epuise| executeur
+  executeur -->|estimer_cout| cout
+  executeur -.->|classer en cas d'erreur| incidents

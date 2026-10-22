@@ -1,0 +1,394 @@
+---
+title: Diagramme de classes, projet au 2026-10-22 (ce qui est ecrit)
+---
+classDiagram
+direction LR
+
+namespace comportement {
+  class Aleatoire {
+    +graine: int
+    +derive(etiquette) Aleatoire
+    +uniforme(bas, haut) float
+    +entier(bas, haut) int
+    +bernoulli(p) bool
+    +choisir(options, poids)
+    +melanger(sequence) list
+  }
+  class LoiBase {
+    <<abstract>>
+    +tirer(alea) float
+    +tirer_entier(alea) int
+  }
+  class Categorielle
+  class LogNormale
+  class NormaleTronquee
+  class Melange
+  class ContrainteScalaire {
+    <<Protocol>>
+    +respectee(candidat, historique) bool
+    +distance(candidat, historique) float
+  }
+  class ContrainteEtendueMin
+  class ContrainteEcartMin
+  class ContrainteProfilDifferent
+  class contraintes {
+    <<module>>
+    +tirer_sous_contrainte(loi, alea, contrainte, historique, entier) ResultatTirage
+  }
+}
+
+namespace scenario {
+  class ReglesWarmup {
+    +version_schema
+    +creneaux_horaires: Creneau[]
+    +distributions: dict~Loi~
+    +modeles_probabilite: dict~ModeleBase~
+    +contraintes: Contraintes
+    +quotas: dict~Quota~
+    +activites: dict~Activite~
+    +plans_journee: dict~PlanJournee~
+    +programme: JourProgramme[]
+    +maintien: Maintien
+    +publication: Publication
+    +facturation: Facturation
+    +profils: dict~Profil~
+  }
+  class Activite {
+    +noeuds: Noeud[]
+  }
+  class Noeud {
+    +action: str
+    +si: str
+    +probabilite: Probabilite
+    +quotas: str[]
+    +duree: LoiOuRef
+    +choix_pondere: ChoixPondere
+    +boucle: Boucle
+    +sous_activite: str
+    +enchainer: Noeud[]
+  }
+  class Quota {
+    +fenetre: str
+    +maximum: LoiOuRef
+  }
+  class PlanJournee {
+    +minutes_totales: LoiOuRef
+    +nb_sessions: LoiOuRef
+    +repartition: Dirichlet
+  }
+  class JourProgramme
+  class Publication
+  class Facturation {
+    +prix_iphone_mois_usd
+    +remises_volume
+    +comptes_par_iphone
+    +actions_incluses_par_jour
+    +trames_incluses_par_jour
+    +prix_mille_actions_usd
+    +prix_jour_par_compte_usd
+  }
+  class ModeleBase {
+    <<abstract>>
+    +modulateurs
+    +borne
+    +evaluer(contexte, fonctions) float
+  }
+  class ModeleLogistique
+  class ModeleCas
+  class ExpressionCompilee {
+    +source: str
+    +variables: set
+    +evaluer(contexte, fonctions)
+  }
+  class ProfilCompte {
+    +facteurs: dict
+    +bruits: dict
+    +jour_rupture: tuple
+    +version_regles: str
+  }
+  class AjustementsJour {
+    +decalages_logit
+    +poids_creneaux
+    +intensite_rupture
+    +loi(regles, cible) Loi
+    +sensibilite(noms) float
+  }
+  class JourPlanifie {
+    +minutes_totales: float
+    +sessions: SessionPlanifiee[]
+    +contrainte_relachee: bool
+    +contrainte_sessions_relachee: bool
+  }
+  class SessionPlanifiee {
+    +index: int
+    +creneau: str
+    +debut_minutes: float
+    +duree_minutes: float
+  }
+  class PlacementJour {
+    +publications: PublicationPrevue[]
+    +consultations
+    +allongements: dict
+    +non_placees
+  }
+  class JourEffectif {
+    +jour: int
+    +repos: bool
+    +plan_journee: str
+    +capacites
+    +quotas_actifs
+    +publications
+  }
+  class plan_journee {
+    <<module>>
+    +planifier_journee(regles, plan, ajustements, alea, hist_minutes, hist_sessions) JourPlanifie
+  }
+  class placement_publications {
+    <<module>>
+    +placer_publications(...) PlacementJour
+  }
+}
+
+namespace compte {
+  class EtatCompte {
+    +identifiant: str
+    +graine: int
+    +profil: ProfilCompte
+    +humeur: dict
+    +historique_minutes: float[]
+    +historique_sessions: int[]
+    +historique_repartition_follows
+    +quotas: HistoriqueQuotas
+    +dernier_jour: int
+    +derniere_date: date
+    +stats_a_consulter
+    +vers_dict() dict
+    +depuis_dict(d) EtatCompte
+  }
+  class HistoriqueQuotas {
+    +horodatages: dict
+    +plafonds: dict
+    +reprises: dict
+  }
+}
+
+namespace persistance {
+  class DepotComptes {
+    <<Protocol>>
+    +charger(identifiant) EtatCompte
+    +enregistrer(etat)
+    +identifiants() list
+  }
+  class DepotFichiers {
+    +dossier: Path
+  }
+  class DepotSqlite {
+    +chemin: Path
+    +version: int
+  }
+}
+
+namespace contenu {
+  class SourceContenu {
+    <<Protocol>>
+    +proposer(compte, modele, type, jour) MediaPret
+    +marquer_publie(media, resultat)
+    +liberer(media)
+  }
+  class SourceBibliotheque
+  class Bibliotheque
+  class MediaPret
+  class Publicateur {
+    <<Protocol>>
+    +publier(media, prevue) ResultatPublication
+  }
+  class PublicateurSimule
+  class RegistreDerivation {
+    <<Protocol>>
+  }
+  class RegistreFichier
+}
+
+namespace simulation {
+  class MoteurSession {
+    +regles
+    +jour: JourEffectif
+    +alea: Aleatoire
+    +quotas: CompteurQuotas
+    +ajustements: AjustementsJour
+    +perception: PerceptionSimulee
+    +contexte: dict
+    +journal: Evenement[]
+    +derouler(session, elements) Evenement[]
+  }
+  class CompteurQuotas {
+    +jour: int
+    +plafonds: dict
+    +consommes: dict
+    +contraintes_relachees: str[]
+    +plafond(nom, minute) int
+    +restant(nom, minute) int
+    +consommer(nom, minute)
+  }
+  class PerceptionSimulee {
+    +part_niche: float
+    +nouveau_contenu(alea, orientation) dict
+  }
+  class Evenement {
+    +minute: float
+    +activite: str
+    +libelle: str
+    +issue: Issue
+    +duree_s: float
+    +detail: str
+  }
+  class SessionSimulee {
+    +session: SessionPlanifiee
+    +journal: Evenement[]
+  }
+  class JourneeSimulee {
+    +compte: str
+    +jour: JourEffectif
+    +date
+    +plan: JourPlanifie
+    +quotas: CompteurQuotas
+    +sessions: SessionSimulee[]
+    +placement: PlacementJour
+    +repartition_follows_repetee: bool
+  }
+  class CoutJournee {
+    +jours, sessions
+    +minutes_prevues, minutes_ajoutees_publication, minutes_depassement
+    +actions, trames, actions_hors_forfait, trames_hors_forfait
+    +prix_jour_usd, prix_mille_actions_usd
+    +cout_loyer_usd, cout_depassement_usd, cout_usd
+  }
+  class RapportSimulation {
+    +comptes, jours
+    +par_jour: dict~BilanJour~
+    +histogrammes: dict~Histogramme~
+    +relachements: dict
+    +cout: CoutJournee
+    +vers_dict() dict
+  }
+  class Flotte {
+    +comptes, jours, valeurs
+  }
+  class parcours {
+    <<module>>
+    +derouler_journee(regles, etat, numero, date, contenu) JourneeSimulee
+    +simuler_compte(regles, identifiant, jours, debut)
+  }
+  class rapport_simulation {
+    <<module>>
+    +simuler_rapport(chemin, comptes, jours, debut, profil, processus) RapportSimulation
+  }
+}
+
+namespace perception {
+  class Ecran {
+    <<enumeration>>
+    ACCUEIL, REELS, EXPLORER, PROFIL, ...
+  }
+  class Transition
+  class Catalogue {
+    +transitions
+    +itineraire(depuis, vers) Itineraire
+  }
+  class PileEcrans {
+    +empiler(ecran)
+    +depiler()
+    +echapper()
+  }
+}
+
+namespace configuration {
+  class Parametres {
+    +dossier_donnees: Path
+    +regles: Path
+    +depot: json|sqlite
+    +niveau_journal
+  }
+}
+
+namespace interface {
+  class Contexte {
+    +parametres: Parametres
+    +depot: DepotComptes
+  }
+  class cli {
+    <<module>>
+    +regles valider|schema
+    +simuler
+    +compte lister|etat
+  }
+}
+
+LoiBase <|-- Categorielle
+LoiBase <|-- LogNormale
+LoiBase <|-- NormaleTronquee
+LoiBase <|-- Melange
+ContrainteScalaire <|.. ContrainteEtendueMin
+ContrainteScalaire <|.. ContrainteEcartMin
+ModeleBase <|-- ModeleLogistique
+ModeleBase <|-- ModeleCas
+ModeleCas ..> ExpressionCompilee : gardes
+Noeud ..> ExpressionCompilee : si
+Noeud --> ModeleBase : probabilite
+ReglesWarmup *-- Activite
+ReglesWarmup *-- Quota
+ReglesWarmup *-- PlanJournee
+ReglesWarmup *-- JourProgramme
+ReglesWarmup *-- Publication
+ReglesWarmup *-- Facturation
+ReglesWarmup *-- LoiBase : distributions
+ReglesWarmup *-- ModeleBase : modeles_probabilite
+ReglesWarmup *-- ContrainteScalaire : contraintes
+Activite *-- Noeud
+EtatCompte *-- ProfilCompte
+EtatCompte *-- HistoriqueQuotas
+DepotComptes <|.. DepotFichiers
+DepotComptes <|.. DepotSqlite
+DepotComptes ..> EtatCompte
+SourceContenu <|.. SourceBibliotheque
+SourceBibliotheque --> Bibliotheque
+SourceBibliotheque --> RegistreDerivation
+RegistreDerivation <|.. RegistreFichier
+Publicateur <|.. PublicateurSimule
+plan_journee ..> contraintes : tirer_sous_contrainte
+plan_journee ..> AjustementsJour
+plan_journee ..> JourPlanifie
+JourPlanifie *-- SessionPlanifiee
+placement_publications ..> PlacementJour
+parcours ..> plan_journee
+parcours ..> placement_publications
+parcours ..> MoteurSession
+parcours --> EtatCompte : met a jour
+parcours ..> JourneeSimulee
+MoteurSession --> ReglesWarmup
+MoteurSession --> CompteurQuotas
+MoteurSession --> PerceptionSimulee
+MoteurSession --> AjustementsJour
+MoteurSession --> Aleatoire
+MoteurSession ..> Evenement : journalise
+CompteurQuotas --> HistoriqueQuotas : memoire
+CompteurQuotas ..> contraintes : plafond sous contrainte
+JourneeSimulee *-- SessionSimulee
+JourneeSimulee --> JourPlanifie
+JourneeSimulee --> CompteurQuotas
+JourneeSimulee --> PlacementJour
+SessionSimulee --> SessionPlanifiee
+SessionSimulee *-- Evenement
+CoutJournee ..> JourneeSimulee
+CoutJournee ..> Facturation
+RapportSimulation *-- CoutJournee
+rapport_simulation ..> parcours
+rapport_simulation ..> RapportSimulation
+Flotte ..> JourneeSimulee : metriques
+Catalogue *-- Transition
+Catalogue ..> Ecran
+PileEcrans --> Catalogue
+Contexte --> Parametres
+Contexte --> DepotComptes
+cli --> Contexte
+cli ..> rapport_simulation

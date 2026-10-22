@@ -536,6 +536,7 @@ l'organisateur.
 | `documentation/conception/boucle_perception.md` | ce que le logiciel voit, sur image seule, et comment il reconnaît une niche |
 | `documentation/conception/source_contenu.md` | d'où viennent les médias, moulinette ffmpeg, registre de dérivation |
 | `documentation/conception/stack.md` | choix techniques et lexique du projet |
+| `documentation/conception/diagrammes.md` | diagrammes de classes et d'objets, projet actuel et cible finale, Mermaid dans `conception/diagrammes/` |
 | `documentation/conception/portage_prototype.md` | ce qui a été récupéré du prototype, et comment |
 | `documentation/plateforme_geelark.md` | historique : faits vérifiés sur GeeLark, plateforme abandonnée le 2026-10-13 |
 | `documentation/plateforme_iremotech.md` | **la plateforme retenue** : iPhones physiques pilotés au pointeur, faits vérifiés le 2026-10-07, API, forfaits, sonde d'un mois |

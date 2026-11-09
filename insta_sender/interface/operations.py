@@ -105,6 +105,7 @@ STATUT_HTTP: dict[str, int] = {
     "api.route_inconnue": 404,
     "api.methode": 405,
     "dependance.manquante": 500,
+    "travail.inconnu": 404,
     "parametres.invalides": 422,
     "non_ecrit": 501,
     "interrompu": 503,
@@ -590,6 +591,43 @@ def lire_jours(texte: str) -> range:
     if fin < debut or debut < 0:
         raise ValueError(f"plage de jours invalide : {texte!r}")
     return range(debut, fin + 1)
+
+
+def verifier_simulation(
+    contexte: Contexte,
+    *,
+    comptes: int = 100,
+    jours: str = "0-11",
+    profil: str | None = None,
+    debut: str = "2026-09-12",
+    processus: int | None = None,
+) -> dict[str, Any]:
+    """Controle une demande de simulation avant de la mettre en file.
+
+    Le site recoit ainsi tout de suite un `argument` ou un profil inconnu,
+    plutot qu'un travail qui echoue quelques secondes plus tard.
+    """
+    if comptes < 1:
+        raise ValueError(f"nombre de comptes invalide : {comptes}, au moins 1")
+    if processus is not None and processus < 1:
+        raise ValueError(f"nombre de processus invalide : {processus}, au moins 1")
+    plage = lire_jours(jours)
+    try:
+        date.fromisoformat(debut)
+    except ValueError as erreur:
+        message = f"date du jour 0 illisible : {debut!r}, attendu AAAA-MM-JJ"
+        raise ValueError(message) from erreur
+    chemin = _chemin_regles(contexte, None)
+    if profil:
+        charger_regles(chemin, profil=profil)
+    return {
+        "comptes": comptes,
+        "jours": jours,
+        "journees": comptes * len(plage),
+        "profil": profil,
+        "debut": debut,
+        "processus": processus,
+    }
 
 
 def simuler(

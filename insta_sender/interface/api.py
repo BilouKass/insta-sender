@@ -20,6 +20,12 @@ et n'exige pas `If-Match`.
 Le mode `distant` demandera un JWT ; tant qu'il n'est pas ecrit, il refuse de
 demarrer, et `PATCH /parametres` y serait refuse de toute facon.
 
+**Travaux longs, phase 4.** `POST /simulations` controle la demande, la met en
+file et repond 202 avec un identifiant et l'en-tete `Location` ; le site lit
+ensuite `GET /simulations/{id}` jusqu'a `termine` ou `echoue`. Un travail tourne
+sur le fichier de regles tel qu'il est a son depart, et le rapport donne cette
+version. Les travaux se perdent a l'arret du serveur.
+
 Les routes sont synchrones : FastAPI les sert dans un fil de son pool, sans
 asyncio dans notre code, que `stack.md` ecarte.
 """
@@ -27,7 +33,8 @@ asyncio dans notre code, que `stack.md` ecarte.
 from __future__ import annotations
 
 import ipaddress
-from collections.abc import Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
+from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from importlib.metadata import PackageNotFoundError
 from importlib.metadata import version as version_paquet
@@ -38,7 +45,7 @@ from fastapi import FastAPI, Header, Query, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 from starlette.exceptions import HTTPException as ExceptionHttp
 
 from insta_sender.configuration.journalisation import journal
@@ -51,6 +58,7 @@ from insta_sender.interface.operations import (
     ErreurOperation,
     construire_contexte,
 )
+from insta_sender.interface.travaux import Registre
 from insta_sender.scenario import edition
 
 _journal = journal("interface.api")
@@ -146,6 +154,18 @@ class CorpsRestaurer(_Corps):
     version: str
 
 
+class CorpsSimulation(_Corps):
+    """Une simulation de flotte hors ligne, sur le fichier de regles courant."""
+
+    comptes: int = Field(100, ge=1, description="nombre de comptes simules")
+    jours: str = Field("0-11", description="jours du protocole, ex : 0-11 ou 3")
+    profil: str | None = Field(None, description="profil de surcharge des regles")
+    debut: str = Field("2026-09-12", description="date du jour 0, AAAA-MM-JJ")
+    processus: int | None = Field(
+        None, ge=1, description="processus fils ; 1 = dans le serveur, vide = automatique"
+    )
+
+
 class CorpsParametres(_Corps):
     """Les parametres a ecrire dans `.env` ; `null` retire la ligne."""
 
@@ -200,6 +220,7 @@ def _nom_d_hote(entete: str) -> str:
 def creer_application(
     fabrique: Callable[[], Contexte] = construire_contexte,
     configuration: ConfigurationApi | None = None,
+    registre: Registre | None = None,
 ) -> FastAPI:
     """L'application FastAPI ; `fabrique` construit le contexte de chaque requete.
 
@@ -208,7 +229,15 @@ def creer_application(
     demarrage, que la reponse signale.
     """
     reglages = configuration or ConfigurationApi()
+    travaux = registre or Registre()
+
+    @asynccontextmanager
+    async def cycle_de_vie(_application: FastAPI) -> AsyncIterator[None]:
+        yield
+        travaux.fermer()
+
     application = FastAPI(
+        lifespan=cycle_de_vie,
         title="insta-sender",
         version=_version_outil(),
         description="Piloter l'outil depuis un site web : regles, comptes, parametres. "
@@ -410,6 +439,48 @@ def creer_application(
             )
         )
 
+    # --- simulations : travaux longs -----------------------------------------
+
+    @application.post("/simulations", status_code=202)
+    def lancer_simulation(corps: CorpsSimulation) -> JSONResponse:
+        """Controle la demande, la met en file, repond 202 avec l'identifiant du travail."""
+        demande = corps.model_dump()
+        try:
+            operations.executer(
+                fabrique, lambda contexte: operations.verifier_simulation(contexte, **demande)
+            )
+        except EchecOperation as echec:
+            return _enveloppe_echec(echec.echec)
+        travail = travaux.soumettre(
+            "simulation",
+            demande,
+            lambda: operations.executer(
+                fabrique, lambda contexte: operations.simuler(contexte, **demande)
+            ),
+        )
+        return JSONResponse(
+            operations.reussite(travail),
+            status_code=202,
+            headers={"Location": f"/simulations/{travail['identifiant']}"},
+        )
+
+    @application.get("/simulations")
+    def lister_simulations() -> JSONResponse:
+        """Les travaux connus, le plus recent d'abord, sans leurs resultats."""
+        return JSONResponse(operations.reussite(travaux.lister()))
+
+    @application.get("/simulations/{identifiant}")
+    def lire_simulation(identifiant: str) -> JSONResponse:
+        """L'etat d'un travail ; une fois termine, le rapport de simulation complet."""
+        travail = travaux.lire(identifiant)
+        if travail is None:
+            return _une_erreur(
+                "travail.inconnu",
+                f"aucun travail {identifiant!r} : inconnu, oublie, ou serveur redemarre",
+            )
+        return JSONResponse(operations.reussite(travail))
+
+    application.state.registre = travaux
     return application
 
 

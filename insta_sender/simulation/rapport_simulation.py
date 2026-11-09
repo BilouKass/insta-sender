@@ -17,6 +17,7 @@ Les histogrammes sont numeriques, bornes et effectifs, sans bibliotheque de trac
 
 from __future__ import annotations
 
+import hashlib
 import math
 import os
 import time
@@ -103,6 +104,7 @@ class RapportSimulation:
     histogrammes: dict[str, Histogramme] = field(default_factory=dict)
     relachements: dict[str, int] = field(default_factory=dict)
     cout: CoutJournee = field(default_factory=CoutJournee)
+    version_regles: str | None = None
 
     @property
     def journees(self) -> int:
@@ -120,6 +122,7 @@ class RapportSimulation:
             "jours": list(self.jours),
             "debut": self.debut.isoformat(),
             "profil": self.profil,
+            "version_regles": self.version_regles,
             "duree_s": round(self.duree_s, 3),
             "journees": self.journees,
             "par_jour": {
@@ -164,23 +167,35 @@ class RapportSimulation:
 # Le travail d'un processus fils
 # ---------------------------------------------------------------------------
 
-Tache = tuple[str, str | None, str, int, int, str]
-"""chemin des regles, profil, identifiant, premier jour, dernier jour, date du jour 0."""
+Tache = tuple[str, str | None, str, int, int, str, str]
+"""chemin des regles, profil, identifiant, premier jour, dernier jour, date du jour 0,
+version des regles."""
 
-_REGLES: dict[tuple[str, str | None], ReglesWarmup] = {}
+_REGLES: dict[tuple[str, str | None, str], ReglesWarmup] = {}
+"""Les regles chargees, par fichier, profil et version.
+
+La version est dans la cle depuis le 2026-11-09 : l'API reste lancee pendant que
+le site modifie le fichier, et sans elle une simulation faite dans le meme
+processus aurait tourne sur les regles d'avant la modification."""
 
 
-def _regles(chemin: str, profil: str | None) -> ReglesWarmup:
-    cle = (chemin, profil)
+def _regles(chemin: str, profil: str | None, version: str) -> ReglesWarmup:
+    cle = (chemin, profil, version)
     if cle not in _REGLES:
         _REGLES[cle] = charger_regles(chemin, profil=profil)
     return _REGLES[cle]
 
 
+def version_fichier(chemin: str | Path) -> str:
+    """La version d'un fichier de regles, la meme que celle de l'edition et de l'API."""
+    texte = Path(chemin).read_bytes().decode("utf-8").replace("\r\n", "\n")
+    return hashlib.sha256(texte.encode("utf-8")).hexdigest()[:16]
+
+
 def resumer_compte(tache: Tache) -> list[JourResume]:
     """Simule un compte et ne garde de chaque jour que son resume. Tourne dans un fils."""
-    chemin, profil, identifiant, premier, dernier, debut = tache
-    regles = _regles(chemin, profil)
+    chemin, profil, identifiant, premier, dernier, debut, version = tache
+    regles = _regles(chemin, profil, version)
     facturation = regles.facturation
     resumes: list[JourResume] = []
     jours = range(premier, dernier + 1)
@@ -234,8 +249,9 @@ def simuler_rapport(
     depart = time.perf_counter()
     premier, dernier = min(jours), max(jours)
     chemin = str(chemin_regles)
+    version = version_fichier(chemin)
     taches: list[Tache] = [
-        (chemin, profil, f"{prefixe}_{index:05d}", premier, dernier, debut.isoformat())
+        (chemin, profil, f"{prefixe}_{index:05d}", premier, dernier, debut.isoformat(), version)
         for index in range(comptes)
     ]
     nombre_processus = processus or min(8, os.cpu_count() or 1)
@@ -257,6 +273,7 @@ def simuler_rapport(
                 (r for compte in lots for r in compte), comptes, plage, debut, profil
             )
     rapport.duree_s = time.perf_counter() - depart
+    rapport.version_regles = version
     return rapport
 
 

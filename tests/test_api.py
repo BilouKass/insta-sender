@@ -378,3 +378,69 @@ def test_les_codes_de_l_api_ont_un_statut() -> None:
         "parametres.inconnus",
     ):
         assert code in operations.STATUT_HTTP
+
+
+# ---------------------------------------------------------------------------
+# Simulations, travaux longs
+# ---------------------------------------------------------------------------
+
+
+def _attendre_fin(client: TestClient, identifiant: str) -> dict[str, Any]:
+    client.app.state.registre.attendre(identifiant, 120)  # type: ignore[attr-defined]
+    reponse = client.get(f"/simulations/{identifiant}")
+    assert reponse.status_code == 200
+    travail: dict[str, Any] = reponse.json()["donnees"]
+    return travail
+
+
+def test_une_simulation_tourne_en_fond_sur_la_version_courante(client: TestClient) -> None:
+    demande = {"comptes": 2, "jours": "0-1", "processus": 1}
+    reponse = client.post("/simulations", json=demande)
+    assert reponse.status_code == 202
+    identifiant = reponse.json()["donnees"]["identifiant"]
+    assert reponse.headers["location"] == f"/simulations/{identifiant}"
+
+    travail = _attendre_fin(client, identifiant)
+    assert travail["etat"] == "termine", travail
+    rapport = travail["resultat"]
+    assert rapport["comptes"] == 2 and rapport["journees"] == 4
+    version = _version(client).strip('"')
+    assert rapport["version_regles"] == version
+
+    # Apres une modification, la simulation suivante voit les nouvelles regles,
+    # meme dans le meme processus : le cache des regles suit la version.
+    lot = {"operations": [{"op": "definir", "chemin": "meta.nom", "valeur": "apres"}]}
+    assert (
+        client.patch("/regles", json=lot, headers={"If-Match": f'"{version}"'}).status_code
+        == 200
+    )
+    suivant = client.post("/simulations", json=demande).json()["donnees"]["identifiant"]
+    nouvelle = _version(client).strip('"')
+    assert _attendre_fin(client, suivant)["resultat"]["version_regles"] == nouvelle != version
+
+    liste = client.get("/simulations").json()["donnees"]
+    assert [t["identifiant"] for t in liste] == [suivant, identifiant]
+    assert all("resultat" not in t for t in liste)
+
+
+def test_une_demande_de_simulation_invalide_est_refusee_tout_de_suite(
+    client: TestClient,
+) -> None:
+    cas: list[tuple[dict[str, Any], int, str]] = [
+        ({"jours": "5-3"}, 400, "argument"),
+        ({"debut": "hier"}, 400, "argument"),
+        ({"comptes": 0}, 400, "argument"),
+        ({"profil": "inexistant"}, 422, "regles.semantique"),
+        ({"rapport": "C:/ailleurs.json"}, 400, "argument"),
+    ]
+    for demande, statut, code in cas:
+        reponse = client.post("/simulations", json=demande)
+        assert reponse.status_code == statut, (demande, reponse.json())
+        assert reponse.json()["erreurs"][0]["code"] == code
+    assert client.get("/simulations").json()["donnees"] == []
+
+
+def test_un_travail_inconnu(client: TestClient) -> None:
+    reponse = client.get("/simulations/inexistant")
+    assert reponse.status_code == 404
+    assert reponse.json()["erreurs"][0]["code"] == "travail.inconnu"

@@ -1,0 +1,249 @@
+# L'API HTTP
+
+Écrite du 2026-11-09, en cinq phases sur la branche `api-web`. Elle permet à un site web de piloter
+tout l'outil : le fichier de règles, les comptes, les paramètres et les simulations. Chaque route
+appelle la même opération que la commande `insta` correspondante (`insta_sender/interface/operations.py`),
+rend la même enveloppe JSON et porte les mêmes codes d'erreur. Le schéma OpenAPI complet est dans
+`openapi.json`, à côté de ce fichier, et le serveur le sert à `/openapi.json` et `/docs`.
+
+Décisions prises avec Baptiste le 2026-11-09 :
+
+- le site tourne en local d'abord, sur un serveur distant plus tard ; pas de HTTPS pour l'instant,
+  mais l'adresse, le port et l'URL du site se règlent ;
+- en local, l'API modifie aussi les paramètres, `.env` compris ; à distance, il faudra un JWT ;
+- **aucune section du fichier de règles n'est protégée**, interdictions comprises : le client règle
+  lui-même le protocole et a les pleins pouvoirs. La validation sémantique, elle, s'applique toujours ;
+- le fichier se modifie par lots d'opérations ciblées plutôt qu'en renvoyant tout le fichier
+  régénéré par la page, pour garder ses commentaires et sa mise en page ; le texte brut reste
+  possible pour un éditeur avancé.
+
+---
+
+## 1. Lancer
+
+```bash
+uv sync --extra api
+uv run insta api servir                      # http://127.0.0.1:8765
+uv run insta api servir --port 8766
+uv run insta api schema --sortie documentation/conception/openapi.json
+```
+
+| Variable | Défaut | Rôle |
+|---|---|---|
+| `INSTA_API_HOTE` | `127.0.0.1` | adresse d'écoute ; une adresse locale en mode `local` |
+| `INSTA_API_PORT` | `8765` | port |
+| `INSTA_API_ORIGINES` | `["http://localhost:5173", "http://127.0.0.1:5173"]` | URL du site autorisées par le CORS, en JSON |
+| `INSTA_API_MODE` | `local` | `local`, sans jeton ; `distant`, JWT obligatoire, pas encore écrit |
+| `INSTA_API_JWT_SECRET` | aucun | secret des JWT du mode distant |
+
+Ces cinq paramètres sont lus au démarrage : les changer demande de relancer le serveur. Tous les
+autres, fichier de règles, dépôt, dossier des données, se relisent à chaque requête.
+
+## 2. Sécurité
+
+En mode `local`, l'API n'a pas de jeton. Trois protections la remplacent :
+
+- **elle n'écoute que sur une adresse locale** (`127.0.0.1`, `::1`, `localhost`, toute adresse de
+  bouclage) ; `INSTA_API_HOTE=0.0.0.0` fait refuser le démarrage, puisque toute machine du réseau
+  piloterait l'outil ;
+- **l'en-tête `Host` doit nommer la machine locale**, sinon `api.hote_refuse`. Sans ce contrôle, une
+  page quelconque ouverte dans le navigateur pourrait faire pointer son propre nom de domaine sur
+  `127.0.0.1` (DNS rebinding) et appeler l'API comme si elle était le site ;
+- **seules les origines de `INSTA_API_ORIGINES` passent le CORS** ; l'en-tête `ETag` leur est exposé.
+
+Le mode `distant` refuse de démarrer tant que le JWT n'est pas écrit (`non_ecrit`). Même lancé,
+`PATCH /parametres` y répondrait `api.interdit`.
+
+## 3. Enveloppe et codes d'erreur
+
+Toute réponse, réussite ou échec, a la même forme :
+
+```json
+{"ok": true, "donnees": {...}, "erreurs": []}
+{"ok": false, "donnees": {}, "erreurs": [{"code": "regles.version_perimee", "message": "..."}]}
+```
+
+Le code est stable, le message est pour un humain. Le statut HTTP vient du premier code :
+
+| Code | Statut | Sens |
+|---|---|---|
+| `argument` | 400 | requête mal formée : corps, paramètre, plage de jours, date |
+| `regles.operation` | 400 | opération mal formée ou impossible : `ajouter` sur une clé existante, position hors liste |
+| `parametres.inconnus` | 400 | paramètre qui n'existe pas |
+| `api.hote_refuse` | 400 | en-tête `Host` étranger |
+| `api.interdit` | 403 | action refusée dans ce mode |
+| `fichier.introuvable` | 404 | fichier absent |
+| `compte.inconnu` | 404 | compte absent du dépôt |
+| `regles.chemin` | 404 | aucun élément à ce chemin |
+| `regles.version_inconnue` | 404 | version absente de l'historique |
+| `travail.inconnu` | 404 | simulation inconnue, oubliée, ou serveur relancé |
+| `api.route_inconnue` | 404 | route inexistante |
+| `api.methode` | 405 | méthode non prise en charge sur cette route |
+| `regles.version_perimee` | 412 | le fichier a changé depuis la lecture : relire, puis recommencer |
+| `regles.structure` | 422 | le résultat ne respecte pas le schéma ; `donnees.champs` nomme les champs |
+| `regles.semantique` | 422 | le résultat est incohérent : somme de poids, référence inconnue, action interdite ; avec la ligne |
+| `parametres.invalides` | 422 | paramètre refusé ; aucune valeur n'est recopiée dans le message |
+| `regles.version_requise` | 428 | écriture sans `If-Match` |
+| `interne` | 500 | erreur imprévue, détaillée dans le journal |
+| `dependance.manquante` | 500 | extra non installé : `uv sync --extra api` |
+| `non_ecrit` | 501 | fonction pas encore écrite |
+| `interrompu` | 503 | interruption |
+
+Une autre erreur HTTP du serveur sort en `api.http` avec son statut.
+
+## 4. Les routes
+
+| Méthode et route | Commande | Rôle |
+|---|---|---|
+| `GET /etat` | aucune | version de l'outil, mode, fichier de règles et sa version |
+| `GET /regles` | `regles lire` | le document en JSON, un élément (`?chemin=`, `?morceau=`) ou le texte (`?texte=true`) ; `ETag` |
+| `GET /regles/schema` | `regles schema` | le schéma JSON du fichier, pour générer les formulaires |
+| `POST /regles/valider` | `regles valider` | valide un texte sans l'écrire, ou le fichier courant, avec un profil au besoin |
+| `PATCH /regles` | `regles modifier` | lot d'opérations ; `If-Match`, `?a_blanc=true` |
+| `PUT /regles/texte` | `regles remplacer` | remplace tout le fichier par un texte YAML ; `If-Match` |
+| `GET /regles/historique` | `regles historique` | les écritures, la plus récente d'abord |
+| `POST /regles/restaurer` | `regles restaurer` | remet une version de l'historique ; `If-Match` |
+| `GET /comptes` | `compte lister` | les comptes du dépôt |
+| `GET /comptes/{identifiant}` | `compte etat` | l'état complet d'un compte |
+| `GET /parametres` | `parametres lire` | les paramètres en vigueur ; un secret ne dit que s'il est défini |
+| `PATCH /parametres` | `parametres modifier` | écrit dans `.env`, en mode local |
+| `POST /simulations` | `simuler` | met une simulation en file ; 202 et `Location` |
+| `GET /simulations` | aucune | les simulations connues, sans leurs rapports |
+| `GET /simulations/{identifiant}` | aucune | l'état d'une simulation, puis son rapport |
+
+`insta api servir` et `insta api schema` n'ont pas de route : l'une lance le serveur, l'autre écrit
+ce qu'il sert déjà à `/openapi.json`. Le test `tests/test_parite_api.py` échoue si une commande ou une
+route est ajoutée sans son pendant, ou sans figurer dans ces exceptions.
+
+## 5. Modifier le fichier de règles
+
+### Versions
+
+La version d'un fichier est le début du sha256 de son texte, fins de ligne normalisées, seize
+caractères hexadécimaux. Toute réponse qui la porte la donne aussi en `ETag`. Une écriture la renvoie
+en `If-Match` :
+
+1. `GET /regles` : le document, et `ETag: "8373b3ec437556fb"` ;
+2. `PATCH /regles` avec `If-Match: "8373b3ec437556fb"` : écrit, rend la nouvelle version ;
+3. si le fichier a changé entre-temps, à la main, par un autre onglet ou par l'agent, la réponse est
+   412 `regles.version_perimee` et rien n'est écrit ; le site relit et recommence.
+
+`If-Match: *` force l'écriture. Sans `If-Match`, 428. `?a_blanc=true` valide et rend le diff sans rien
+écrire, et n'exige pas de version.
+
+### Chemins
+
+Un chemin désigne un élément comme les surcharges de profil :
+
+| Chemin | Désigne |
+|---|---|
+| `personnalite.humeur.memoire` | une clé de dictionnaire |
+| `programme.8.stories_a_la_une` | dans `programme`, le jour **numéro** 8, pas la neuvième position |
+| `creneaux_horaires.soir.poids` | dans une liste d'objets nommés, l'objet dont `nom` vaut `soir` |
+| `interdictions.0` | dans une autre liste, une position |
+| `distributions.follows_par_jour.valeurs.1` | une clé entière, ici `1` dans `{1: 0.35, …}` |
+| `["profils", "prudent", "surcharges", "distributions.follows_par_jour.valeurs"]` | la forme en liste, pour une clé qui contient elle-même un point |
+
+En lecture, `GET /regles?chemin=…` ou, pour la forme en liste, `?morceau=profils&morceau=prudent&…`.
+
+### Opérations
+
+```json
+{"operations": [
+  {"op": "definir",   "chemin": "plans_journee.standard.enchainement.transitions.parcourir_reels.parcourir_reels", "valeur": 0.40},
+  {"op": "definir",   "chemin": "plans_journee.standard.enchainement.transitions.parcourir_reels.parcourir_fil",   "valeur": 0.31},
+  {"op": "ajouter",   "chemin": "interdictions.-", "valeur": "nouvelle_action_interdite"},
+  {"op": "ajouter",   "chemin": "profils.audacieux", "valeur": {"description": "montée rapide", "surcharges": {}}},
+  {"op": "supprimer", "chemin": "profils.prudent"}
+]}
+```
+
+- `definir` remplace une valeur **existante** ; une faute de frappe dans le chemin donne
+  `regles.chemin` plutôt qu'une clé inventée ;
+- `ajouter` crée une clé absente, ou insère dans une liste à une position, `-` pour la fin ;
+- `supprimer` retire une clé ou un élément.
+
+**Le lot est appliqué en entier puis validé une fois**, comme un fichier ouvert par `charger_regles`,
+avec en plus chaque profil et chaque bras de variante. C'est ce qui permet de rééquilibrer des poids
+qui doivent sommer à un : changés un par un, ils seraient toujours refusés. Un lot refusé n'écrit
+rien, et le message nomme l'opération fautive par son rang, ou la ligne du fichier.
+
+### Ce que l'écriture garde
+
+Le fichier est réécrit en ne touchant que les lignes qui changent. Les commentaires, l'alignement en
+colonnes des tables, les dictionnaires coupés à la main sur deux lignes et les fins de ligne CRLF
+restent. Seule la ligne modifiée prend la mise en page de ruamel. Un élément ajouté en fin de bloc
+s'écrit avant l'en-tête de la section suivante, et supprimer le dernier élément d'un bloc garde cet
+en-tête. Si l'écriture ligne à ligne ne redonne pas exactement le document attendu, l'outil écrit la
+sortie complète de ruamel plutôt qu'un fichier faux, et le note au journal.
+
+### Texte brut, historique, restauration
+
+`PUT /regles/texte` remplace tout le fichier par le YAML envoyé, après la même validation : les
+commentaires sont ceux du texte, rien n'est régénéré. `POST /regles/valider` avec un `texte` le valide
+sans l'écrire.
+
+Avant chaque écriture, le texte remplacé est copié dans `donnees/regles_historique/<version>.yaml`
+et une ligne s'ajoute à `journal.jsonl` : horodatage, versions avant et après, nature et opérations.
+`POST /regles/restaurer` avec `{"version": "…"}` remet une version ; c'est une écriture comme une
+autre, journalisée, restaurable à son tour.
+
+## 6. Paramètres
+
+`GET /parametres` rend chaque paramètre avec sa variable, sa description, s'il est lu au démarrage
+et s'il est masqué par l'environnement. Un secret, clé ALI Remote ou secret JWT, ne dit que s'il
+est défini, jamais sa valeur.
+
+`PATCH /parametres` avec `{"valeurs": {"api_port": 8766, "aliremote_cle": "…", "niveau_journal": null}}` :
+
+- la validation porte sur l'ensemble des paramètres après changement ;
+- seules les lignes `INSTA_*` visées changent dans `.env` ; commentaires et clés d'autres outils
+  restent, et une variable écrite deux fois n'en garde qu'une ;
+- `null` retire la ligne, et le paramètre reprend sa valeur par défaut ;
+- la réponse liste les paramètres lus au démarrage (`au_demarrage`) et ceux qu'une variable
+  d'environnement du processus masque (`masques_par_environnement`) : les écrire ne change rien
+  tant que cette variable existe.
+
+## 7. Simulations
+
+```text
+POST /simulations {"comptes": 100, "jours": "0-11", "profil": null, "debut": "2026-09-12"}
+  → 202, Location: /simulations/757e57c31256
+GET /simulations/757e57c31256   → etat : en_attente, en_cours, puis termine ou echoue
+```
+
+La demande est contrôlée avant d'entrer en file : plage de jours, date, profil. Une seule simulation
+tourne à la fois, les suivantes attendent : chacune occupe déjà tous les cœurs. Une fois `termine`,
+`resultat` porte le rapport complet, celui de `insta simuler`, avec `version_regles`, la version du
+fichier simulé. Le site ne choisit pas le chemin d'un rapport sur le disque.
+
+## 8. Exemple côté site
+
+```js
+const API = "http://127.0.0.1:8765";   // reglable cote site
+
+async function modifier(operations) {
+  const lecture = await fetch(`${API}/regles`);
+  const version = lecture.headers.get("ETag");
+  const reponse = await fetch(`${API}/regles`, {
+    method: "PATCH",
+    headers: {"Content-Type": "application/json", "If-Match": version},
+    body: JSON.stringify({operations}),
+  });
+  const corps = await reponse.json();
+  if (!corps.ok) throw corps.erreurs;          // [{code, message}]
+  return corps.donnees;                        // {version, diff, ecrit, ...}
+}
+```
+
+## 9. Limites connues
+
+- Les simulations vivent en mémoire : elles se perdent à l'arrêt du serveur, et les cinquante
+  dernières finies restent consultables. Une simulation en cours ne s'annule pas.
+- Une modification du fichier prend environ une seconde et demie, presque toute en lecture et
+  écriture du YAML par ruamel. Si c'est trop lent, garder le document en mémoire tant que sa version
+  ne change pas.
+- Supprimer le dernier élément d'une liste peut laisser seul le commentaire qui le précédait.
+- Le verrou d'écriture vaut pour un processus ; entre l'API et une commande `insta` lancée en même
+  temps, seule la vérification de version, faite juste avant d'écrire, protège.
+- Le mode distant et son JWT restent à écrire.

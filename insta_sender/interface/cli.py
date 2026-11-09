@@ -327,5 +327,32 @@ def api_servir(
     _executer(commande)
 
 
+@api_app.command("schema")
+def api_schema(
+    sortie: Annotated[
+        Path | None, typer.Option(help="ecrit le schema OpenAPI dans ce fichier")
+    ] = None,
+) -> None:
+    """Le schema OpenAPI de l'API, celui que le serveur sert a /openapi.json."""
+
+    def commande(_contexte: Contexte) -> dict[str, Any]:
+        try:
+            from insta_sender.interface.api import schema_openapi
+        except ModuleNotFoundError as erreur:
+            raise operations.ErreurOperation(
+                "dependance.manquante",
+                f"{erreur.name} absent : uv sync --extra api",
+            ) from erreur
+        schema = schema_openapi()
+        if sortie is None:
+            return {"schema": schema}
+        texte = json.dumps(schema, indent=2, ensure_ascii=False) + "\n"
+        sortie.parent.mkdir(parents=True, exist_ok=True)
+        sortie.write_text(texte, encoding="utf-8", newline="\n")
+        return {"sortie": str(sortie), "octets": len(texte.encode("utf-8"))}
+
+    _executer(commande)
+
+
 if __name__ == "__main__":
     application()

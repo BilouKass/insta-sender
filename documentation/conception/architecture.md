@@ -570,6 +570,12 @@ insta media importer --modele <id> --dossier ./medias
 insta statistiques relever --compte <id>
 ```
 
+Depuis le 2026-11-09, un site web pilote les mêmes opérations par une API HTTP, `insta api servir`.
+Chaque route appelle l'opération de la commande correspondante (`interface/operations.py`) et rend la
+même enveloppe ; un test échoue si une commande n'a pas sa route ou l'inverse. Le fichier de règles
+s'y modifie par lots d'opérations ciblées, versionnés par `ETag` et `If-Match`, en ne réécrivant que
+les lignes qui changent. Tout est dans `api.md`.
+
 ---
 
 ## 9. Trois décisions ouvertes qui bloquent le code

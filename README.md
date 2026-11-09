@@ -291,8 +291,10 @@ insta_sender/
   transport/        client iRemotech REST + WebSocket       [a venir]
   orchestration/    planificateur, budget, incidents        [a venir]
   interface/        cli.py, la ligne de commande `insta` a  [ecrit]
-                    sortie JSON : regles valider, regles schema,
-                    simuler, compte lister, compte etat
+                    sortie JSON ; operations.py, le travail commun
+                    a la CLI et a l'API ; api.py, l'API HTTP FastAPI
+                    qu'un site web pilote ; travaux.py, la file des
+                    simulations lancees par l'API
 
 regles/             warmup_client.yaml, le protocole J0-J11 encode
                     schema_regles.json, genere pour l'autocompletion
@@ -348,6 +350,17 @@ uv run insta regles schema --sortie regles/schema_regles.json
 uv run insta simuler --comptes 10000 --jours 0-11 --rapport donnees/rapports/dix_mille.json
 uv run insta compte lister
 uv run insta compte etat <identifiant>
+uv run insta regles modifier lot.json --si-version <version>  # lot d'operations, valide d'un bloc
+uv run insta parametres lire
+```
+
+Un site web pilote les mêmes opérations par l'API HTTP, en local sur `http://127.0.0.1:8765` ;
+routes, versions par `ETag` et `If-Match`, sécurité et exemples dans
+`documentation/conception/api.md`.
+
+```bash
+uv sync --extra api
+uv run insta api servir
 ```
 
 `simuler` déroule la flotte en parallèle, un compte par tâche, et écrit le rapport en JSON et en
@@ -530,6 +543,7 @@ l'organisateur.
 | `documentation/roadmap_technique.md` | la vue de l'ingénieur : état réel du code au 2026-10-20, chantiers, dépendances, tests d'acceptation, risques |
 | `documentation/conception/architecture.md` | couches, modèle de données, cycle d'une session, coûts |
 | `documentation/conception/specifications.md` | contrats, schéma SQL, ligne de commande, critères d'acceptation |
+| `documentation/conception/api.md` | l'API HTTP qu'un site web pilote : routes, codes, édition du fichier de règles par lots, paramètres, simulations ; schéma dans `openapi.json` |
 | `regles/warmup_client.yaml` | **le protocole J0 à J11 encodé. Source de vérité du format.** |
 | `documentation/conception/format_regles.md` | les mécanismes du format et les réglages corrigés par la mesure |
 | `documentation/conception/gestes.md` | trajectoires, corpus, modèle de donneur, protocole d'enregistrement |

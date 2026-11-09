@@ -484,6 +484,19 @@ def creer_application(
     return application
 
 
+def schema_openapi() -> dict[str, Any]:
+    """Le schema OpenAPI de l'API, celui que le serveur sert a `/openapi.json`.
+
+    Construit sans demarrer de serveur ni lire de parametre : le contexte n'est
+    jamais demande, et la file des travaux est fermee aussitot.
+    """
+    application = creer_application(construire_contexte, ConfigurationApi())
+    try:
+        return application.openapi()
+    finally:
+        application.state.registre.fermer()
+
+
 def _version_outil() -> str:
     try:
         return version_paquet("insta-sender")

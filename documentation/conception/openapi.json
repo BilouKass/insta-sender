@@ -1,0 +1,816 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "insta-sender",
+    "description": "Piloter l'outil depuis un site web : regles, comptes, parametres. Enveloppe {ok, donnees, erreurs}, codes d'erreur stables.",
+    "version": "0.1.0"
+  },
+  "paths": {
+    "/etat": {
+      "get": {
+        "summary": "Etat",
+        "description": "L'outil repond : sa version, le mode de l'API, le fichier de regles et sa version.",
+        "operationId": "etat_etat_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        }
+      }
+    },
+    "/regles": {
+      "get": {
+        "summary": "Lire Regles",
+        "description": "Le fichier de regles et sa version, aussi en `ETag` : JSON, element ou texte.",
+        "operationId": "lire_regles_regles_get",
+        "parameters": [
+          {
+            "name": "chemin",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "un element : creneaux_horaires.soir",
+              "title": "Chemin"
+            },
+            "description": "un element : creneaux_horaires.soir"
+          },
+          {
+            "name": "morceau",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "le chemin en morceaux, pour une cle qui contient un point",
+              "title": "Morceau"
+            },
+            "description": "le chemin en morceaux, pour une cle qui contient un point"
+          },
+          {
+            "name": "texte",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "le YAML brut, commentaires compris",
+              "default": false,
+              "title": "Texte"
+            },
+            "description": "le YAML brut, commentaires compris"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "summary": "Modifier Regles",
+        "description": "Applique un lot d'operations valide d'un bloc ; rend la version et le diff.",
+        "operationId": "modifier_regles_regles_patch",
+        "parameters": [
+          {
+            "name": "a_blanc",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "valide et rend le diff sans ecrire",
+              "default": false,
+              "title": "A Blanc"
+            },
+            "description": "valide et rend le diff sans ecrire"
+          },
+          {
+            "name": "if-match",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "la version lue, ETag de GET /regles",
+              "title": "If-Match"
+            },
+            "description": "la version lue, ETag de GET /regles"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CorpsOperations"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/regles/schema": {
+      "get": {
+        "summary": "Schema Regles",
+        "description": "Le schema JSON du fichier de regles, pour generer les formulaires.",
+        "operationId": "schema_regles_regles_schema_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        }
+      }
+    },
+    "/regles/historique": {
+      "get": {
+        "summary": "Historique Regles",
+        "description": "Les ecritures du fichier, la plus recente d'abord, avec les versions restaurables.",
+        "operationId": "historique_regles_regles_historique_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        }
+      }
+    },
+    "/regles/valider": {
+      "post": {
+        "summary": "Valider Regles",
+        "description": "Valide un texte sans l'ecrire, ou le fichier courant, avec un profil au besoin.",
+        "operationId": "valider_regles_regles_valider_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/CorpsValider"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Corps"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/regles/texte": {
+      "put": {
+        "summary": "Remplacer Texte",
+        "description": "Remplace tout le fichier par un texte YAML, apres la meme validation.",
+        "operationId": "remplacer_texte_regles_texte_put",
+        "parameters": [
+          {
+            "name": "a_blanc",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "valide et rend le diff sans ecrire",
+              "default": false,
+              "title": "A Blanc"
+            },
+            "description": "valide et rend le diff sans ecrire"
+          },
+          {
+            "name": "if-match",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "la version lue, ETag de GET /regles",
+              "title": "If-Match"
+            },
+            "description": "la version lue, ETag de GET /regles"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CorpsTexte"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/regles/restaurer": {
+      "post": {
+        "summary": "Restaurer Regles",
+        "description": "Remet le fichier dans une version de l'historique.",
+        "operationId": "restaurer_regles_regles_restaurer_post",
+        "parameters": [
+          {
+            "name": "a_blanc",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "valide et rend le diff sans ecrire",
+              "default": false,
+              "title": "A Blanc"
+            },
+            "description": "valide et rend le diff sans ecrire"
+          },
+          {
+            "name": "if-match",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "la version lue, ETag de GET /regles",
+              "title": "If-Match"
+            },
+            "description": "la version lue, ETag de GET /regles"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CorpsRestaurer"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/comptes": {
+      "get": {
+        "summary": "Lister Comptes",
+        "description": "Les comptes du depot, avec leur dernier jour vecu.",
+        "operationId": "lister_comptes_comptes_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        }
+      }
+    },
+    "/comptes/{identifiant}": {
+      "get": {
+        "summary": "Etat Compte",
+        "description": "L'etat complet d'un compte, tel que le depot l'enregistre.",
+        "operationId": "etat_compte_comptes__identifiant__get",
+        "parameters": [
+          {
+            "name": "identifiant",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Identifiant"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/parametres": {
+      "get": {
+        "summary": "Lire Parametres",
+        "description": "Les parametres en vigueur et leur variable ; un secret ne dit que s'il est defini.",
+        "operationId": "lire_parametres_parametres_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "summary": "Modifier Parametres",
+        "description": "Ecrit des parametres dans `.env`, en mode local seulement.",
+        "operationId": "modifier_parametres_parametres_patch",
+        "parameters": [
+          {
+            "name": "a_blanc",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "valide sans ecrire",
+              "default": false,
+              "title": "A Blanc"
+            },
+            "description": "valide sans ecrire"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CorpsParametres"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/simulations": {
+      "get": {
+        "summary": "Lister Simulations",
+        "description": "Les travaux connus, le plus recent d'abord, sans leurs resultats.",
+        "operationId": "lister_simulations_simulations_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "summary": "Lancer Simulation",
+        "description": "Controle la demande, la met en file, repond 202 avec l'identifiant du travail.",
+        "operationId": "lancer_simulation_simulations_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CorpsSimulation"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/simulations/{identifiant}": {
+      "get": {
+        "summary": "Lire Simulation",
+        "description": "L'etat d'un travail ; une fois termine, le rapport de simulation complet.",
+        "operationId": "lire_simulation_simulations__identifiant__get",
+        "parameters": [
+          {
+            "name": "identifiant",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Identifiant"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "CorpsOperations": {
+        "properties": {
+          "operations": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Operations"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "operations"
+        ],
+        "title": "CorpsOperations",
+        "description": "Un lot d'operations : `definir`, `ajouter`, `supprimer`, valide d'un bloc."
+      },
+      "CorpsParametres": {
+        "properties": {
+          "valeurs": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Valeurs"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "valeurs"
+        ],
+        "title": "CorpsParametres",
+        "description": "Les parametres a ecrire dans `.env` ; `null` retire la ligne."
+      },
+      "CorpsRestaurer": {
+        "properties": {
+          "version": {
+            "type": "string",
+            "title": "Version"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "version"
+        ],
+        "title": "CorpsRestaurer",
+        "description": "La version de l'historique a remettre."
+      },
+      "CorpsSimulation": {
+        "properties": {
+          "comptes": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Comptes",
+            "description": "nombre de comptes simules",
+            "default": 100
+          },
+          "jours": {
+            "type": "string",
+            "title": "Jours",
+            "description": "jours du protocole, ex : 0-11 ou 3",
+            "default": "0-11"
+          },
+          "profil": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Profil",
+            "description": "profil de surcharge des regles"
+          },
+          "debut": {
+            "type": "string",
+            "title": "Debut",
+            "description": "date du jour 0, AAAA-MM-JJ",
+            "default": "2026-09-12"
+          },
+          "processus": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Processus",
+            "description": "processus fils ; 1 = dans le serveur, vide = automatique"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "CorpsSimulation",
+        "description": "Une simulation de flotte hors ligne, sur le fichier de regles courant."
+      },
+      "CorpsTexte": {
+        "properties": {
+          "texte": {
+            "type": "string",
+            "title": "Texte"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "texte"
+        ],
+        "title": "CorpsTexte",
+        "description": "Le fichier de regles complet, en YAML, commentaires compris."
+      },
+      "CorpsValider": {
+        "properties": {
+          "texte": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Texte"
+          },
+          "profil": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Profil"
+          },
+          "variante": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Variante"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "CorpsValider",
+        "description": "Un texte a valider sans l'ecrire ; sans texte, le fichier courant."
+      },
+      "HTTPValidationError": {
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationError"
+            },
+            "type": "array",
+            "title": "Detail"
+          }
+        },
+        "type": "object",
+        "title": "HTTPValidationError"
+      },
+      "ValidationError": {
+        "properties": {
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "type": "array",
+            "title": "Location"
+          },
+          "msg": {
+            "type": "string",
+            "title": "Message"
+          },
+          "type": {
+            "type": "string",
+            "title": "Error Type"
+          },
+          "input": {
+            "title": "Input"
+          },
+          "ctx": {
+            "type": "object",
+            "title": "Context"
+          }
+        },
+        "type": "object",
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "ValidationError"
+      }
+    }
+  }
+}

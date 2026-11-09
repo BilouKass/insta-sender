@@ -1,0 +1,105 @@
+"""Parite entre la ligne de commande et l'API, et documentation de l'API a jour.
+
+Une commande `insta` ajoutee sans sa route, ou une route sans sa commande, fait
+echouer ce test, a moins de figurer dans les exceptions ci-dessous avec sa
+raison. C'est ce qui garde vraie, dans la duree, la promesse que le site pilote
+tout l'outil.
+"""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Any
+
+import typer.main
+from fastapi.routing import APIRoute
+
+from insta_sender.interface import cli
+from insta_sender.interface.api import ConfigurationApi, creer_application, schema_openapi
+from insta_sender.interface.operations import STATUT_HTTP, construire_contexte
+
+DOCUMENTATION = Path(__file__).resolve().parent.parent / "documentation" / "conception"
+
+CORRESPONDANCES: dict[str, str] = {
+    "regles valider": "POST /regles/valider",
+    "regles schema": "GET /regles/schema",
+    "regles lire": "GET /regles",
+    "regles modifier": "PATCH /regles",
+    "regles remplacer": "PUT /regles/texte",
+    "regles historique": "GET /regles/historique",
+    "regles restaurer": "POST /regles/restaurer",
+    "simuler": "POST /simulations",
+    "compte lister": "GET /comptes",
+    "compte etat": "GET /comptes/{identifiant}",
+    "parametres lire": "GET /parametres",
+    "parametres modifier": "PATCH /parametres",
+}
+"""Chaque commande et la route qui fait la meme chose."""
+
+COMMANDES_SANS_ROUTE = {
+    "api servir": "lance le serveur lui-meme",
+    "api schema": "ecrit ce que le serveur sert deja a /openapi.json",
+}
+ROUTES_SANS_COMMANDE = {
+    "GET /etat": "decrit le serveur lance, que la ligne de commande n'est pas",
+    "GET /simulations": "les travaux de fond n'existent que dans un serveur lance",
+    "GET /simulations/{identifiant}": "idem ; `insta simuler` rend son rapport directement",
+}
+
+
+def _commandes() -> set[str]:
+    # Un groupe se reconnait a ses sous-commandes : typer recent ne construit plus
+    # des `click.Group`, mais garde leur attribut `commands`.
+    def parcourir(commande: Any, prefixe: str) -> set[str]:
+        fils = getattr(commande, "commands", None)
+        if fils:
+            return {
+                nom
+                for nom_fils, sous_commande in fils.items()
+                for nom in parcourir(sous_commande, f"{prefixe} {nom_fils}".strip())
+            }
+        return {prefixe}
+
+    return parcourir(typer.main.get_command(cli.application), "")
+
+
+def _routes() -> set[str]:
+    application = creer_application(construire_contexte, ConfigurationApi())
+    application.state.registre.fermer()
+    return {
+        f"{methode} {route.path}"
+        for route in application.routes
+        if isinstance(route, APIRoute)
+        for methode in route.methods
+    }
+
+
+def test_chaque_commande_a_sa_route_et_chaque_route_sa_commande() -> None:
+    commandes, routes = _commandes(), _routes()
+    sans_route = commandes - set(CORRESPONDANCES) - set(COMMANDES_SANS_ROUTE)
+    sans_commande = routes - set(CORRESPONDANCES.values()) - set(ROUTES_SANS_COMMANDE)
+    assert not sans_route, f"commandes sans route ni exception : {sorted(sans_route)}"
+    assert not sans_commande, f"routes sans commande ni exception : {sorted(sans_commande)}"
+
+
+def test_les_correspondances_ne_nomment_rien_qui_n_existe_plus() -> None:
+    commandes, routes = _commandes(), _routes()
+    assert set(CORRESPONDANCES) | set(COMMANDES_SANS_ROUTE) <= commandes
+    assert set(CORRESPONDANCES.values()) | set(ROUTES_SANS_COMMANDE) <= routes
+
+
+def test_la_documentation_nomme_chaque_route_et_chaque_code() -> None:
+    texte = (DOCUMENTATION / "api.md").read_text(encoding="utf-8")
+    manquantes = [route for route in _routes() if f"`{route}`" not in texte]
+    assert not manquantes, f"routes absentes de api.md : {sorted(manquantes)}"
+    codes = [code for code in STATUT_HTTP if f"`{code}`" not in texte]
+    assert not codes, f"codes absents de api.md : {codes}"
+
+
+def test_le_schema_openapi_commite_est_a_jour() -> None:
+    commite = json.loads((DOCUMENTATION / "openapi.json").read_text(encoding="utf-8"))
+    assert commite == schema_openapi(), (
+        "openapi.json a derive : uv run insta api schema "
+        "--sortie documentation/conception/openapi.json"
+    )

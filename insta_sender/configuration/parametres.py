@@ -45,6 +45,10 @@ class Parametres(BaseSettings):
         description="l'implementation de DepotComptes : un JSON par compte, ou SQLite",
     )
     niveau_journal: str = Field(default="info", description="debug, info, warning, error")
+    plateforme: Literal["rejeu", "iremotech", "aliremote"] = Field(
+        default="rejeu",
+        description="la plateforme d'appareils, construite par transport.fabrique",
+    )
 
     @field_validator("dossier_donnees", "regles", mode="after")
     @classmethod

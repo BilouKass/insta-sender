@@ -1,6 +1,7 @@
 """Ou suis-je, que vois-je.
 
-Seul `ecrans.py` est ecrit : les noeuds de navigation, le graphe et la pile. Les
-capteurs, le catalogue de selecteurs et le classificateur d'ecran viennent avec
-l'acces GeeLark.
+Deux modules sont ecrits : `ecrans.py`, les noeuds de navigation, le graphe et la
+pile ; `perception.py`, les contrats (`Perception` pour le moteur, `Capteur` pour
+les actions) et le capteur sur un appareil quelconque. Le catalogue de gabarits et
+le classificateur d'ecran viennent avec C2.
 """

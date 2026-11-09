@@ -9,6 +9,8 @@ qu'un éditeur ou l'application les affiche ; ce document dit ce que chacun mont
 | `diagrammes/objets_actuel.mmd` | une journée simulée du compte `sim_00042`, jour 3, objet par objet |
 | `diagrammes/classes_final.mmd` | la cible de conception sur iRemotech : transport, perception, geste, action, orchestration |
 | `diagrammes/objets_final.mmd` | une session réelle en cours sur un iPhone iRemotech, du planificateur à l'événement journalisé |
+| `diagrammes/vue_ensemble.mmd` | le projet en une page, pour le présenter : règles, cerveau, sens, contrat, plateformes (2026-11-09) |
+| `diagrammes/contrat_plateforme.mmd` | le contrat qui rend les plateformes interchangeables, en cinq classes (2026-11-09) |
 
 ## Le projet actuel
 

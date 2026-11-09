@@ -1,0 +1,46 @@
+---
+title: Le contrat qui rend les plateformes interchangeables (2026-11-09)
+---
+classDiagram
+    direction LR
+
+    class Plateforme {
+        <<contrat>>
+        lister_appareils()
+        appareil(id)
+        modele_cout
+    }
+    class Appareil {
+        <<contrat>>
+        capacites
+        capture()
+        executer(primitive)
+        envoyer_media(fichier)
+        flux() facultatif
+        pointeur_temps_reel() facultatif
+    }
+    class CapacitesAppareil {
+        taille de la capture
+        chemin libre ?
+        duree de balayage fixe ?
+        pointeur temps reel ?
+        artefacts a masquer
+    }
+    class Primitive {
+        Tap, AppuiLong, Balayage,
+        Chemin, Texte, Touche...
+    }
+    class PilotePointeur {
+        <<contrat>>
+        jouer(trajectoire)
+    }
+
+    Plateforme --> Appareil : fournit
+    Appareil --> CapacitesAppareil : declare
+    Appareil ..> Primitive : execute
+    PilotePointeur --> Appareil : joue sur
+    PilotePointeur ..> CapacitesAppareil : reduit selon
+
+    Plateforme <|.. iRemotech
+    Plateforme <|.. ALI_Remote
+    Plateforme <|.. Rejeu

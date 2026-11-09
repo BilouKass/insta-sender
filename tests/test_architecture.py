@@ -94,6 +94,105 @@ def test_la_couche_comportement_ignore_le_transport() -> None:
     assert not fautes, "La couche comportement touche au transport :\n" + "\n".join(fautes)
 
 
+def _imports(arbre: ast.AST) -> list[tuple[int, str]]:
+    """Les modules importes par un fichier, avec leur ligne."""
+    trouves: list[tuple[int, str]] = []
+    for noeud in ast.walk(arbre):
+        if isinstance(noeud, ast.Import):
+            trouves.extend((noeud.lineno, alias.name) for alias in noeud.names)
+        elif isinstance(noeud, ast.ImportFrom) and noeud.module:
+            trouves.append((noeud.lineno, noeud.module))
+    return trouves
+
+
+# Les contrats de transport que le reste du projet a le droit d'importer.
+CONTRATS_TRANSPORT = {
+    "insta_sender.transport",
+    "insta_sender.transport.modeles",
+    "insta_sender.transport.capacites",
+    "insta_sender.transport.consommation",
+    "insta_sender.transport.erreurs",
+    "insta_sender.transport.appareil",
+    "insta_sender.transport.fabrique",
+}
+# Les couches qui ne doivent jamais savoir sur quelle plateforme elles tournent.
+COUCHES_NEUTRES = ("action", "perception", "geste", "orchestration")
+NOMS_DE_PLATEFORME = ("iremotech", "aliremote", "geelark")
+
+
+def test_seuls_les_adaptateurs_de_plateforme_parlent_au_reseau() -> None:
+    """`httpx` et `websockets` ne vivent que dans `transport/<plateforme>/`.
+
+    Le contrat, le rejeu et tout le reste du projet restent testables sans reseau.
+    """
+    reseau = {"httpx", "websockets", "requests", "aiohttp"}
+    fautes: list[str] = []
+    for fichier in _fichiers_python():
+        relatif = _chemin_relatif(fichier)
+        parties = relatif.split("/")
+        if parties[0] == "transport" and len(parties) > 2:
+            continue  # un sous-paquet de plateforme, transport/iremotech/... par exemple
+        arbre = ast.parse(fichier.read_text(encoding="utf-8"))
+        for ligne, module in _imports(arbre):
+            if module.split(".")[0] in reseau:
+                fautes.append(f"{relatif}:{ligne} {module}")
+    assert not fautes, "Acces reseau hors d'un adaptateur de plateforme :\n" + "\n".join(fautes)
+
+
+def test_hors_du_transport_on_n_importe_que_ses_contrats() -> None:
+    """Le metier ne connait ni le rejeu, ni les profils, ni un adaptateur.
+
+    Seule l'interface, racine de composition, et la simulation, qui imite une
+    plateforme, peuvent choisir une implementation ; les autres recoivent un
+    `Appareil` deja construit.
+    """
+    fautes: list[str] = []
+    for fichier in _fichiers_python():
+        relatif = _chemin_relatif(fichier)
+        if relatif.split("/")[0] in {"transport", "interface", "simulation"}:
+            continue
+        arbre = ast.parse(fichier.read_text(encoding="utf-8"))
+        for ligne, module in _imports(arbre):
+            if module.startswith("insta_sender.transport") and module not in CONTRATS_TRANSPORT:
+                fautes.append(f"{relatif}:{ligne} {module}")
+    assert not fautes, "Implementation de transport importee par le metier :\n" + "\n".join(
+        fautes
+    )
+
+
+def test_les_couches_neutres_ne_nomment_aucune_plateforme() -> None:
+    """Ni identifiant ni chaine de code ne nomme une plateforme ; les docstrings, oui.
+
+    Une condition `if plateforme == "aliremote"` dans une action est exactement
+    ce que les capacites declarees remplacent.
+    """
+    fautes: list[str] = []
+    for couche in COUCHES_NEUTRES:
+        for fichier in sorted((RACINE / couche).rglob("*.py")):
+            arbre = ast.parse(fichier.read_text(encoding="utf-8"))
+            docstrings = {
+                id(noeud.body[0].value)
+                for noeud in ast.walk(arbre)
+                if isinstance(noeud, (ast.Module, ast.ClassDef, ast.FunctionDef))
+                and noeud.body
+                and isinstance(noeud.body[0], ast.Expr)
+                and isinstance(noeud.body[0].value, ast.Constant)
+            }
+            for noeud in ast.walk(arbre):
+                texte = None
+                if isinstance(noeud, ast.Constant) and isinstance(noeud.value, str):
+                    if id(noeud) in docstrings:
+                        continue
+                    texte = noeud.value
+                elif isinstance(noeud, ast.Name):
+                    texte = noeud.id
+                elif isinstance(noeud, ast.Attribute):
+                    texte = noeud.attr
+                if texte and any(nom in texte.lower() for nom in NOMS_DE_PLATEFORME):
+                    fautes.append(f"{_chemin_relatif(fichier)}:{noeud.lineno} {texte!r}")
+    assert not fautes, "Une couche neutre nomme une plateforme :\n" + "\n".join(fautes)
+
+
 def test_tout_module_porte_une_docstring() -> None:
     """Documentation par module, exigence explicite du projet."""
     manquants = [

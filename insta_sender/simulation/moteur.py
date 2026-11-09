@@ -52,6 +52,7 @@ from typing import Any
 from insta_sender.comportement.aleatoire import Aleatoire
 from insta_sender.comportement.contraintes import tirer_sous_contrainte
 from insta_sender.compte.etat import HistoriqueQuotas
+from insta_sender.perception.perception import Perception
 from insta_sender.scenario.modeles import ModeleBase, Reference, decaler_logit, expression
 from insta_sender.scenario.personnalite import AjustementsJour
 from insta_sender.scenario.placement_publications import (
@@ -317,7 +318,7 @@ class MoteurSession:
         alea: Aleatoire,
         quotas: CompteurQuotas,
         ajustements: AjustementsJour | None = None,
-        perception: PerceptionSimulee | None = None,
+        perception: Perception | None = None,
     ) -> None:
         self.regles = regles
         self.jour = jour
@@ -327,7 +328,7 @@ class MoteurSession:
         self.vitesse = regles.gestes.categorie_vitesse.inclinee(
             self.ajustements.inclinaison_vitesse
         )
-        self.perception = perception or PerceptionSimulee()
+        self.perception: Perception = perception or PerceptionSimulee()
         self.contexte: dict[str, Any] = {
             "jour_protocole": jour.jour,
             "orientation": jour.orientation,

@@ -1,0 +1,54 @@
+---
+title: insta sender, vue d'ensemble (2026-11-09)
+---
+flowchart TB
+    REGLES["Fichier de regles<br/>protocole J0 a J11, quotas, interdits"]
+
+    subgraph CERVEAU["Le cerveau : ne sait pas quel telephone il pilote"]
+        direction LR
+        PERSO["Personnalite<br/>du compte"]
+        PLAN["Plan du jour<br/>minutes, sessions,<br/>publications"]
+        MOTEUR["Moteur de session<br/>quoi faire, quand,<br/>combien"]
+        PERSO --> PLAN --> MOTEUR
+    end
+
+    MEMOIRE[("Memoire des comptes<br/>SQLite")]
+
+    subgraph SENS["Les sens et les mains"]
+        direction LR
+        PERCEPTION["Perception<br/>lit l'ecran sur l'image"]
+        GESTE["Geste<br/>trajectoire reduite<br/>a ce que l'appareil sait jouer"]
+    end
+
+    CONTRAT{{"Contrat Appareil<br/>capture · primitive · capacites · cout"}}
+
+    subgraph PLATEFORMES["Plateformes branchables"]
+        direction LR
+        IRT["iRemotech<br/>pointeur temps reel"]
+        ALI["ALI Remote<br/>balayage fixe 0,33 s"]
+        REJEU["Rejeu<br/>tests sans telephone"]
+    end
+
+    REGLES --> PLAN
+    MEMOIRE <--> MOTEUR
+    MOTEUR --> PERCEPTION
+    MOTEUR --> GESTE
+    PERCEPTION --> CONTRAT
+    GESTE --> CONTRAT
+    CONTRAT --> IRT
+    CONTRAT --> ALI
+    CONTRAT --> REJEU
+
+    classDef regles fill:#fde68a,stroke:#b45309,color:#1f2937
+    classDef cerveau fill:#bfdbfe,stroke:#1d4ed8,color:#1f2937
+    classDef sens fill:#bbf7d0,stroke:#15803d,color:#1f2937
+    classDef contrat fill:#e9d5ff,stroke:#7e22ce,color:#1f2937
+    classDef plateforme fill:#fecaca,stroke:#b91c1c,color:#1f2937
+    classDef memoire fill:#e5e7eb,stroke:#374151,color:#1f2937
+
+    class REGLES regles
+    class PERSO,PLAN,MOTEUR cerveau
+    class PERCEPTION,GESTE sens
+    class CONTRAT contrat
+    class IRT,ALI,REJEU plateforme
+    class MEMOIRE memoire

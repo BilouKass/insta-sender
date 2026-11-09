@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import math
 from collections import Counter
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterable, Iterator, Sequence
 from graphlib import CycleError, TopologicalSorter
 from pathlib import Path
 from typing import Any
@@ -35,41 +35,90 @@ _TOLERANCE = 1e-6
 # ---------------------------------------------------------------------------
 
 
-def _element(courant: Any, morceau: str, precedent: str | None, chemin: str) -> Any:
-    """Descend d'un cran dans le document brut, ou leve une erreur qui nomme le chemin.
+Chemin = str | Sequence[str]
+"""Un chemin pointe, `programme.8.stories_a_la_une`, ou la liste de ses morceaux.
+
+La liste sert quand une cle contient elle-meme un point, comme les cles de
+`profils.prudent.surcharges` : `["profils", "prudent", "surcharges",
+"distributions.follows_par_jour.valeurs"]`.
+"""
+
+
+def morceaux_de(chemin: Chemin) -> list[str]:
+    """Les morceaux d'un chemin, qu'il soit pointe ou deja decoupe."""
+    morceaux = chemin.split(".") if isinstance(chemin, str) else [str(m) for m in chemin]
+    if not morceaux or any(m == "" for m in morceaux):
+        raise ErreurRegles(f"chemin vide ou mal forme : {chemin!r}")
+    return morceaux
+
+
+def texte_chemin(chemin: Chemin) -> str:
+    """Le chemin sous forme pointee, pour les messages."""
+    return chemin if isinstance(chemin, str) else ".".join(str(m) for m in chemin)
+
+
+def index_element(courant: Any, morceau: str, precedent: str | None, chemin: str) -> Any:
+    """La cle ou la position qui designe `morceau` dans `courant`, ou une erreur.
+
+    Dans un dictionnaire, la cle telle quelle, ou l'entier qu'elle ecrit si le
+    dictionnaire a des cles entieres (`valeurs: {1: 0.70, 2: 0.30}`).
 
     Dans `programme`, un nombre designe le jour qui porte ce numero, pas la
     position dans la liste : `programme.8.stories_a_la_une` vise le jour 8, meme
-    si un jour est insere avant lui. Dans toute autre liste, un nombre est une
-    position.
+    si un jour est insere avant lui. Dans une liste d'objets nommes, comme
+    `creneaux_horaires`, un nom designe l'objet dont `nom` vaut ce nom :
+    `creneaux_horaires.soir`. Dans toute autre liste, un nombre est une position.
     """
     if isinstance(courant, dict):
         if morceau in courant:
-            return courant[morceau]
-    elif isinstance(courant, list) and morceau.isdigit():
-        if precedent == "programme":
-            jour = next((j for j in courant if j.get("jour") == int(morceau)), None)
-            if jour is not None:
-                return jour
+            return morceau
+        if morceau.lstrip("-").isdigit() and int(morceau) in courant:
+            return int(morceau)
+    elif isinstance(courant, list):
+        if morceau.isdigit() and precedent == "programme":
+            position = next(
+                (
+                    i
+                    for i, jour in enumerate(courant)
+                    if isinstance(jour, dict) and jour.get("jour") == int(morceau)
+                ),
+                None,
+            )
+            if position is not None:
+                return position
             raise ErreurRegles(f"chemin {chemin} : aucun jour {morceau} dans le programme")
-        if int(morceau) < len(courant):
-            return courant[int(morceau)]
+        if morceau.isdigit():
+            if int(morceau) < len(courant):
+                return int(morceau)
+        else:
+            position = next(
+                (
+                    i
+                    for i, element in enumerate(courant)
+                    if isinstance(element, dict) and element.get("nom") == morceau
+                ),
+                None,
+            )
+            if position is not None:
+                return position
     raise ErreurRegles(f"chemin {chemin} : {morceau!r} introuvable")
 
 
-def resoudre_chemin(donnees: Any, chemin: str) -> Any:
-    """Resout un chemin pointe dans le dictionnaire brut.
+def resoudre_chemin(donnees: Any, chemin: Chemin) -> Any:
+    """Resout un chemin dans le dictionnaire brut.
 
-    Exemples : `plans_journee.standard.duree_minimale_session_min`, et pour un jour
-    du programme, `programme.8.stories_a_la_une`.
+    Exemples : `plans_journee.standard.duree_minimale_session_min`, pour un jour
+    du programme `programme.8.stories_a_la_une`, pour un creneau nomme
+    `creneaux_horaires.soir.poids`.
 
     Raises:
         ErreurRegles: si un morceau du chemin n'existe pas.
     """
+    texte = texte_chemin(chemin)
     courant = donnees
     precedent: str | None = None
-    for morceau in chemin.split("."):
-        courant = _element(courant, morceau, precedent, chemin)
+    for morceau in morceaux_de(chemin):
+        courant = courant[index_element(courant, morceau, precedent, texte)]
         precedent = morceau
     return courant
 
@@ -458,14 +507,41 @@ def charger_regles(
     """
     lecteur = YAML(typ="rt")
     donnees = lecteur.load(Path(chemin_fichier).read_text(encoding="utf-8"))
+    return regles_depuis_donnees(donnees, profil=profil, variante=variante)
+
+
+def regles_depuis_donnees(
+    donnees: Any,
+    profil: str | None = None,
+    variante: str | None = None,
+) -> ReglesWarmup:
+    """Patche, valide et retourne les regles d'un document deja lu par ruamel.
+
+    Le meme controle que `charger_regles`, pour un document qui n'est pas encore
+    sur le disque : l'edition valide ainsi un candidat avant de l'ecrire.
+    Les surcharges sont appliquees sur `donnees` elles-memes : passer une copie
+    si le document doit rester intact.
+
+    Raises:
+        pydantic.ValidationError: si la structure est invalide.
+        ErreurRegles: si la semantique est invalide, ou un profil ou bras inconnu.
+    """
+    if not isinstance(donnees, dict):
+        raise ErreurRegles("le document de regles doit etre un dictionnaire a la racine")
 
     if profil:
+        if profil not in (donnees.get("profils") or {}):
+            raise ErreurRegles(f"profil inconnu : {profil!r}")
         chaine: list[str] = []
         courant: str | None = profil
         vus: set[str] = set()
         while courant:
             if courant in vus:
                 raise ErreurRegles(f"cycle d'heritage de profils sur {courant!r}")
+            if courant not in donnees["profils"]:
+                raise ErreurRegles(
+                    f"profil {chaine[0]!r} herite d'un profil inconnu {courant!r}"
+                )
             vus.add(courant)
             chaine.insert(0, courant)
             courant = donnees.get("profils", {}).get(courant, {}).get("herite_de")

@@ -26,7 +26,9 @@ from pydantic import ValidationError
 from insta_sender.configuration.journalisation import configurer_journal, journal
 from insta_sender.configuration.parametres import Parametres, charger_parametres
 from insta_sender.persistance.depot import DepotComptes, DepotFichiers
-from insta_sender.scenario.chargeur import charger_regles
+from insta_sender.scenario import edition
+from insta_sender.scenario.chargeur import charger_regles, ligne_de, texte_chemin
+from insta_sender.scenario.edition import ErreurEdition, ResultatEdition
 from insta_sender.scenario.schema import ErreurRegles, ReglesWarmup
 
 _journal = journal("interface.operations")
@@ -86,6 +88,10 @@ STATUT_HTTP: dict[str, int] = {
     "compte.inconnu": 404,
     "regles.structure": 422,
     "regles.semantique": 422,
+    "regles.chemin": 404,
+    "regles.operation": 400,
+    "regles.version_perimee": 412,
+    "regles.version_inconnue": 404,
     "parametres.invalides": 422,
     "non_ecrit": 501,
     "interrompu": 503,
@@ -160,6 +166,8 @@ def traduire_erreur(erreur: BaseException) -> Echec:
     """
     if isinstance(erreur, ErreurOperation):
         return _une_erreur(erreur.code, erreur.message, erreur.donnees)
+    if isinstance(erreur, ErreurEdition):
+        return _une_erreur(erreur.code, erreur.message)
     if isinstance(erreur, ErreurRegles):
         lignes = [ligne.strip(" -") for ligne in str(erreur).splitlines() if ligne.strip(" -")]
         if lignes and lignes[0].startswith("Validation semantique"):
@@ -257,6 +265,122 @@ def schema_regles(*, sortie: Path | None = None) -> dict[str, Any]:
     sortie.parent.mkdir(parents=True, exist_ok=True)
     sortie.write_text(texte, encoding="utf-8")
     return {"sortie": str(sortie), "octets": len(texte.encode("utf-8"))}
+
+
+# ---------------------------------------------------------------------------
+# regles : lecture et edition
+# ---------------------------------------------------------------------------
+
+
+def dossier_historique(contexte: Contexte) -> Path:
+    """Ou vivent les versions remplacees du fichier de regles et le journal des ecritures."""
+    return contexte.parametres.dossier_donnees / "regles_historique"
+
+
+def _rendre_edition(chemin: Path, resultat: ResultatEdition) -> dict[str, Any]:
+    return {
+        "fichier": str(chemin),
+        "version_avant": resultat.version_avant,
+        "version": resultat.version,
+        "ecrit": resultat.ecrit,
+        "diff": resultat.diff,
+    } | resumer_regles(resultat.regles)
+
+
+def lire_regles(
+    contexte: Contexte,
+    *,
+    fichier: Path | None = None,
+    chemin: str | list[str] | None = None,
+    texte: bool = False,
+) -> dict[str, Any]:
+    """Le fichier de regles et sa version : en JSON, un seul element, ou le texte brut.
+
+    La version est celle qu'une modification doit rappeler pour ne pas ecraser
+    un changement fait entre-temps.
+    """
+    source = _chemin_regles(contexte, fichier)
+    document = edition.lire_fichier(source)
+    donnees: dict[str, Any] = {"fichier": str(source), "version": document.version}
+    if texte:
+        return donnees | {"texte": document.texte}
+    arbre = edition.charger_texte(document.texte)
+    if chemin is None:
+        return donnees | {"document": edition.vers_json(arbre)}
+    return donnees | {
+        "chemin": chemin,
+        "valeur": edition.vers_json(edition.element(arbre, chemin)),
+        "ligne": ligne_de(arbre, texte_chemin(chemin)) if isinstance(chemin, str) else None,
+    }
+
+
+def modifier_regles(
+    contexte: Contexte,
+    *,
+    operations: list[Any],
+    si_version: str | None = None,
+    a_blanc: bool = False,
+    fichier: Path | None = None,
+) -> dict[str, Any]:
+    """Applique un lot d'operations au fichier de regles, valide d'un bloc, puis ecrit.
+
+    `si_version` refuse l'ecriture si le fichier a change depuis cette version ;
+    `a_blanc` valide et rend le diff sans rien ecrire.
+    """
+    source = _chemin_regles(contexte, fichier)
+    resultat = edition.modifier(
+        source,
+        edition.lire_operations(operations),
+        version_attendue=si_version,
+        a_blanc=a_blanc,
+        historique=dossier_historique(contexte),
+    )
+    return _rendre_edition(source, resultat)
+
+
+def remplacer_texte_regles(
+    contexte: Contexte,
+    *,
+    texte: str,
+    si_version: str | None = None,
+    a_blanc: bool = False,
+    fichier: Path | None = None,
+) -> dict[str, Any]:
+    """Remplace tout le fichier de regles par un texte YAML, apres validation."""
+    source = _chemin_regles(contexte, fichier)
+    resultat = edition.remplacer_texte(
+        source,
+        texte,
+        version_attendue=si_version,
+        a_blanc=a_blanc,
+        historique=dossier_historique(contexte),
+    )
+    return _rendre_edition(source, resultat)
+
+
+def historique_regles(contexte: Contexte) -> list[dict[str, Any]]:
+    """Les ecritures du fichier de regles, la plus recente d'abord."""
+    return edition.lister_historique(dossier_historique(contexte))
+
+
+def restaurer_regles(
+    contexte: Contexte,
+    *,
+    version: str,
+    si_version: str | None = None,
+    a_blanc: bool = False,
+    fichier: Path | None = None,
+) -> dict[str, Any]:
+    """Remet le fichier de regles dans une version de l'historique."""
+    source = _chemin_regles(contexte, fichier)
+    resultat = edition.restaurer(
+        source,
+        version,
+        version_attendue=si_version,
+        a_blanc=a_blanc,
+        historique=dossier_historique(contexte),
+    )
+    return _rendre_edition(source, resultat)
 
 
 # ---------------------------------------------------------------------------

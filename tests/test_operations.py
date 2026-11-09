@@ -20,6 +20,8 @@ from insta_sender.interface.operations import (
     traduire_erreur,
 )
 from insta_sender.persistance.depot import DepotFichiers
+from insta_sender.scenario import edition
+from insta_sender.scenario.edition import ErreurEdition
 from insta_sender.scenario.schema import ErreurRegles, ReglesWarmup
 
 
@@ -108,5 +110,13 @@ def test_tout_code_emis_par_les_operations_a_un_statut() -> None:
     source = Path(operations.__file__).read_text(encoding="utf-8")
     codes = set(re.findall(r'(?:_une_erreur|ErreurOperation)\(\s*"([^"]+)"', source))
     codes |= set(re.findall(r'\{"code": "([^"]+)"', source))
-    assert {"compte.inconnu", "parametres.invalides", "regles.structure"} <= codes
+    edition_source = Path(edition.__file__).read_text(encoding="utf-8")
+    codes |= set(re.findall(r'ErreurEdition\(\s*"([^"]+)"', edition_source))
+    assert {"compte.inconnu", "parametres.invalides", "regles.version_perimee"} <= codes
     assert codes <= set(STATUT_HTTP), codes - set(STATUT_HTTP)
+
+
+def test_une_erreur_d_edition_garde_son_code() -> None:
+    echec = traduire_erreur(ErreurEdition("regles.version_perimee", "relire"))
+    assert echec.erreurs == [{"code": "regles.version_perimee", "message": "relire"}]
+    assert echec.statut_http == 412

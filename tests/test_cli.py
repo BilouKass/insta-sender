@@ -139,3 +139,89 @@ def test_des_parametres_invalides_ne_recopient_aucune_valeur(
     assert code == 1 and reponse["erreurs"][0]["code"] == "parametres.invalides"
     assert "oracle" not in json.dumps(reponse)
     assert reponse["donnees"]["champs"][0]["champ"] == "depot"
+
+
+# ---------------------------------------------------------------------------
+# Edition du fichier de regles, toujours sur une copie
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture
+def copie(contexte: cli.Contexte, tmp_path: Path, chemin_regles: Path) -> Path:
+    """Les commandes visent une copie : jamais le fichier du client."""
+    fichier = tmp_path / "regles_copie.yaml"
+    fichier.write_bytes(chemin_regles.read_bytes())
+    contexte.parametres.regles = fichier
+    return fichier
+
+
+@pytest.mark.usefixtures("copie")
+def test_lire_le_fichier_un_element_ou_le_texte() -> None:
+    code, reponse = _lancer("regles", "lire")
+    assert code == 0 and len(reponse["donnees"]["version"]) == 16
+    assert reponse["donnees"]["document"]["meta"]["langue_interface"] == "en"
+
+    code, reponse = _lancer("regles", "lire", "--chemin", "creneaux_horaires.soir.poids")
+    assert code == 0 and reponse["donnees"]["valeur"] == 1.8
+    assert isinstance(reponse["donnees"]["ligne"], int)
+
+    code, reponse = _lancer("regles", "lire", "--texte")
+    assert code == 0 and reponse["donnees"]["texte"].startswith("# yaml-language-server")
+
+    code, reponse = _lancer("regles", "lire", "--chemin", "creneaux_horaires.nuit")
+    assert code == 1 and reponse["erreurs"][0]["code"] == "regles.chemin"
+
+
+def test_modifier_a_blanc_puis_pour_de_vrai_puis_restaurer(copie: Path, tmp_path: Path) -> None:
+    avant = copie.read_bytes()
+    _, lecture = _lancer("regles", "lire")
+    version = lecture["donnees"]["version"]
+    lot = tmp_path / "lot.json"
+    lot.write_text(
+        json.dumps(
+            {"operations": [{"op": "definir", "chemin": "meta.nom", "valeur": "par_la_cli"}]}
+        ),
+        encoding="utf-8",
+    )
+
+    code, reponse = _lancer("regles", "modifier", str(lot), "--a-blanc")
+    assert code == 0 and reponse["donnees"]["ecrit"] is False
+    assert "+  nom: par_la_cli" in reponse["donnees"]["diff"] and copie.read_bytes() == avant
+
+    code, reponse = _lancer("regles", "modifier", str(lot), "--si-version", version)
+    assert code == 0 and reponse["donnees"]["ecrit"] is True
+    assert reponse["donnees"]["version_avant"] == version != reponse["donnees"]["version"]
+
+    code, reponse = _lancer("regles", "modifier", str(lot), "--si-version", version)
+    assert code == 1 and reponse["erreurs"][0]["code"] == "regles.version_perimee"
+
+    code, reponse = _lancer("regles", "historique")
+    assert code == 0 and [e["avant"] for e in reponse["donnees"]] == [version]
+
+    code, reponse = _lancer("regles", "restaurer", version)
+    assert code == 0 and reponse["donnees"]["version"] == version
+    assert copie.read_bytes() == avant
+
+
+@pytest.mark.usefixtures("copie")
+def test_modifier_refuse_un_lot_invalide(tmp_path: Path) -> None:
+    lot = tmp_path / "lot.json"
+    lot.write_text('{"pas": "de liste"}', encoding="utf-8")
+    code, reponse = _lancer("regles", "modifier", str(lot))
+    assert code == 1 and reponse["erreurs"][0]["code"] == "argument"
+
+    lot.write_text('[{"op": "definir", "chemin": "meta.nom"}]', encoding="utf-8")
+    code, reponse = _lancer("regles", "modifier", str(lot))
+    assert code == 1 and reponse["erreurs"][0]["code"] == "regles.operation"
+
+    code, reponse = _lancer("regles", "modifier", str(tmp_path / "absent.json"))
+    assert code == 1 and reponse["erreurs"][0]["code"] == "fichier.introuvable"
+
+
+def test_remplacer_par_un_texte_invalide_n_ecrit_rien(copie: Path, tmp_path: Path) -> None:
+    avant = copie.read_bytes()
+    casse = tmp_path / "casse.yaml"
+    casse.write_text("version_schema: '2.0'\n", encoding="utf-8")
+    code, reponse = _lancer("regles", "remplacer", str(casse))
+    assert code == 1 and reponse["erreurs"][0]["code"] == "regles.structure"
+    assert copie.read_bytes() == avant

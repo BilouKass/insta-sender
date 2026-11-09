@@ -1,5 +1,12 @@
 # La couche geste
 
+> **Abandon partiel, 2026-10-20.** Le corpus réel, le modèle génératif par donneur et la campagne
+> d'enregistrement (sections 2 à 5 et le test discriminant de la section 8) sont abandonnés, voir Q25
+> de `decisions.md`. Restent valables : le format de la trajectoire (section 1, sans pression ni
+> taille), le passage au pointeur (section 6), l'anti-répétition (section 7) et la mesure par l'écran
+> (section 8). Les paramètres que l'étage population devait ajuster deviennent des lois tirées par
+> compte depuis la graine, dans le générateur analytique de C4.
+
 Trois questions y sont traitées : quel format pour un geste, d'où viennent les gestes, et comment on
 passe d'un corpus fini à un nombre illimité d'individus distincts.
 

@@ -310,8 +310,14 @@ def api_servir(
         str | None, typer.Option(help="adresse d'ecoute ; par defaut INSTA_API_HOTE")
     ] = None,
     port: Annotated[int | None, typer.Option(help="port ; par defaut INSTA_API_PORT")] = None,
+    bac_a_sable: Annotated[
+        bool,
+        typer.Option(
+            "--bac-a-sable", help="copie jetable des regles, comptes et .env, pour la demo"
+        ),
+    ] = False,
 ) -> None:
-    """Lance l'API HTTP pour le site web ; Ctrl+C l'arrete. Journaux sur stderr."""
+    """Lance l'API HTTP et sa page de demo (/demo) ; Ctrl+C l'arrete. Journaux sur stderr."""
 
     def commande(contexte: Contexte) -> dict[str, Any]:
         try:
@@ -321,7 +327,7 @@ def api_servir(
                 "dependance.manquante",
                 f"{erreur.name} absent : uv sync --extra api",
             ) from erreur
-        servir(contexte.parametres, hote=hote, port=port)
+        servir(contexte.parametres, hote=hote, port=port, bac_a_sable=bac_a_sable)
         return {"arrete": True}
 
     _executer(commande)

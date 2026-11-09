@@ -444,3 +444,20 @@ def test_un_travail_inconnu(client: TestClient) -> None:
     reponse = client.get("/simulations/inexistant")
     assert reponse.status_code == 404
     assert reponse.json()["erreurs"][0]["code"] == "travail.inconnu"
+
+
+def test_l_etag_donne_toujours_la_version_reelle_du_fichier(client: TestClient) -> None:
+    """Un apercu ou une validation de texte ne doit pas faire croire a une autre version."""
+    version = _version(client)
+    lot = {"operations": [{"op": "definir", "chemin": "meta.nom", "valeur": "apercu"}]}
+    apercu = client.patch("/regles", json=lot, params={"a_blanc": True})
+    assert apercu.json()["donnees"]["version"] != version.strip('"')
+    assert apercu.headers["etag"] == version
+
+    texte = client.get("/regles", params={"texte": True}).json()["donnees"]["texte"]
+    autre = texte.replace("nom: warmup_client_modele_us", "nom: autre_texte")
+    validation = client.post("/regles/valider", json={"texte": autre})
+    assert validation.json()["ok"] and "etag" not in validation.headers
+
+    ecrite = client.patch("/regles", json=lot, headers={"If-Match": version})
+    assert ecrite.headers["etag"] == f'"{ecrite.json()["donnees"]["version"]}"' != version

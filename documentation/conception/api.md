@@ -236,7 +236,40 @@ async function modifier(operations) {
 }
 ```
 
-## 9. Limites connues
+## 9. La page de démonstration
+
+```bash
+uv run insta api servir --bac-a-sable      # puis http://127.0.0.1:8765/
+```
+
+Le serveur sert aussi une page de démonstration sur `/demo/`, et `/` y redirige. Écrite en HTML, CSS
+et JavaScript sans dépendance (`insta_sender/interface/demo/`), elle appelle l'API exactement comme le
+futur site le fera, et sert de référence pour l'écrire. Six onglets :
+
+- **État** : le serveur, son mode, le fichier de règles et sa version, et si l'on est en bac à sable ;
+- **Règles** : l'arbre du document, déplié à la demande ; un inspecteur qui lit un élément et sa
+  ligne ; un lot d'opérations avec aperçu du diff et application par `If-Match` ; six exemples à
+  rejouer, acceptés ou refusés exprès (poids qui doivent sommer à un, action interdite, clé qui
+  contient un point, profil ajouté, créneau visé par son nom) ; un bouton qui modifie le fichier
+  « ailleurs » pour montrer le 412 et la relecture ; le texte brut, l'historique et la restauration ;
+  le schéma ;
+- **Comptes** : la liste et l'état complet d'un compte, et le 404 d'un compte inconnu ;
+- **Paramètres** : un formulaire tiré de `GET /parametres`, secrets en écriture seule, avertissements
+  « lu au démarrage » et « masqué par l'environnement », case pour retirer une ligne du `.env` ;
+- **Simulations** : lancement, suivi de l'état chaque seconde, rapport avec moyennes par jour,
+  histogramme et coût ;
+- **Journal API** : chaque requête de la page, ses en-têtes de version, son corps et la réponse.
+
+**Le bac à sable.** `--bac-a-sable` refait à chaque lancement `donnees/bac_a_sable/` : une copie des
+règles, un `.env` vide et trois comptes de démonstration (`demo_1` à `demo_3`). Le serveur ne lit ni
+n'écrit alors les vrais fichiers ; un bandeau vert le dit. Sans le drapeau, la page modifie les vrais
+fichiers, et un bandeau orange le rappelle. Le dossier n'est effacé que s'il porte la marque
+`.bac_a_sable`.
+
+`tests/test_demo.py` vérifie que chaque route appelée par la page existe et que chaque élément visé
+par son script existe dans le HTML. Le reste a été parcouru dans un navigateur le 2026-11-09.
+
+## 10. Limites connues
 
 - Les simulations vivent en mémoire : elles se perdent à l'arrêt du serveur, et les cinquante
   dernières finies restent consultables. Une simulation en cours ne s'annule pas.
@@ -247,3 +280,7 @@ async function modifier(operations) {
 - Le verrou d'écriture vaut pour un processus ; entre l'API et une commande `insta` lancée en même
   temps, seule la vérification de version, faite juste avant d'écrire, protège.
 - Le mode distant et son JWT restent à écrire.
+- La `graine` d'un compte dépasse 2⁵³ : un client JavaScript la lit arrondie. Ne jamais la
+  renvoyer à l'API depuis un `JSON.parse` du navigateur.
+- Un navigateur ralentit une page masquée : le suivi d'une simulation peut y sembler lent alors que
+  le serveur répond en quelques millisecondes.

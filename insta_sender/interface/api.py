@@ -33,9 +33,10 @@ asyncio dans notre code, que `stack.md` ecarte.
 from __future__ import annotations
 
 import ipaddress
+import shutil
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from importlib.metadata import PackageNotFoundError
 from importlib.metadata import version as version_paquet
 from pathlib import Path
@@ -44,10 +45,12 @@ from typing import Any
 from fastapi import FastAPI, Header, Query, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, RedirectResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.exceptions import HTTPException as ExceptionHttp
 
+from insta_sender.compte.etat import nouvel_etat
 from insta_sender.configuration.journalisation import journal
 from insta_sender.configuration.parametres import Parametres, fichier_env
 from insta_sender.interface import operations
@@ -57,14 +60,19 @@ from insta_sender.interface.operations import (
     EchecOperation,
     ErreurOperation,
     construire_contexte,
+    ouvrir_depot,
 )
 from insta_sender.interface.travaux import Registre
 from insta_sender.scenario import edition
+from insta_sender.scenario.chargeur import charger_regles
 
 _journal = journal("interface.api")
 
 HOTES_LOCAUX = frozenset({"localhost", "127.0.0.1", "::1"})
 """Les noms sous lesquels la machine locale se presente dans l'en-tete `Host`."""
+
+DOSSIER_DEMO = Path(__file__).resolve().parent / "demo"
+"""La page de demonstration, servie telle quelle sur `/demo`."""
 
 
 # ---------------------------------------------------------------------------
@@ -90,6 +98,7 @@ class ConfigurationApi:
     origines: tuple[str, ...] = ()
     hotes: frozenset[str] = HOTES_LOCAUX
     fichier_env: Path = field(default_factory=fichier_env)
+    bac_a_sable: bool = False
 
     @classmethod
     def depuis_parametres(cls, parametres: Parametres) -> ConfigurationApi:
@@ -117,6 +126,73 @@ class ConfigurationApi:
             origines=tuple(parametres.api_origines),
             hotes=HOTES_LOCAUX | {parametres.api_hote.strip("[]")},
         )
+
+
+# ---------------------------------------------------------------------------
+# Bac a sable
+# ---------------------------------------------------------------------------
+
+COMPTES_DE_DEMONSTRATION = ("demo_1", "demo_2", "demo_3")
+
+
+@dataclass(frozen=True)
+class BacASable:
+    """Une copie jetable des regles, des comptes et du `.env`, pour la demonstration."""
+
+    dossier: Path
+    regles: Path
+    fichier_env: Path
+    dossier_donnees: Path
+
+    def fabrique(self) -> Contexte:
+        """Le contexte du bac a sable : son `.env`, ses regles, ses donnees, jamais les vrais.
+
+        Les parametres se relisent a chaque requete, comme hors du bac a sable ;
+        les regles et le dossier des donnees restent ceux de la copie quoi que dise
+        son `.env`.
+        """
+        parametres = Parametres(  # type: ignore[call-arg]
+            _env_file=self.fichier_env,
+            regles=self.regles,
+            dossier_donnees=self.dossier_donnees,
+            depot="json",
+        )
+        return Contexte(parametres, ouvrir_depot(parametres))
+
+
+def preparer_bac_a_sable(parametres: Parametres) -> BacASable:
+    """Refait de zero `donnees/bac_a_sable` : copie des regles, `.env` vide, trois comptes.
+
+    Le dossier n'est efface que s'il porte la marque `.bac_a_sable` : un dossier
+    du meme nom cree a la main n'est jamais supprime.
+
+    Raises:
+        ErreurOperation: `argument` si le dossier existe sans la marque.
+    """
+    dossier = parametres.dossier_donnees / "bac_a_sable"
+    marque = dossier / ".bac_a_sable"
+    if dossier.exists():
+        if not marque.exists():
+            raise ErreurOperation(
+                "argument",
+                f"{dossier} existe et n'est pas un bac a sable : le deplacer ou le supprimer",
+            )
+        shutil.rmtree(dossier)
+    dossier.mkdir(parents=True)
+    marque.write_text("cree par insta api servir --bac-a-sable\n", encoding="utf-8")
+    regles = dossier / "regles.yaml"
+    shutil.copyfile(parametres.regles, regles)
+    env = dossier / ".env"
+    env.write_text(
+        "# .env du bac a sable : le vrai .env n'est ni lu ni ecrit.\n", encoding="utf-8"
+    )
+    bac = BacASable(dossier, regles, env, dossier / "donnees")
+    contexte = bac.fabrique()
+    charges = charger_regles(regles)
+    for identifiant in COMPTES_DE_DEMONSTRATION:
+        contexte.depot.enregistrer(nouvel_etat(charges, identifiant))
+    _journal.info("api.bac_a_sable", dossier=str(dossier))
+    return bac
 
 
 # ---------------------------------------------------------------------------
@@ -183,6 +259,22 @@ def _enveloppe_echec(echec: Echec) -> JSONResponse:
 
 def _une_erreur(code: str, message: str, donnees: Any = None) -> JSONResponse:
     return _enveloppe_echec(Echec([{"code": code, "message": message}], donnees))
+
+
+def version_du_fichier(donnees: Any) -> str | None:
+    """La version du fichier tel qu'il est sur le disque apres la requete, pour l'`ETag`.
+
+    Une edition a blanc rend la version qu'aurait le fichier : l'`ETag` doit
+    rester celle qu'il a, `version_avant`, sinon le site enverrait ensuite une
+    version qui n'a jamais existe et se ferait refuser en 412.
+    """
+    if not isinstance(donnees, dict):
+        return None
+    if "version_avant" in donnees:
+        version = donnees.get("version") if donnees.get("ecrit") else donnees["version_avant"]
+    else:
+        version = donnees.get("version")
+    return version if isinstance(version, str) else None
 
 
 def version_exigee(if_match: str | None, a_blanc: bool) -> str | None:
@@ -286,14 +378,15 @@ def creer_application(
         reponse.status_code = erreur.status_code
         return reponse
 
-    def repondre(operation: Callable[[Contexte], Any]) -> JSONResponse:
+    def repondre(operation: Callable[[Contexte], Any], etag: bool = True) -> JSONResponse:
         try:
             donnees = operations.executer(fabrique, operation)
         except EchecOperation as echec:
             return _enveloppe_echec(echec.echec)
         reponse = JSONResponse(operations.reussite(donnees))
-        if isinstance(donnees, dict) and isinstance(donnees.get("version"), str):
-            reponse.headers["ETag"] = f'"{donnees["version"]}"'
+        version = version_du_fichier(donnees) if etag else None
+        if version is not None:
+            reponse.headers["ETag"] = f'"{version}"'
         return reponse
 
     # --- etat ---------------------------------------------------------------
@@ -308,6 +401,7 @@ def creer_application(
                 "outil": "insta-sender",
                 "version_outil": _version_outil(),
                 "mode": reglages.mode,
+                "bac_a_sable": reglages.bac_a_sable,
                 "regles": str(regles),
                 "version_regles": edition.lire_fichier(regles).version
                 if regles.exists()
@@ -346,10 +440,12 @@ def creer_application(
     def valider_regles(corps: CorpsValider | None = None) -> JSONResponse:
         """Valide un texte sans l'ecrire, ou le fichier courant, avec un profil au besoin."""
         demande = corps or CorpsValider()
+        # La version rendue est celle du texte valide, pas celle du fichier : pas d'ETag.
         return repondre(
             lambda contexte: operations.valider_texte_regles(
                 contexte, texte=demande.texte, profil=demande.profil, variante=demande.variante
-            )
+            ),
+            etag=False,
         )
 
     # --- regles : ecriture --------------------------------------------------
@@ -480,6 +576,16 @@ def creer_application(
             )
         return JSONResponse(operations.reussite(travail))
 
+    # --- demonstration ------------------------------------------------------
+
+    if DOSSIER_DEMO.is_dir():
+        application.mount("/demo", StaticFiles(directory=DOSSIER_DEMO, html=True), name="demo")
+
+        async def accueil(_requete: Request) -> RedirectResponse:
+            return RedirectResponse("/demo/")
+
+        application.add_route("/", accueil, methods=["GET"])
+
     application.state.registre = travaux
     return application
 
@@ -504,8 +610,16 @@ def _version_outil() -> str:
         return "inconnue"
 
 
-def servir(parametres: Parametres, hote: str | None = None, port: int | None = None) -> None:
+def servir(
+    parametres: Parametres,
+    hote: str | None = None,
+    port: int | None = None,
+    bac_a_sable: bool = False,
+) -> None:
     """Lance le serveur et ne rend la main qu'a son arret.
+
+    Avec `bac_a_sable`, le serveur travaille sur une copie jetable des regles,
+    des comptes et du `.env` : la demonstration ne touche jamais aux vrais.
 
     Raises:
         ErreurOperation: si la configuration n'est pas sure, voir `ConfigurationApi`.
@@ -515,6 +629,11 @@ def servir(parametres: Parametres, hote: str | None = None, port: int | None = N
     if hote is not None:
         parametres = parametres.model_copy(update={"api_hote": hote})
     configuration = ConfigurationApi.depuis_parametres(parametres)
+    fabrique: Callable[[], Contexte] = construire_contexte
+    if bac_a_sable:
+        bac = preparer_bac_a_sable(parametres)
+        fabrique = bac.fabrique
+        configuration = replace(configuration, fichier_env=bac.fichier_env, bac_a_sable=True)
     port_final = port or parametres.api_port
     _journal.info(
         "api.demarrage",
@@ -522,9 +641,11 @@ def servir(parametres: Parametres, hote: str | None = None, port: int | None = N
         port=port_final,
         mode=configuration.mode,
         origines=list(configuration.origines),
+        bac_a_sable=configuration.bac_a_sable,
+        demo=f"http://{parametres.api_hote}:{port_final}/demo/",
     )
     uvicorn.run(
-        creer_application(configuration=configuration),
+        creer_application(fabrique, configuration),
         host=parametres.api_hote,
         port=port_final,
         log_level=parametres.niveau_journal.lower(),

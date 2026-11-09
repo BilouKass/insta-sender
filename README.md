@@ -361,6 +361,7 @@ routes, versions par `ETag` et `If-Match`, sécurité et exemples dans
 ```bash
 uv sync --extra api
 uv run insta api servir
+uv run insta api servir --bac-a-sable   # page de démo sur http://127.0.0.1:8765/, données jetables
 ```
 
 `simuler` déroule la flotte en parallèle, un compte par tâche, et écrit le rapport en JSON et en

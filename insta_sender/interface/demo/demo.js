@@ -1,0 +1,1096 @@
+// Page de demonstration de l'API insta-sender.
+//
+// Tout passe par api(methode, gabarit, options), avec un gabarit de route
+// litteral : tests/test_demo.py verifie que chaque route appelee existe. Rien
+// de ce qui vient du serveur n'est insere comme HTML : textContent partout.
+"use strict";
+
+const etat = {
+  version: null,        // dernier ETag recu, guillemets compris
+  document: null,       // le fichier de regles en JSON
+  lot: [],              // operations en attente
+  journal: [],
+  sondage: null,        // minuterie du suivi de simulation
+};
+
+// ---------------------------------------------------------------------------
+// Outils DOM
+// ---------------------------------------------------------------------------
+
+function el(balise, attributs = {}, ...enfants) {
+  const noeud = document.createElement(balise);
+  for (const [cle, valeur] of Object.entries(attributs)) {
+    if (valeur === null || valeur === undefined || valeur === false) continue;
+    if (cle === "class") noeud.className = valeur;
+    else if (cle.startsWith("on")) noeud.addEventListener(cle.slice(2), valeur);
+    else noeud.setAttribute(cle, valeur === true ? "" : String(valeur));
+  }
+  for (const enfant of enfants.flat()) {
+    if (enfant === null || enfant === undefined || enfant === false) continue;
+    noeud.append(enfant instanceof Node ? enfant : document.createTextNode(String(enfant)));
+  }
+  return noeud;
+}
+
+const $ = (selecteur) => document.querySelector(selecteur);
+const remplir = (noeud, ...enfants) => noeud.replaceChildren(...enfants.flat().filter((e) => e != null && e !== false));
+const sansGuillemets = (etag) => (etag || "").replace(/^W\//, "").replace(/"/g, "");
+const formaterNombre = (n, chiffres = 2) =>
+  n === null || n === undefined ? "—" : Number(n).toLocaleString("fr-FR", { maximumFractionDigits: chiffres });
+
+function jsonLisible(valeur) {
+  const texte = JSON.stringify(valeur, null, 2);
+  return texte.length > 20000 ? texte.slice(0, 20000) + "\n… tronqué" : texte;
+}
+
+async function avecAttente(bouton, travail) {
+  const boutons = bouton ? [bouton] : [];
+  boutons.forEach((b) => (b.disabled = true));
+  try {
+    return await travail();
+  } finally {
+    boutons.forEach((b) => (b.disabled = false));
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Appels a l'API et journal
+// ---------------------------------------------------------------------------
+
+async function api(methode, gabarit, options = {}) {
+  const { params = {}, requete = {}, corps, entetes = {}, garderVersion = false } = options;
+  let chemin = gabarit.replace(/\{(\w+)\}/g, (_, nom) => encodeURIComponent(params[nom]));
+  const recherche = new URLSearchParams();
+  for (const [cle, valeur] of Object.entries(requete)) {
+    if (valeur === null || valeur === undefined || valeur === false) continue;
+    (Array.isArray(valeur) ? valeur : [valeur]).forEach((v) => recherche.append(cle, String(v)));
+  }
+  if ([...recherche].length) chemin += "?" + recherche.toString();
+
+  const init = { method: methode, headers: { ...entetes } };
+  if (corps !== undefined) {
+    init.headers["Content-Type"] = "application/json";
+    init.body = JSON.stringify(corps);
+  }
+  const debut = performance.now();
+  let reponse;
+  let enveloppe = null;
+  try {
+    reponse = await fetch(chemin, init);
+    enveloppe = await reponse.json().catch(() => null);
+  } catch (erreur) {
+    const resultat = { statut: 0, ok: false, donnees: null, erreurs: [{ code: "reseau", message: String(erreur) }] };
+    journaliser({ methode, chemin, init, corps, resultat, duree: performance.now() - debut });
+    return resultat;
+  }
+  const etag = reponse.headers.get("ETag");
+  if (etag && !garderVersion) definirVersion(etag);
+  const resultat = {
+    statut: reponse.status,
+    ok: reponse.ok && Boolean(enveloppe && enveloppe.ok),
+    donnees: enveloppe ? enveloppe.donnees : null,
+    erreurs: enveloppe ? enveloppe.erreurs : [{ code: "reponse.illisible", message: `statut ${reponse.status}` }],
+    etag,
+    location: reponse.headers.get("Location"),
+  };
+  journaliser({ methode, chemin, init, corps, resultat, enveloppe, duree: performance.now() - debut });
+  return resultat;
+}
+
+function journaliser({ methode, chemin, init, corps, resultat, enveloppe, duree }) {
+  etat.journal.unshift({ methode, chemin, entetes: init.headers, corps, resultat, enveloppe, duree, quand: new Date() });
+  etat.journal = etat.journal.slice(0, 200);
+  $("#compteur-journal").textContent = String(etat.journal.length);
+  $("#pied").textContent = `${methode} ${chemin} → ${resultat.statut} en ${Math.round(duree)} ms`;
+  if (!$("#onglet-journal").hidden) rendreJournal();
+}
+
+function rendreJournal() {
+  const conteneur = $("#journal");
+  if (!etat.journal.length) {
+    remplir(conteneur, el("p", { class: "discret" }, "Aucun appel."));
+    return;
+  }
+  remplir(
+    conteneur,
+    etat.journal.map((entree) => {
+      const famille = `s${String(entree.resultat.statut)[0]}`;
+      const entetes = Object.entries(entree.entetes).map(([k, v]) => `${k}: ${v}`).join("\n");
+      return el(
+        "details",
+        { class: "entree-journal" },
+        el(
+          "summary",
+          {},
+          el("span", { class: "methode" }, entree.methode),
+          el("code", {}, entree.chemin),
+          el("span", { class: `statut ${famille}` }, String(entree.resultat.statut)),
+          el("span", { class: "discret" }, `${Math.round(entree.duree)} ms`),
+          entree.resultat.etag ? el("span", { class: "puce info" }, `ETag ${sansGuillemets(entree.resultat.etag)}`) : null,
+          entree.resultat.erreurs && entree.resultat.erreurs.length
+            ? el("span", { class: "puce erreur" }, entree.resultat.erreurs[0].code)
+            : null,
+          el("span", { class: "discret" }, entree.quand.toLocaleTimeString("fr-FR")),
+        ),
+        el(
+          "div",
+          { class: "contenu" },
+          entetes ? [el("h4", {}, "En-têtes envoyés"), el("pre", {}, entetes)] : null,
+          entree.corps !== undefined ? [el("h4", {}, "Corps envoyé"), el("pre", {}, jsonLisible(entree.corps))] : null,
+          el("h4", {}, "Réponse"),
+          el("pre", {}, jsonLisible(entree.enveloppe ?? entree.resultat)),
+        ),
+      );
+    }),
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Messages
+// ---------------------------------------------------------------------------
+
+function messageErreurs(resultat, prefixe = "") {
+  return el(
+    "div",
+    { class: "message erreur", role: "alert" },
+    el("strong", {}, `${prefixe}Refusé, statut ${resultat.statut}`),
+    el(
+      "ul",
+      {},
+      (resultat.erreurs || []).map((e) =>
+        el("li", {}, el("code", { class: "code-erreur" }, e.code), " : ", e.message),
+      ),
+    ),
+  );
+}
+
+const message = (genre, ...contenu) => el("div", { class: `message ${genre}` }, ...contenu);
+
+function rendreDiff(diff) {
+  if (!diff) return el("p", { class: "discret" }, "Aucun changement.");
+  return el(
+    "pre",
+    { class: "diff" },
+    diff.split("\n").map((ligne) => {
+      const genre = ligne.startsWith("@@")
+        ? "bloc"
+        : ligne.startsWith("+") && !ligne.startsWith("+++")
+          ? "ajout"
+          : ligne.startsWith("-") && !ligne.startsWith("---")
+            ? "retrait"
+            : "";
+      return el("span", { class: genre }, ligne + "\n");
+    }),
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Bandeau et etat du serveur
+// ---------------------------------------------------------------------------
+
+function definirVersion(etag) {
+  etat.version = etag;
+  const puce = $("#puce-version");
+  if (puce) puce.textContent = `version ${sansGuillemets(etag)}`;
+}
+
+async function chargerEtat() {
+  const r = await api("GET", "/etat");
+  if (!r.ok) {
+    remplir($("#puces"), el("span", { class: "puce erreur" }, "serveur injoignable"));
+    remplir($("#etat-cartes"), messageErreurs(r));
+    return;
+  }
+  const d = r.donnees;
+  const nomFichier = d.regles.split(/[\\/]/).pop();
+  remplir(
+    $("#puces"),
+    el("span", { class: "puce info" }, `mode ${d.mode}`),
+    d.bac_a_sable
+      ? el("span", { class: "puce succes", title: d.regles }, "bac à sable")
+      : el("span", { class: "puce alerte", title: d.regles }, "fichiers réels"),
+    el("span", { class: "puce", title: d.regles }, nomFichier),
+    el("span", { class: "puce mono", id: "puce-version" }, `version ${d.version_regles ?? "?"}`),
+  );
+  if (!etat.version && d.version_regles) etat.version = `"${d.version_regles}"`;
+  const carte = (libelle, valeur) => el("div", { class: "carte" }, el("div", { class: "libelle" }, libelle), el("div", { class: "valeur" }, valeur));
+  remplir(
+    $("#etat-cartes"),
+    carte("Outil", `${d.outil} ${d.version_outil}`),
+    carte("Mode de l'API", d.mode),
+    carte("Données", d.bac_a_sable ? "bac à sable" : "fichiers réels"),
+    carte("Fichier de règles", d.regles),
+    carte("Version des règles", d.version_regles ?? "fichier absent"),
+  );
+  remplir(
+    $("#etat-avertissement"),
+    d.bac_a_sable
+      ? message("succes", "Bac à sable : les règles, les comptes et le .env sont des copies jetables, refaites à chaque lancement. Tout peut être modifié sans risque.")
+      : message("alerte", "Attention : cette page modifie les vrais fichiers. Pour une démonstration sans risque, relancez avec ", el("code", {}, "uv run insta api servir --bac-a-sable"), "."),
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Onglets
+// ---------------------------------------------------------------------------
+
+const chargeurs = {
+  etat: chargerEtat,
+  regles: () => (etat.document ? null : chargerDocument()),
+  comptes: chargerComptes,
+  parametres: chargerParametres,
+  simulations: async () => {
+    if (!etat.document) await chargerDocument();
+    remplirProfils();
+    await chargerSimulations();
+  },
+  journal: rendreJournal,
+};
+
+function ouvrirOnglet(nom) {
+  document.querySelectorAll("[role=tab]").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.onglet === nom)));
+  document.querySelectorAll("[role=tabpanel]").forEach((p) => (p.hidden = p.id !== `onglet-${nom}`));
+  const chargeur = chargeurs[nom];
+  if (chargeur) chargeur();
+}
+
+function ouvrirVue(nom) {
+  document.querySelectorAll(".sous-onglets button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.vue === nom)));
+  document.querySelectorAll(".vue").forEach((v) => (v.hidden = v.id !== `vue-${nom}`));
+  if (nom === "texte") chargerTexte();
+  if (nom === "historique") chargerHistorique();
+  if (nom === "schema") chargerSchema();
+}
+
+// ---------------------------------------------------------------------------
+// Regles : chemins
+// ---------------------------------------------------------------------------
+
+// Un chemin est une liste de morceaux ; il s'ecrit pointe, ou en liste JSON
+// des qu'un morceau contient lui-meme un point.
+const cheminVersTexte = (morceaux) =>
+  morceaux.some((m) => m.includes(".")) ? JSON.stringify(morceaux) : morceaux.join(".");
+
+function texteVersChemin(texte) {
+  const brut = texte.trim();
+  if (brut.startsWith("[")) {
+    const liste = JSON.parse(brut);
+    if (!Array.isArray(liste)) throw new Error("une liste JSON de morceaux est attendue");
+    return liste.map(String);
+  }
+  return brut;
+}
+
+// Dans une liste, l'API designe un jour du programme par son numero et un objet
+// nomme par son nom ; ailleurs, par sa position.
+function morceauDeListe(parent, element, position) {
+  if (parent === "programme" && element && typeof element === "object" && "jour" in element) return String(element.jour);
+  if (element && typeof element === "object" && typeof element.nom === "string" && !/^\d+$/.test(element.nom)) return element.nom;
+  return String(position);
+}
+
+// ---------------------------------------------------------------------------
+// Regles : document et arbre
+// ---------------------------------------------------------------------------
+
+async function chargerDocument() {
+  const r = await api("GET", "/regles");
+  if (!r.ok) {
+    remplir($("#arbre"), messageErreurs(r));
+    return;
+  }
+  etat.document = r.donnees.document;
+  rendreArbre();
+  remplirProfils();
+}
+
+function remplirProfils() {
+  const profils = Object.keys((etat.document && etat.document.profils) || {});
+  for (const id of ["#texte-profil", "#simulation-profil"]) {
+    const select = $(id);
+    const choisi = select.value;
+    remplir(select, el("option", { value: "" }, "aucun"), profils.map((p) => el("option", { value: p }, p)));
+    if (profils.includes(choisi)) select.value = choisi;
+  }
+}
+
+function rendreArbre() {
+  remplir($("#arbre"), Object.entries(etat.document).map(([cle, valeur]) => noeud(cle, valeur, [cle])));
+}
+
+function boutonAction(libelle, titre, action) {
+  return el("button", { class: "petit", type: "button", title: titre, onclick: (e) => { e.preventDefault(); e.stopPropagation(); action(); } }, libelle);
+}
+
+function actions(chemin, valeur, conteneur) {
+  return el(
+    "span",
+    { class: "actions-noeud" },
+    boutonAction("modifier", "Préparer un definir sur cet élément", () => preparerOperation("definir", chemin, valeur)),
+    conteneur
+      ? boutonAction("+", "Préparer un ajouter dans cet élément", () =>
+          preparerOperation("ajouter", [...chemin, Array.isArray(valeur) ? "-" : "nouvelle_cle"], Array.isArray(valeur) ? "" : {}),
+        )
+      : null,
+    boutonAction("×", "Ajouter un supprimer au lot", () => ajouterAuLot({ op: "supprimer", chemin: cheminPourApi(chemin) })),
+  );
+}
+
+const cheminPourApi = (morceaux) => (morceaux.some((m) => m.includes(".")) ? morceaux : morceaux.join("."));
+
+function noeud(cle, valeur, chemin) {
+  if (valeur !== null && typeof valeur === "object") {
+    const taille = Array.isArray(valeur) ? `${valeur.length} éléments` : `${Object.keys(valeur).length} clés`;
+    const details = el("details", {}, el("summary", {}, el("span", { class: "cle" }, cle), el("span", { class: "discret" }, taille), actions(chemin, valeur, true)));
+    let rendu = false;
+    details.addEventListener("toggle", () => {
+      if (!details.open || rendu) return;
+      rendu = true;
+      const enfants = Array.isArray(valeur)
+        ? valeur.map((v, i) => {
+            const morceau = morceauDeListe(chemin[chemin.length - 1], v, i);
+            return noeud(morceau, v, [...chemin, morceau]);
+          })
+        : Object.entries(valeur).map(([k, v]) => noeud(k, v, [...chemin, k]));
+      details.append(...enfants);
+    });
+    return details;
+  }
+  return el(
+    "div",
+    { class: "feuille" },
+    el("span", { class: "cle" }, cle),
+    el("button", { class: "valeur-feuille", type: "button", title: cheminVersTexte(chemin), onclick: () => preparerOperation("definir", chemin, valeur) }, JSON.stringify(valeur)),
+    actions(chemin, valeur, false),
+  );
+}
+
+async function inspecter(chemin) {
+  const requete = Array.isArray(chemin) ? { morceau: chemin } : { chemin };
+  const r = await api("GET", "/regles", { requete });
+  const zone = $("#inspecteur-resultat");
+  if (!r.ok) {
+    remplir(zone, messageErreurs(r));
+    return;
+  }
+  remplir(
+    zone,
+    el("p", { class: "discret" }, `ligne ${r.donnees.ligne ?? "?"} du fichier, version ${r.donnees.version}`),
+    el("pre", {}, jsonLisible(r.donnees.valeur)),
+  );
+}
+
+function preparerOperation(op, chemin, valeur) {
+  $("#operation-type").value = op;
+  $("#operation-chemin").value = cheminVersTexte(chemin);
+  $("#operation-valeur").value = valeur === "" ? "" : JSON.stringify(valeur, null, typeof valeur === "object" ? 2 : 0);
+  basculerValeur();
+  $("#inspecteur-chemin").value = cheminVersTexte(chemin);
+  if (op !== "ajouter") inspecter(cheminPourApi(chemin));
+  $("#operation-valeur").focus();
+}
+
+function basculerValeur() {
+  $("#operation-valeur-libelle").hidden = $("#operation-type").value === "supprimer";
+}
+
+// ---------------------------------------------------------------------------
+// Regles : lot d'operations
+// ---------------------------------------------------------------------------
+
+function lireValeur(texte) {
+  try {
+    return JSON.parse(texte);
+  } catch {
+    return texte;
+  }
+}
+
+function ajouterAuLot(operation) {
+  etat.lot.push(operation);
+  rendreLot();
+}
+
+function rendreLot() {
+  remplir(
+    $("#lot"),
+    etat.lot.map((op, rang) =>
+      el(
+        "li",
+        {},
+        el("strong", {}, op.op), " ",
+        el("code", {}, typeof op.chemin === "string" ? op.chemin : JSON.stringify(op.chemin)),
+        op.op === "supprimer" ? null : [" = ", el("code", {}, JSON.stringify(op.valeur))],
+        " ",
+        boutonAction("retirer", "Retirer cette opération du lot", () => {
+          etat.lot.splice(rang, 1);
+          rendreLot();
+        }),
+      ),
+    ),
+  );
+}
+
+async function envoyerLot(aBlanc, bouton) {
+  const zone = $("#lot-resultat");
+  if (!etat.lot.length) {
+    remplir(zone, message("info", "Le lot est vide : préparez une opération ou choisissez un exemple."));
+    return;
+  }
+  await avecAttente(bouton, async () => {
+    const r = await api("PATCH", "/regles", {
+      corps: { operations: etat.lot },
+      requete: { a_blanc: aBlanc },
+      entetes: aBlanc ? {} : { "If-Match": etat.version ?? "*" },
+    });
+    if (r.ok) {
+      const d = r.donnees;
+      remplir(
+        zone,
+        message(
+          d.ecrit ? "succes" : "info",
+          d.ecrit
+            ? `Écrit : version ${d.version_avant} → ${d.version}. Une copie de l'ancienne version est dans l'historique.`
+            : d.version === d.version_avant
+              ? "Rien à écrire : le fichier contient déjà ces valeurs."
+              : `Aperçu sans écriture : la version deviendrait ${d.version}.`,
+        ),
+        rendreDiff(d.diff),
+      );
+      if (d.ecrit) {
+        etat.lot = [];
+        rendreLot();
+        await chargerDocument();
+      }
+      return;
+    }
+    const contenu = [messageErreurs(r)];
+    if (r.statut === 412) {
+      contenu.push(
+        message(
+          "alerte",
+          "Le fichier a changé depuis votre lecture. ",
+          el("button", { type: "button", onclick: async () => { await chargerDocument(); remplir(zone, message("info", `Relu : version ${sansGuillemets(etat.version)}. Le lot est gardé, vous pouvez réappliquer.`)); } }, "Relire le fichier"),
+        ),
+      );
+    }
+    remplir(zone, contenu);
+  });
+}
+
+const TRANSITIONS = "plans_journee.standard.enchainement.transitions.parcourir_reels";
+const EXEMPLES = [
+  {
+    titre: "Rééquilibrer deux poids qui doivent faire 1",
+    attendu: "accepté : changés ensemble, la somme reste 1",
+    operations: [
+      { op: "definir", chemin: `${TRANSITIONS}.parcourir_reels`, valeur: 0.4 },
+      { op: "definir", chemin: `${TRANSITIONS}.parcourir_fil`, valeur: 0.31 },
+    ],
+  },
+  {
+    titre: "Changer un seul de ces poids",
+    attendu: "refusé : regles.semantique, avec la ligne fautive",
+    operations: [{ op: "definir", chemin: `${TRANSITIONS}.parcourir_reels`, valeur: 0.9 }],
+  },
+  {
+    titre: "Interdire une action que le protocole utilise",
+    attendu: "refusé : une activité déclencherait une action interdite",
+    operations: [{ op: "ajouter", chemin: "interdictions.-", valeur: "regarder_reel" }],
+  },
+  {
+    titre: "Changer une surcharge dont la clé contient des points",
+    attendu: "accepté : le chemin s'écrit en liste de morceaux",
+    operations: [
+      {
+        op: "definir",
+        chemin: ["profils", "prudent", "surcharges", "modeles_probabilite.p_aimer_contenu.ordonnee_origine"],
+        valeur: -3.3,
+      },
+    ],
+  },
+  {
+    titre: "Ajouter un profil, utilisable ensuite en simulation",
+    attendu: "accepté : écrit avant l'en-tête de la section suivante",
+    operations: [
+      {
+        op: "ajouter",
+        chemin: "profils.audacieux",
+        valeur: {
+          description: "plus de likes que le protocole de base",
+          surcharges: { "modeles_probabilite.p_aimer_contenu.ordonnee_origine": -2.6 },
+        },
+      },
+    ],
+  },
+  {
+    titre: "Viser un créneau par son nom",
+    attendu: "accepté : creneaux_horaires.soir désigne l'objet nommé soir",
+    operations: [{ op: "definir", chemin: "creneaux_horaires.soir.poids", valeur: 2.0 }],
+  },
+];
+
+function rendreExemples() {
+  remplir(
+    $("#exemples"),
+    EXEMPLES.map((exemple) =>
+      el(
+        "button",
+        {
+          type: "button",
+          onclick: () => {
+            etat.lot = structuredClone(exemple.operations);
+            rendreLot();
+            remplir($("#lot-resultat"), message("info", `Exemple chargé dans le lot. Attendu : ${exemple.attendu}. Cliquez sur Aperçu ou Appliquer.`));
+          },
+        },
+        exemple.titre,
+        el("div", { class: "attendu" }, exemple.attendu),
+      ),
+    ),
+  );
+}
+
+async function provoquerConflit(bouton) {
+  await avecAttente(bouton, async () => {
+    const heure = new Date().toLocaleTimeString("fr-FR");
+    const r = await api("PATCH", "/regles", {
+      corps: { operations: [{ op: "definir", chemin: "meta.description", valeur: `modifié ailleurs à ${heure}` }] },
+      entetes: { "If-Match": "*" },
+      garderVersion: true,
+    });
+    remplir(
+      $("#conflit-resultat"),
+      r.ok
+        ? message("alerte", `Le fichier est passé en version ${r.donnees.version}, mais la page croit toujours être en ${sansGuillemets(etat.version)}. Préparez un lot puis Appliquer : l'API répondra 412.`)
+        : messageErreurs(r),
+    );
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Regles : texte brut, historique, schema
+// ---------------------------------------------------------------------------
+
+async function chargerTexte() {
+  const r = await api("GET", "/regles", { requete: { texte: true } });
+  if (r.ok) $("#texte").value = r.donnees.texte;
+  else remplir($("#texte-resultat"), messageErreurs(r));
+}
+
+async function validerTexte(bouton) {
+  await avecAttente(bouton, async () => {
+    const profil = $("#texte-profil").value || null;
+    const r = await api("POST", "/regles/valider", { corps: { texte: $("#texte").value, profil } });
+    remplir(
+      $("#texte-resultat"),
+      r.ok
+        ? message("succes", `Valide${profil ? ` avec le profil ${profil}` : ""}, profils et variantes compris. Version du texte : ${r.donnees.version}. Rien n'est écrit.`)
+        : messageErreurs(r),
+    );
+  });
+}
+
+async function remplacerTexte(aBlanc, bouton) {
+  await avecAttente(bouton, async () => {
+    const r = await api("PUT", "/regles/texte", {
+      corps: { texte: $("#texte").value },
+      requete: { a_blanc: aBlanc },
+      entetes: aBlanc ? {} : { "If-Match": etat.version ?? "*" },
+    });
+    const zone = $("#texte-resultat");
+    if (!r.ok) {
+      remplir(zone, messageErreurs(r));
+      return;
+    }
+    remplir(zone, message(r.donnees.ecrit ? "succes" : "info", r.donnees.ecrit ? `Remplacé : version ${r.donnees.version}.` : "Aperçu sans écriture."), rendreDiff(r.donnees.diff));
+    if (r.donnees.ecrit) await chargerDocument();
+  });
+}
+
+async function chargerHistorique() {
+  const r = await api("GET", "/regles/historique");
+  const zone = $("#historique");
+  if (!r.ok) {
+    remplir(zone, messageErreurs(r));
+    return;
+  }
+  if (!r.donnees.length) {
+    remplir(zone, el("p", { class: "discret" }, "Aucune écriture pour l'instant."));
+    return;
+  }
+  remplir(
+    zone,
+    el(
+      "div",
+      { class: "tableau-defilant" },
+      el(
+        "table",
+        {},
+        el("thead", {}, el("tr", {}, ["Quand", "Nature", "Avant", "Après", "Détail", ""].map((t) => el("th", {}, t)))),
+        el(
+          "tbody",
+          {},
+          r.donnees.map((ligne) =>
+            el(
+              "tr",
+              {},
+              el("td", {}, new Date(ligne.horodatage).toLocaleString("fr-FR")),
+              el("td", {}, ligne.nature),
+              el("td", {}, el("code", {}, ligne.avant)),
+              el("td", {}, el("code", {}, ligne.apres)),
+              el("td", {}, ligne.operations ? `${ligne.operations.length} opération(s)` : ligne.version_restauree ? `restaure ${ligne.version_restauree}` : "texte complet"),
+              el(
+                "td",
+                {},
+                ligne.avant_disponible
+                  ? el("button", { class: "petit", type: "button", onclick: (e) => restaurer(ligne.avant, e.currentTarget) }, `Restaurer ${ligne.avant.slice(0, 8)}`)
+                  : null,
+              ),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+async function restaurer(version, bouton) {
+  if (!confirm(`Remettre le fichier dans la version ${version} ?`)) return;
+  await avecAttente(bouton, async () => {
+    const r = await api("POST", "/regles/restaurer", { corps: { version }, entetes: { "If-Match": etat.version ?? "*" } });
+    remplir($("#historique-resultat"), r.ok ? [message("succes", `Restauré : version ${r.donnees.version}.`), rendreDiff(r.donnees.diff)] : messageErreurs(r));
+    if (r.ok) {
+      await chargerDocument();
+      await chargerHistorique();
+    }
+  });
+}
+
+async function chargerSchema() {
+  const r = await api("GET", "/regles/schema");
+  const zone = $("#schema");
+  if (!r.ok) {
+    remplir(zone, messageErreurs(r));
+    return;
+  }
+  const schema = r.donnees.schema;
+  const proprietes = Object.entries(schema.properties || {});
+  remplir(
+    zone,
+    el(
+      "div",
+      { class: "tableau-defilant" },
+      el(
+        "table",
+        {},
+        el("thead", {}, el("tr", {}, el("th", {}, "Section"), el("th", {}, "Obligatoire"), el("th", {}, "Description"))),
+        el(
+          "tbody",
+          {},
+          proprietes.map(([nom, p]) =>
+            el("tr", {}, el("td", {}, el("code", {}, nom)), el("td", {}, (schema.required || []).includes(nom) ? "oui" : ""), el("td", {}, p.description || "")),
+          ),
+        ),
+      ),
+    ),
+    el("details", {}, el("summary", {}, `Schéma complet, ${Object.keys(schema.$defs || {}).length} définitions`), el("pre", {}, jsonLisible(schema))),
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Comptes
+// ---------------------------------------------------------------------------
+
+async function chargerComptes() {
+  const r = await api("GET", "/comptes");
+  const zone = $("#comptes");
+  if (!r.ok) {
+    remplir(zone, messageErreurs(r));
+    return;
+  }
+  if (!r.donnees.length) {
+    remplir(zone, el("p", { class: "discret" }, "Aucun compte dans le dépôt."));
+    return;
+  }
+  remplir(
+    zone,
+    el(
+      "table",
+      {},
+      el("thead", {}, el("tr", {}, ["Compte", "Dernier jour", "Dernière date", "Jour de rupture"].map((t) => el("th", {}, t)))),
+      el(
+        "tbody",
+        {},
+        r.donnees.map((c) =>
+          el(
+            "tr",
+            {
+              class: "cliquable",
+              tabindex: 0,
+              onclick: (e) => lireCompte(c.identifiant, e.currentTarget),
+              onkeydown: (e) => { if (e.key === "Enter") lireCompte(c.identifiant, e.currentTarget); },
+            },
+            el("td", {}, el("code", {}, c.identifiant)),
+            el("td", {}, c.dernier_jour ?? "jamais"),
+            el("td", {}, c.derniere_date ?? "—"),
+            el("td", {}, (c.jour_rupture || []).join(", ") || "—"),
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+async function lireCompte(identifiant, ligne) {
+  document.querySelectorAll("#comptes tr.choisi").forEach((l) => l.classList.remove("choisi"));
+  if (ligne) ligne.classList.add("choisi");
+  const r = await api("GET", "/comptes/{identifiant}", { params: { identifiant } });
+  remplir($("#compte-detail"), r.ok ? [el("h3", {}, identifiant), el("pre", {}, jsonLisible(r.donnees))] : messageErreurs(r));
+}
+
+// ---------------------------------------------------------------------------
+// Parametres
+// ---------------------------------------------------------------------------
+
+let parametresLus = {};
+
+async function chargerParametres() {
+  const r = await api("GET", "/parametres");
+  const zone = $("#parametres");
+  if (!r.ok) {
+    remplir(zone, messageErreurs(r));
+    return;
+  }
+  parametresLus = r.donnees.parametres;
+  $("#parametres-fichier").textContent = `Fichier écrit : ${r.donnees.fichier_env}`;
+  remplir(
+    zone,
+    el(
+      "div",
+      { class: "tableau-defilant" },
+      el(
+        "table",
+        {},
+        el("thead", {}, el("tr", {}, ["Paramètre", "Valeur", "Retirer", "Remarques"].map((t) => el("th", {}, t)))),
+        el("tbody", {}, Object.entries(parametresLus).map(([nom, p]) => ligneParametre(nom, p))),
+      ),
+    ),
+  );
+}
+
+function ligneParametre(nom, p) {
+  let champ;
+  if (p.secret) {
+    champ = el("input", { type: "password", "data-nom": nom, autocomplete: "off", placeholder: p.defini ? "défini ; vide pour le garder" : "non défini" });
+  } else if (typeof p.valeur === "boolean") {
+    champ = el("input", { type: "checkbox", "data-nom": nom, checked: p.valeur });
+  } else if (typeof p.valeur === "number") {
+    champ = el("input", { type: "number", "data-nom": nom, value: p.valeur, step: "any" });
+  } else if (p.valeur !== null && typeof p.valeur === "object") {
+    champ = el("input", { "data-nom": nom, "data-json": "1", value: JSON.stringify(p.valeur) });
+  } else {
+    champ = el("input", { "data-nom": nom, value: p.valeur ?? "" });
+  }
+  return el(
+    "tr",
+    {},
+    el("td", {}, el("code", {}, nom), el("div", { class: "discret" }, p.description || ""), el("div", { class: "discret mono" }, p.variable)),
+    el("td", {}, champ),
+    el("td", {}, el("input", { type: "checkbox", "data-retirer": nom, title: "Retirer la ligne de .env : valeur par défaut" })),
+    el(
+      "td",
+      {},
+      p.secret ? el("span", { class: "puce info" }, p.defini ? "secret défini" : "secret non défini") : null,
+      p.au_demarrage ? el("span", { class: "puce alerte" }, "lu au démarrage") : null,
+      p.masque_par_environnement ? el("span", { class: "puce erreur" }, "masqué par l'environnement") : null,
+    ),
+  );
+}
+
+function valeursModifiees() {
+  const valeurs = {};
+  for (const champ of document.querySelectorAll("#parametres [data-nom]")) {
+    const nom = champ.dataset.nom;
+    const lu = parametresLus[nom];
+    let valeur;
+    if (lu.secret) {
+      if (!champ.value) continue;
+      valeur = champ.value;
+    } else if (champ.type === "checkbox") {
+      valeur = champ.checked;
+    } else if (champ.type === "number") {
+      valeur = champ.value === "" ? null : Number(champ.value);
+    } else if (champ.dataset.json) {
+      valeur = lireValeur(champ.value);
+    } else {
+      valeur = champ.value;
+    }
+    // Un champ laisse vide pour un parametre sans valeur n'est pas une modification.
+    if (lu.valeur === null && (valeur === "" || valeur === null)) continue;
+    if (JSON.stringify(valeur) !== JSON.stringify(lu.valeur)) valeurs[nom] = valeur;
+  }
+  for (const caseRetirer of document.querySelectorAll("#parametres [data-retirer]")) {
+    if (caseRetirer.checked) valeurs[caseRetirer.dataset.retirer] = null;
+  }
+  return valeurs;
+}
+
+async function ecrireParametres(aBlanc, bouton) {
+  const valeurs = valeursModifiees();
+  const zone = $("#parametres-resultat");
+  if (!Object.keys(valeurs).length) {
+    remplir(zone, message("info", "Aucun paramètre modifié."));
+    return;
+  }
+  await avecAttente(bouton, async () => {
+    const r = await api("PATCH", "/parametres", { corps: { valeurs }, requete: { a_blanc: aBlanc } });
+    if (!r.ok) {
+      remplir(zone, messageErreurs(r));
+      return;
+    }
+    const d = r.donnees;
+    remplir(
+      zone,
+      message(d.ecrit ? "succes" : "info", d.ecrit ? `Écrit dans ${d.fichier_env} : ${d.modifies.join(", ")}.` : `Valide, rien n'est écrit : ${d.modifies.join(", ")}.`),
+      d.au_demarrage.length ? message("alerte", `Lus au démarrage, effet au prochain lancement du serveur : ${d.au_demarrage.join(", ")}.`) : null,
+      d.masques_par_environnement.length ? message("erreur", `Masqués par une variable d'environnement, sans effet tant qu'elle existe : ${d.masques_par_environnement.join(", ")}.`) : null,
+    );
+    if (d.ecrit) await chargerParametres();
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Simulations
+// ---------------------------------------------------------------------------
+
+async function lancerSimulation(evenement) {
+  evenement.preventDefault();
+  const bouton = evenement.submitter;
+  const processus = $("#simulation-processus").value;
+  const corps = {
+    comptes: Number($("#simulation-comptes").value),
+    jours: $("#simulation-jours").value,
+    profil: $("#simulation-profil").value || null,
+    debut: $("#simulation-debut").value,
+    processus: processus ? Number(processus) : null,
+  };
+  await avecAttente(bouton, async () => {
+    const r = await api("POST", "/simulations", { corps });
+    if (!r.ok) {
+      remplir($("#simulation-suivi"), messageErreurs(r));
+      return;
+    }
+    remplir($("#simulation-rapport"));
+    suivre(r.donnees.identifiant);
+    chargerSimulations();
+  });
+}
+
+function suivre(identifiant) {
+  clearTimeout(etat.sondage);
+  const tour = async () => {
+    const r = await api("GET", "/simulations/{identifiant}", { params: { identifiant } });
+    if (!r.ok) {
+      remplir($("#simulation-suivi"), messageErreurs(r));
+      return;
+    }
+    const t = r.donnees;
+    const ecoule = t.debut ? ((Date.now() - new Date(t.debut).getTime()) / 1000).toFixed(0) : 0;
+    remplir(
+      $("#simulation-suivi"),
+      message(
+        t.etat === "echoue" ? "erreur" : t.etat === "termine" ? "succes" : "info",
+        el("strong", {}, `Travail ${t.identifiant} : ${t.etat}`),
+        t.etat === "en_cours" ? ` depuis ${ecoule} s` : "",
+        t.duree_s != null ? `, ${formaterNombre(t.duree_s, 1)} s` : "",
+      ),
+    );
+    if (t.etat === "termine") {
+      rendreRapport(t.resultat);
+      chargerSimulations();
+    } else if (t.etat === "echoue") {
+      remplir($("#simulation-rapport"), messageErreurs({ statut: "travail échoué", erreurs: t.erreurs }));
+      chargerSimulations();
+    } else {
+      etat.sondage = setTimeout(tour, 1000);
+    }
+  };
+  tour();
+}
+
+async function chargerSimulations() {
+  const r = await api("GET", "/simulations");
+  const zone = $("#simulations");
+  if (!r.ok) {
+    remplir(zone, messageErreurs(r));
+    return;
+  }
+  if (!r.donnees.length) {
+    remplir(zone, el("p", { class: "discret" }, "Aucune simulation depuis le lancement du serveur."));
+    return;
+  }
+  remplir(
+    zone,
+    el(
+      "table",
+      {},
+      el("thead", {}, el("tr", {}, ["Travail", "État", "Comptes", "Jours", "Profil", "Durée"].map((t) => el("th", {}, t)))),
+      el(
+        "tbody",
+        {},
+        r.donnees.map((t) =>
+          el(
+            "tr",
+            { class: "cliquable", tabindex: 0, onclick: () => suivre(t.identifiant), onkeydown: (e) => { if (e.key === "Enter") suivre(t.identifiant); } },
+            el("td", {}, el("code", {}, t.identifiant)),
+            el("td", {}, t.etat),
+            el("td", { class: "nombre" }, t.demande.comptes),
+            el("td", {}, t.demande.jours),
+            el("td", {}, t.demande.profil ?? "—"),
+            el("td", { class: "nombre" }, t.duree_s != null ? `${formaterNombre(t.duree_s, 1)} s` : "—"),
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+function rendreRapport(rapport) {
+  const cout = rapport.cout;
+  const carte = (libelle, valeur) => el("div", { class: "carte" }, el("div", { class: "libelle" }, libelle), el("div", { class: "valeur" }, valeur));
+  const jours = Object.entries(rapport.par_jour);
+  const metriques = [...new Set(jours.flatMap(([, b]) => Object.keys(b.moyennes)))];
+  const histogrammes = Object.keys(rapport.histogrammes);
+  const choix = el("select", { "aria-label": "Histogramme à afficher" }, histogrammes.map((h) => el("option", { value: h }, h.replaceAll("_", " "))));
+  const graphique = el("div");
+  const dessiner = () => remplir(graphique, histogramme(rapport.histogrammes[choix.value], choix.value));
+  choix.addEventListener("change", dessiner);
+  remplir(
+    $("#simulation-rapport"),
+    el("h3", {}, "Rapport"),
+    el(
+      "div",
+      { class: "cartes" },
+      carte("Comptes", rapport.comptes),
+      carte("Comptes-jours", formaterNombre(rapport.journees, 0)),
+      carte("Durée de calcul", `${formaterNombre(rapport.duree_s, 1)} s`),
+      carte("Profil", rapport.profil ?? "aucun"),
+      carte("Version des règles", rapport.version_regles ?? "?"),
+      carte("Coût estimé", `${formaterNombre(cout.cout_usd)} $`),
+      carte("Actions", formaterNombre(cout.actions, 0)),
+      carte("Minutes d'occupation", formaterNombre(cout.minutes_occupation, 0)),
+    ),
+    el("h4", {}, "Moyennes par jour du protocole"),
+    el(
+      "div",
+      { class: "tableau-defilant" },
+      el(
+        "table",
+        {},
+        el("thead", {}, el("tr", {}, el("th", {}, "Jour"), el("th", { class: "nombre" }, "Journées"), el("th", { class: "nombre" }, "Repos"), el("th", { class: "nombre" }, "3 sessions"), metriques.map((m) => el("th", { class: "nombre" }, m.replaceAll("_", " "))))),
+        el(
+          "tbody",
+          {},
+          jours.map(([numero, b]) =>
+            el(
+              "tr",
+              {},
+              el("td", {}, `J${numero}`),
+              el("td", { class: "nombre" }, b.journees),
+              el("td", { class: "nombre" }, b.repos),
+              el("td", { class: "nombre" }, b.part_trois_sessions == null ? "—" : `${formaterNombre(100 * b.part_trois_sessions, 0)} %`),
+              metriques.map((m) => el("td", { class: "nombre" }, formaterNombre(b.moyennes[m]))),
+            ),
+          ),
+        ),
+      ),
+    ),
+    histogrammes.length ? [el("h4", {}, "Histogramme"), choix, graphique] : null,
+    Object.keys(rapport.relachements).length
+      ? [el("h4", {}, "Contraintes relâchées"), el("ul", {}, Object.entries(rapport.relachements).map(([k, v]) => el("li", {}, el("code", {}, k), ` : ${v}`)))]
+      : null,
+    el("details", {}, el("summary", {}, "Coût détaillé"), el("pre", {}, jsonLisible(cout))),
+  );
+  if (histogrammes.length) dessiner();
+}
+
+function histogramme(h, nom) {
+  const NS = "http://www.w3.org/2000/svg";
+  const svg = (balise, attributs, texte) => {
+    const n = document.createElementNS(NS, balise);
+    for (const [k, v] of Object.entries(attributs)) n.setAttribute(k, String(v));
+    if (texte !== undefined) n.textContent = texte;
+    return n;
+  };
+  const largeur = 720, hauteur = 240, marge = 34;
+  const max = Math.max(1, ...h.effectifs);
+  const pas = (largeur - 2 * marge) / h.effectifs.length;
+  const racine = svg("svg", { viewBox: `0 0 ${largeur} ${hauteur}`, class: "histogramme", role: "img", "aria-label": `Histogramme de ${nom}` });
+  racine.append(svg("line", { x1: marge, y1: hauteur - marge, x2: largeur - marge, y2: hauteur - marge }));
+  h.effectifs.forEach((effectif, i) => {
+    const haut = ((hauteur - 2 * marge) * effectif) / max;
+    const rect = svg("rect", { x: marge + i * pas + 1, y: hauteur - marge - haut, width: Math.max(1, pas - 2), height: haut });
+    rect.append(svg("title", {}, `${formaterNombre(h.bornes[i])} à ${formaterNombre(h.bornes[i + 1])} : ${effectif}`));
+    racine.append(rect);
+  });
+  const etiquettes = Math.min(h.bornes.length, 8);
+  for (let k = 0; k < etiquettes; k++) {
+    const i = Math.round((k * (h.bornes.length - 1)) / Math.max(1, etiquettes - 1));
+    racine.append(svg("text", { x: marge + i * pas, y: hauteur - marge + 16, "text-anchor": "middle" }, formaterNombre(h.bornes[i], 1)));
+  }
+  racine.append(svg("text", { x: marge, y: 14 }, `max ${max}${h.hors_bornes ? `, hors bornes ${h.hors_bornes}` : ""}`));
+  return racine;
+}
+
+// ---------------------------------------------------------------------------
+// Demarrage
+// ---------------------------------------------------------------------------
+
+document.addEventListener("DOMContentLoaded", () => {
+  document.querySelectorAll("[role=tab]").forEach((b) => b.addEventListener("click", () => ouvrirOnglet(b.dataset.onglet)));
+  document.querySelectorAll(".sous-onglets button").forEach((b) => b.addEventListener("click", () => ouvrirVue(b.dataset.vue)));
+
+  $("#etat-rafraichir").addEventListener("click", chargerEtat);
+  $("#regles-relire").addEventListener("click", chargerDocument);
+  $("#inspecteur").addEventListener("submit", (e) => {
+    e.preventDefault();
+    try {
+      inspecter(texteVersChemin($("#inspecteur-chemin").value));
+    } catch (erreur) {
+      remplir($("#inspecteur-resultat"), message("erreur", String(erreur)));
+    }
+  });
+  $("#operation-type").addEventListener("change", basculerValeur);
+  $("#operation").addEventListener("submit", (e) => {
+    e.preventDefault();
+    try {
+      const op = $("#operation-type").value;
+      const operation = { op, chemin: texteVersChemin($("#operation-chemin").value) };
+      if (op !== "supprimer") operation.valeur = lireValeur($("#operation-valeur").value);
+      ajouterAuLot(operation);
+    } catch (erreur) {
+      remplir($("#lot-resultat"), message("erreur", `Chemin illisible : ${erreur.message}`));
+    }
+  });
+  $("#lot-apercu").addEventListener("click", (e) => envoyerLot(true, e.currentTarget));
+  $("#lot-appliquer").addEventListener("click", (e) => envoyerLot(false, e.currentTarget));
+  $("#lot-vider").addEventListener("click", () => { etat.lot = []; rendreLot(); remplir($("#lot-resultat")); });
+  $("#conflit").addEventListener("click", (e) => provoquerConflit(e.currentTarget));
+  $("#texte-valider").addEventListener("click", (e) => validerTexte(e.currentTarget));
+  $("#texte-apercu").addEventListener("click", (e) => remplacerTexte(true, e.currentTarget));
+  $("#texte-remplacer").addEventListener("click", (e) => remplacerTexte(false, e.currentTarget));
+  $("#comptes-relire").addEventListener("click", chargerComptes);
+  $("#comptes-inconnu").addEventListener("click", () => lireCompte("compte_qui_n_existe_pas", null));
+  $("#parametres-relire").addEventListener("click", chargerParametres);
+  $("#parametres-verifier").addEventListener("click", (e) => ecrireParametres(true, e.currentTarget));
+  $("#parametres-ecrire").addEventListener("click", (e) => ecrireParametres(false, e.currentTarget));
+  $("#simulation").addEventListener("submit", lancerSimulation);
+  $("#simulations-relire").addEventListener("click", chargerSimulations);
+  $("#journal-vider").addEventListener("click", () => { etat.journal = []; $("#compteur-journal").textContent = "0"; rendreJournal(); });
+
+  rendreExemples();
+  rendreLot();
+  basculerValeur();
+  chargerEtat();
+});

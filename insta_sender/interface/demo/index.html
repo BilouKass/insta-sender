@@ -1,0 +1,209 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>insta-sender, démonstration</title>
+  <link rel="stylesheet" href="demo.css">
+  <script src="demo.js" defer></script>
+</head>
+<body>
+  <header class="bandeau">
+    <div class="titre">
+      <h1>insta-sender</h1>
+      <span class="sous-titre">démonstration de l'API</span>
+    </div>
+    <div class="puces" id="puces" aria-live="polite">
+      <span class="puce">connexion…</span>
+    </div>
+  </header>
+
+  <nav class="onglets" role="tablist" aria-label="Sections">
+    <button role="tab" data-onglet="etat" aria-selected="true">État</button>
+    <button role="tab" data-onglet="regles" aria-selected="false">Règles</button>
+    <button role="tab" data-onglet="comptes" aria-selected="false">Comptes</button>
+    <button role="tab" data-onglet="parametres" aria-selected="false">Paramètres</button>
+    <button role="tab" data-onglet="simulations" aria-selected="false">Simulations</button>
+    <button role="tab" data-onglet="journal" aria-selected="false">Journal API <span class="compteur" id="compteur-journal">0</span></button>
+  </nav>
+
+  <main>
+    <!-- État ----------------------------------------------------------- -->
+    <section id="onglet-etat" role="tabpanel" class="panneau">
+      <div class="entete-panneau">
+        <h2>État du serveur</h2>
+        <button id="etat-rafraichir">Rafraîchir</button>
+      </div>
+      <div id="etat-cartes" class="cartes"></div>
+      <div id="etat-avertissement"></div>
+      <h3>Ce que montre cette page</h3>
+      <ul class="explications">
+        <li><strong>Règles</strong> : lire le fichier, modifier un élément, préparer un lot d'opérations, voir le diff avant d'écrire, provoquer un conflit de version, éditer le texte brut, restaurer une version de l'historique.</li>
+        <li><strong>Comptes</strong> : la liste du dépôt et l'état complet d'un compte.</li>
+        <li><strong>Paramètres</strong> : le <code>.env</code>, secrets en écriture seule, paramètres lus au démarrage, variables masquées par l'environnement.</li>
+        <li><strong>Simulations</strong> : lancer une simulation en tâche de fond, suivre son état, lire son rapport.</li>
+        <li><strong>Journal API</strong> : chaque requête envoyée par cette page, avec ses en-têtes de version et la réponse complète.</li>
+      </ul>
+      <p class="discret">Le schéma OpenAPI est servi à <a href="/openapi.json">/openapi.json</a>, et la documentation interactive à <a href="/docs">/docs</a>.</p>
+    </section>
+
+    <!-- Règles --------------------------------------------------------- -->
+    <section id="onglet-regles" role="tabpanel" class="panneau" hidden>
+      <div class="entete-panneau">
+        <h2>Fichier de règles</h2>
+        <div class="groupe-boutons">
+          <button id="regles-relire">Relire</button>
+        </div>
+      </div>
+      <nav class="sous-onglets" aria-label="Vues du fichier de règles">
+        <button data-vue="arbre" aria-pressed="true">Arbre et lot</button>
+        <button data-vue="texte" aria-pressed="false">Texte brut</button>
+        <button data-vue="historique" aria-pressed="false">Historique</button>
+        <button data-vue="schema" aria-pressed="false">Schéma</button>
+      </nav>
+
+      <div id="vue-arbre" class="vue">
+        <div class="deux-colonnes">
+          <div class="colonne">
+            <h3>Document</h3>
+            <p class="discret">Cliquez sur une valeur pour la modifier : son chemin et sa ligne s'affichent dans l'inspecteur.</p>
+            <div id="arbre" class="arbre"></div>
+          </div>
+          <div class="colonne">
+            <h3>Inspecteur</h3>
+            <form id="inspecteur" class="ligne-formulaire">
+              <input id="inspecteur-chemin" placeholder="creneaux_horaires.soir.poids" aria-label="Chemin à lire">
+              <button type="submit">Lire</button>
+            </form>
+            <div id="inspecteur-resultat"></div>
+
+            <h3>Opération</h3>
+            <form id="operation" class="formulaire">
+              <label>Type
+                <select id="operation-type">
+                  <option value="definir">definir : remplacer une valeur existante</option>
+                  <option value="ajouter">ajouter : nouvelle clé, ou élément de liste (- pour la fin)</option>
+                  <option value="supprimer">supprimer</option>
+                </select>
+              </label>
+              <label>Chemin <span class="discret">pointé, ou liste JSON si une clé contient un point</span>
+                <input id="operation-chemin" required placeholder="personnalite.humeur.memoire">
+              </label>
+              <label id="operation-valeur-libelle">Valeur <span class="discret">JSON ; sinon lue comme texte</span>
+                <textarea id="operation-valeur" rows="3" placeholder="0.5"></textarea>
+              </label>
+              <button type="submit">Ajouter au lot</button>
+            </form>
+
+            <h3>Lot en cours</h3>
+            <ol id="lot" class="lot"></ol>
+            <div class="groupe-boutons">
+              <button id="lot-apercu">Aperçu du diff</button>
+              <button id="lot-appliquer" class="principal">Appliquer</button>
+              <button id="lot-vider" class="discret-bouton">Vider</button>
+            </div>
+            <div id="lot-resultat" aria-live="polite"></div>
+
+            <h3>Exemples à rejouer</h3>
+            <div class="exemples" id="exemples"></div>
+
+            <h3>Conflit de version</h3>
+            <p class="discret">Simule une modification faite ailleurs, par un autre onglet ou par l'agent. La page garde la version qu'elle a lue : la prochaine écriture part d'une version périmée et l'API répond 412.</p>
+            <button id="conflit">Modifier le fichier ailleurs</button>
+            <div id="conflit-resultat" aria-live="polite"></div>
+          </div>
+        </div>
+      </div>
+
+      <div id="vue-texte" class="vue" hidden>
+        <p class="discret">Le fichier complet, commentaires compris. Remplacer passe la même validation qu'un lot d'opérations.</p>
+        <textarea id="texte" class="editeur" spellcheck="false" aria-label="Texte du fichier de règles"></textarea>
+        <div class="groupe-boutons">
+          <label class="en-ligne">Profil à valider aussi
+            <select id="texte-profil"><option value="">aucun</option></select>
+          </label>
+          <button id="texte-valider">Valider sans écrire</button>
+          <button id="texte-apercu">Aperçu du diff</button>
+          <button id="texte-remplacer" class="principal">Remplacer le fichier</button>
+        </div>
+        <div id="texte-resultat" aria-live="polite"></div>
+      </div>
+
+      <div id="vue-historique" class="vue" hidden>
+        <p class="discret">Chaque écriture copie la version remplacée. Restaurer est une écriture comme une autre, restaurable à son tour.</p>
+        <div id="historique"></div>
+        <div id="historique-resultat" aria-live="polite"></div>
+      </div>
+
+      <div id="vue-schema" class="vue" hidden>
+        <p class="discret">Le schéma JSON du fichier de règles, celui qui sert à générer des formulaires.</p>
+        <div id="schema"></div>
+      </div>
+    </section>
+
+    <!-- Comptes -------------------------------------------------------- -->
+    <section id="onglet-comptes" role="tabpanel" class="panneau" hidden>
+      <div class="entete-panneau">
+        <h2>Comptes du dépôt</h2>
+        <div class="groupe-boutons">
+          <button id="comptes-relire">Relire</button>
+          <button id="comptes-inconnu" class="discret-bouton">Demander un compte inconnu</button>
+        </div>
+      </div>
+      <div class="deux-colonnes">
+        <div class="colonne"><div id="comptes"></div></div>
+        <div class="colonne"><div id="compte-detail" aria-live="polite"><p class="discret">Choisissez un compte.</p></div></div>
+      </div>
+    </section>
+
+    <!-- Paramètres ----------------------------------------------------- -->
+    <section id="onglet-parametres" role="tabpanel" class="panneau" hidden>
+      <div class="entete-panneau">
+        <h2>Paramètres</h2>
+        <div class="groupe-boutons">
+          <button id="parametres-relire">Relire</button>
+        </div>
+      </div>
+      <p id="parametres-fichier" class="discret"></p>
+      <div id="parametres"></div>
+      <div class="groupe-boutons">
+        <button id="parametres-verifier">Vérifier sans écrire</button>
+        <button id="parametres-ecrire" class="principal">Écrire dans .env</button>
+      </div>
+      <div id="parametres-resultat" aria-live="polite"></div>
+    </section>
+
+    <!-- Simulations ---------------------------------------------------- -->
+    <section id="onglet-simulations" role="tabpanel" class="panneau" hidden>
+      <div class="entete-panneau">
+        <h2>Simulations</h2>
+        <button id="simulations-relire">Relire la liste</button>
+      </div>
+      <form id="simulation" class="formulaire grille-formulaire">
+        <label>Comptes <input id="simulation-comptes" type="number" min="1" value="12"></label>
+        <label>Jours <input id="simulation-jours" value="0-11"></label>
+        <label>Profil <select id="simulation-profil"><option value="">aucun</option></select></label>
+        <label>Date du jour 0 <input id="simulation-debut" type="date" value="2026-09-12"></label>
+        <label>Processus <input id="simulation-processus" type="number" min="1" placeholder="automatique"></label>
+        <button type="submit" class="principal">Lancer</button>
+      </form>
+      <div id="simulation-suivi" aria-live="polite"></div>
+      <div id="simulation-rapport"></div>
+      <h3>Simulations de ce serveur</h3>
+      <div id="simulations"></div>
+    </section>
+
+    <!-- Journal -------------------------------------------------------- -->
+    <section id="onglet-journal" role="tabpanel" class="panneau" hidden>
+      <div class="entete-panneau">
+        <h2>Journal des appels</h2>
+        <button id="journal-vider">Vider</button>
+      </div>
+      <p class="discret">Les requêtes de cette page, la plus récente d'abord. C'est exactement ce que le futur site enverra.</p>
+      <div id="journal"></div>
+    </section>
+  </main>
+
+  <footer class="pied" id="pied" aria-live="polite">Aucun appel pour l'instant.</footer>
+</body>
+</html>

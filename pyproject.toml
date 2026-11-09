@@ -21,9 +21,20 @@ appareil = ["websockets>=12.0", "pillow>=10.0"]
 rapport = [
     "matplotlib>=3.9",
 ]
+# Ajoutee le 2026-11-09 : l'API HTTP qu'un site web pilote, `insta api servir`.
+api = [
+    "fastapi>=0.115",
+    "uvicorn>=0.30",
+]
 
 [dependency-groups]
-dev = ["pytest>=8.2", "hypothesis>=6.100", "ruff>=0.5", "mypy>=1.10"]
+dev = [
+    "pytest>=8.2",
+    "hypothesis>=6.100",
+    "ruff>=0.5",
+    "mypy>=1.10",
+    "fastapi>=0.115",
+]
 
 [project.scripts]
 insta = "insta_sender.interface.cli:application"
@@ -44,6 +55,10 @@ select = ["E", "F", "I", "UP", "B", "SIM", "RUF", "ARG", "PTH", "RET"]
 # ARG002 : les implementations d'interface recoivent des arguments qu'elles
 # n'utilisent pas toutes, par exemple Constante.tirer qui ignore l'aleatoire.
 ignore = ["ARG002"]
+
+[tool.ruff.lint.flake8-bugbear]
+# FastAPI declare ses parametres de route par des appels en valeur par defaut.
+extend-immutable-calls = ["fastapi.Query", "fastapi.Header", "fastapi.Body"]
 
 [tool.mypy]
 # Strict uniquement sur le noyau. Les adaptateurs manipulent des dictionnaires

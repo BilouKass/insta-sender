@@ -142,31 +142,34 @@ def appliquer_surcharge(donnees: dict[str, Any], chemin: str, valeur: Any) -> No
     parent[dernier] = valeur
 
 
-def ligne_de(donnees: Any, chemin: str) -> int | None:
-    """Numero de ligne, en base 1, de la cle designee par un chemin pointe.
+def ligne_de(donnees: Any, chemin: Chemin) -> int | None:
+    """Numero de ligne, en base 1, de l'element designe par un chemin.
 
-    Si la fin du chemin n'existe pas, renvoie la ligne du dernier morceau trouve :
-    une erreur sur une reference inconnue pointe ainsi vers la section concernee.
-    Renvoie None si rien n'est resolvable, ou si le document n'a pas ete charge
-    par ruamel en mode conservation.
+    Le chemin se lit comme dans `resoudre_chemin` : jour du programme par son
+    numero, objet nomme par son nom. Si la fin du chemin n'existe pas, renvoie
+    la ligne du dernier morceau trouve : une erreur sur une reference inconnue
+    pointe ainsi vers la section concernee. Renvoie None si rien n'est
+    resolvable, ou si le document n'a pas ete charge par ruamel en mode
+    conservation.
     """
+    try:
+        morceaux = morceaux_de(chemin)
+    except ErreurRegles:
+        return None
     courant = donnees
     ligne: int | None = None
-    for morceau in chemin.split("."):
+    precedent: str | None = None
+    for morceau in morceaux:
         marques = getattr(courant, "lc", None)
         if marques is None:
             return ligne
         try:
-            if isinstance(courant, dict) and morceau in courant:
-                ligne = marques.key(morceau)[0] + 1
-                courant = courant[morceau]
-            elif isinstance(courant, list) and morceau.isdigit():
-                index = int(morceau)
-                ligne = marques.item(index)[0] + 1
-                courant = courant[index]
-            else:
-                return ligne
-        except (KeyError, IndexError, TypeError):
+            cle = index_element(courant, morceau, precedent, texte_chemin(chemin))
+            position = marques.key(cle) if isinstance(courant, dict) else marques.item(cle)
+            ligne = position[0] + 1
+            courant = courant[cle]
+            precedent = morceau
+        except (ErreurRegles, KeyError, IndexError, TypeError):
             return ligne
     return ligne
 

@@ -47,8 +47,14 @@ regles_app = typer.Typer(
     help="Le fichier de regles : validation, schema, lecture, edition, historique.",
 )
 compte_app = typer.Typer(no_args_is_help=True, help="Les comptes du depot.")
+parametres_app = typer.Typer(
+    no_args_is_help=True, help="Les parametres d'execution : lecture, ecriture dans .env."
+)
+api_app = typer.Typer(no_args_is_help=True, help="L'API HTTP qu'un site web pilote.")
 application.add_typer(regles_app, name="regles")
 application.add_typer(compte_app, name="compte")
+application.add_typer(parametres_app, name="parametres")
+application.add_typer(api_app, name="api")
 
 
 FABRIQUE_CONTEXTE: Callable[[], Contexte] = construire_contexte
@@ -261,6 +267,64 @@ def compte_etat(
 ) -> None:
     """L'etat complet d'un compte, tel que le depot l'enregistre."""
     _executer(lambda contexte: operations.etat_compte(contexte, identifiant))
+
+
+# ---------------------------------------------------------------------------
+# parametres
+# ---------------------------------------------------------------------------
+
+
+@parametres_app.command("lire")
+def parametres_lire() -> None:
+    """Les parametres en vigueur et leur variable ; un secret ne dit que s'il est defini."""
+    _executer(operations.lire_parametres)
+
+
+@parametres_app.command("modifier")
+def parametres_modifier(
+    source: Annotated[
+        str, typer.Argument(help='JSON {"valeurs": {...}} ou {...}, fichier ou - pour stdin')
+    ],
+    a_blanc: OptionABlanc = False,
+) -> None:
+    """Ecrit des parametres dans `.env` ; `null` retire la ligne."""
+
+    def commande(contexte: Contexte) -> dict[str, Any]:
+        lot = json.loads(_lire_source(source))
+        valeurs = lot.get("valeurs", lot) if isinstance(lot, dict) else None
+        if not isinstance(valeurs, dict):
+            raise ValueError('attendu {"valeurs": {"nom": valeur}} ou {"nom": valeur}')
+        return operations.modifier_parametres(contexte, valeurs=valeurs, a_blanc=a_blanc)
+
+    _executer(commande)
+
+
+# ---------------------------------------------------------------------------
+# api
+# ---------------------------------------------------------------------------
+
+
+@api_app.command("servir")
+def api_servir(
+    hote: Annotated[
+        str | None, typer.Option(help="adresse d'ecoute ; par defaut INSTA_API_HOTE")
+    ] = None,
+    port: Annotated[int | None, typer.Option(help="port ; par defaut INSTA_API_PORT")] = None,
+) -> None:
+    """Lance l'API HTTP pour le site web ; Ctrl+C l'arrete. Journaux sur stderr."""
+
+    def commande(contexte: Contexte) -> dict[str, Any]:
+        try:
+            from insta_sender.interface.api import servir
+        except ModuleNotFoundError as erreur:
+            raise operations.ErreurOperation(
+                "dependance.manquante",
+                f"{erreur.name} absent : uv sync --extra api",
+            ) from erreur
+        servir(contexte.parametres, hote=hote, port=port)
+        return {"arrete": True}
+
+    _executer(commande)
 
 
 if __name__ == "__main__":

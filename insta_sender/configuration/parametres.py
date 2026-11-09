@@ -69,6 +69,26 @@ class Parametres(BaseSettings):
         default=300.0,
         description="credits qu'une session de test peut depenser au plus",
     )
+    # API HTTP, ajoutee le 2026-11-09. Decision avec Baptiste : le site tourne en
+    # local d'abord, sans HTTPS, mais l'adresse reste reglable ; en local, l'API
+    # modifie aussi ces parametres ; a distance, il faudra un JWT.
+    api_hote: str = Field(
+        default="127.0.0.1",
+        description="adresse d'ecoute de l'API ; une adresse locale en mode local",
+    )
+    api_port: int = Field(default=8765, ge=1, le=65535, description="port de l'API")
+    api_origines: list[str] = Field(
+        default=["http://localhost:5173", "http://127.0.0.1:5173"],
+        description='URL du site autorisees a appeler l\'API (CORS), en JSON : ["http://..."]',
+    )
+    api_mode: Literal["local", "distant"] = Field(
+        default="local",
+        description="local : sans jeton, sur une adresse locale ; distant : JWT obligatoire",
+    )
+    api_jwt_secret: SecretStr | None = Field(
+        default=None,
+        description="secret de signature des JWT du mode distant, a garder dans .env",
+    )
 
     @field_validator("dossier_donnees", "regles", mode="after")
     @classmethod
@@ -85,6 +105,11 @@ class Parametres(BaseSettings):
     def base_sqlite(self) -> Path:
         """Le fichier du depot SQLite."""
         return self.dossier_donnees / "insta.sqlite3"
+
+
+def fichier_env() -> Path:
+    """Le `.env` que `Parametres` lit, et que l'API reecrit en mode local."""
+    return Path(str(Parametres.model_config.get("env_file")))
 
 
 def charger_parametres(**surcharges: object) -> Parametres:

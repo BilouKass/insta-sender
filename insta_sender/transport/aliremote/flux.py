@@ -1,0 +1,184 @@
+"""Le flux d'images d'ALI Remote : `WSS /devices/{id}/stream`.
+
+Le serveur envoie une trame `ready`, puis une image JPEG par message binaire, au
+plus 5 par seconde (2 par defaut). Un fil de lecture garde la derniere et
+renvoie un `ack` apres chacune, pour que le boitier cadence au rythme reel. Le
+serveur ferme a un plafond de duree en annoncant `reconnect: true` ; on se
+reconnecte alors, trois fois au plus.
+
+Chaque minute ouverte coute 20 credits : `fermer` est appele par la fermeture de
+l'appareil, donc par `session_appareil`, meme en echec.
+
+La connexion WebSocket est injectee (`FabriqueWS`) : les tests branchent une
+fausse connexion, la production `websockets.sync`.
+"""
+
+from __future__ import annotations
+
+import json
+import math
+import threading
+import time
+from collections.abc import Callable
+from contextlib import suppress
+from typing import Protocol
+
+from insta_sender.transport.aliremote.client import ClientAli
+from insta_sender.transport.consommation import Poste
+from insta_sender.transport.modeles import Capture
+
+
+class ConnexionWS(Protocol):
+    """Le peu qu'on demande a une connexion WebSocket synchrone."""
+
+    def send(self, message: str) -> None:
+        """Envoie un message texte."""
+        ...
+
+    def recv(self, timeout: float | None = None) -> str | bytes:
+        """Attend le message suivant ; leve une exception a la fermeture."""
+        ...
+
+    def close(self) -> None:
+        """Ferme la connexion ; debloque un `recv` en cours."""
+        ...
+
+
+FabriqueWS = Callable[[str, dict[str, str]], ConnexionWS]
+"""Ouvre une connexion vers une adresse, avec des en-tetes de poignee de main."""
+
+
+def connexion_websockets(url: str, entetes: dict[str, str]) -> ConnexionWS:
+    """La connexion de production, par le client synchrone de `websockets`."""
+    from websockets.sync.client import connect
+
+    return connect(url, additional_headers=entetes, max_size=None, open_timeout=20)
+
+
+class FluxAli:
+    """La derniere image de l'ecran, tenue a jour par un fil de lecture."""
+
+    def __init__(
+        self,
+        client: ClientAli,
+        identifiant: str,
+        largeur: int,
+        hauteur: int,
+        debiter: Callable[[Poste, float], None],
+        ips: int = 2,
+        fabrique_ws: FabriqueWS = connexion_websockets,
+        horloge: Callable[[], float] = time.monotonic,
+        delai_premiere_trame_s: float = 10.0,
+    ) -> None:
+        self._client = client
+        self._identifiant = identifiant
+        self._largeur = largeur
+        self._hauteur = hauteur
+        self._debiter = debiter
+        self._ips = max(1, min(5, ips))
+        self._fabrique = fabrique_ws
+        self._horloge = horloge
+        self._delai = delai_premiere_trame_s
+        self._verrou = threading.Lock()
+        self._arret = threading.Event()
+        self._premiere = threading.Event()
+        self._connexion: ConnexionWS | None = None
+        self._fil: threading.Thread | None = None
+        self._derniere: Capture | None = None
+        self._trames = 0
+        self._ouvert_le = 0.0
+
+    def ouvrir(self) -> None:
+        """Ouvre le flux et attend la premiere image, `delai_premiere_trame_s` au plus."""
+        if self._fil is not None:
+            return
+        self._arret.clear()
+        self._premiere.clear()
+        self._ouvert_le = self._horloge()
+        self._connexion = self._connecter()
+        self._fil = threading.Thread(target=self._lire, name="flux-aliremote", daemon=True)
+        self._fil.start()
+        self._premiere.wait(self._delai)
+
+    def fermer(self) -> None:
+        """Ferme le flux et decompte les minutes entamees. Sans effet s'il l'est deja."""
+        if self._fil is None:
+            return
+        self._arret.set()
+        if self._connexion is not None:
+            with suppress(Exception):
+                self._connexion.close()
+        self._fil.join(timeout=5)
+        minutes = math.ceil((self._horloge() - self._ouvert_le) / 60.0)
+        self._debiter(Poste.MINUTE_FLUX, float(max(1, minutes)))
+        with self._verrou:
+            self._derniere = None
+        self._fil = None
+        self._connexion = None
+
+    def derniere_trame(self) -> Capture | None:
+        """L'image la plus recente, ou None si le flux n'est pas ouvert."""
+        with self._verrou:
+            return self._derniere
+
+    @property
+    def trames_recues(self) -> int:
+        """Les images recues depuis la creation."""
+        return self._trames
+
+    def _connecter(self) -> ConnexionWS:
+        chemin = f"/devices/{self._identifiant}/stream?fps={self._ips}"
+        return self._fabrique(
+            self._client.url_websocket(chemin), self._client.entetes_websocket
+        )
+
+    def _reconnecter(self) -> bool:
+        for tentative in range(3):
+            if self._arret.is_set():
+                return False
+            if self._connexion is not None:
+                with suppress(Exception):
+                    self._connexion.close()
+            try:
+                self._connexion = self._connecter()
+            except Exception:
+                if self._arret.wait(1.0 + tentative):
+                    return False
+                continue
+            return True
+        return False
+
+    def _lire(self) -> None:
+        while not self._arret.is_set():
+            connexion = self._connexion
+            if connexion is None:
+                return
+            try:
+                message = connexion.recv()
+            except Exception:
+                if self._arret.is_set() or not self._reconnecter():
+                    return
+                continue
+            if isinstance(message, bytes):
+                capture = Capture(message, self._largeur, self._hauteur, self._horloge())
+                with self._verrou:
+                    self._derniere = capture
+                    self._trames += 1
+                self._premiere.set()
+                with suppress(Exception):
+                    connexion.send(json.dumps({"type": "ack"}))
+                continue
+            try:
+                trame = json.loads(message)
+            except ValueError:
+                continue
+            if trame.get("type") == "ready":
+                ecran = trame.get("screen") or {}
+                self._largeur = int(ecran.get("width", self._largeur))
+                self._hauteur = int(ecran.get("height", self._hauteur))
+            elif (
+                trame.get("type") == "closing"
+                and trame.get("reconnect")
+                and not self._reconnecter()
+            ):
+                return

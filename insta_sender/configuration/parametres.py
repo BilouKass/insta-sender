@@ -15,7 +15,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Literal
 
-from pydantic import Field, field_validator
+from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 RACINE = Path(__file__).resolve().parent.parent.parent
@@ -48,6 +48,26 @@ class Parametres(BaseSettings):
     plateforme: Literal["rejeu", "iremotech", "aliremote"] = Field(
         default="rejeu",
         description="la plateforme d'appareils, construite par transport.fabrique",
+    )
+    aliremote_cle: SecretStr | None = Field(
+        default=None,
+        description="cle d'API ALI Remote, ali_live_<id>_<secret>, a garder dans .env",
+    )
+    aliremote_url: str = Field(
+        default="https://api.aliremote.com/api/v1",
+        description="la base de l'API ALI Remote",
+    )
+    aliremote_appareil: str | None = Field(
+        default=None,
+        description="le seul telephone que les tests reels ont le droit de toucher",
+    )
+    aliremote_live: bool = Field(
+        default=False,
+        description="ouvrir le canal temps reel (session live) a chaque session",
+    )
+    aliremote_plafond_credits: float = Field(
+        default=300.0,
+        description="credits qu'une session de test peut depenser au plus",
     )
 
     @field_validator("dossier_donnees", "regles", mode="after")

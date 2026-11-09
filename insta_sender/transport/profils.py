@@ -69,7 +69,8 @@ CAPACITES_ALIREMOTE = CapacitesAppareil(
     appui_long_ms=(0, 10_000),
     defilement=True,
     texte_max=4_096,
-    applications=frozenset({"instagram", "reglages", "photos"}),
+    # `app_launch` vers `instagram://` est la seule ouverture documentee.
+    applications=frozenset({"instagram"}),
     variation_serveur=True,
     artefacts=(
         # Disque gris d'environ 38 px, visible juste apres un geste, masque au repos.

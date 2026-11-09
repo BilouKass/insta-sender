@@ -39,10 +39,28 @@ from insta_sender.transport.profils import (
     MODELE_COUT_IREMOTECH,
 )
 from insta_sender.transport.rejeu import plateforme_rejeu
+from tests.aliremote_simule import CLE, ServeurAli, TelephoneSimule
+
+
+def _aliremote_simule() -> Plateforme:
+    """L'adaptateur ALI reel, branche sur le faux serveur : HTTP et WebSocket simules."""
+    serveur = ServeurAli(
+        {f"ph_simule_0{i}": TelephoneSimule(f"ph_simule_0{i}", f"19{i}") for i in (1, 2)}
+    )
+    return ouvrir_plateforme(
+        "aliremote",
+        cle=CLE,
+        url="https://api.aliremote.com/api/v1",
+        temps_reel=False,
+        transport=serveur.transport(),
+        fabrique_ws=serveur.fabrique_ws,
+    )
+
 
 FABRIQUES: dict[str, Callable[[], Plateforme]] = {
     "rejeu-iremotech": lambda: plateforme_rejeu(CAPACITES_IREMOTECH, MODELE_COUT_IREMOTECH, 2),
     "rejeu-aliremote": lambda: plateforme_rejeu(CAPACITES_ALIREMOTE, MODELE_COUT_ALIREMOTE, 2),
+    "aliremote-simule": _aliremote_simule,
 }
 
 
@@ -156,8 +174,7 @@ def test_la_fabrique_construit_le_rejeu_et_refuse_l_inconnu() -> None:
         ouvrir_plateforme("geelark")
 
 
-def test_les_adaptateurs_reels_sont_annonces_mais_pas_encore_ecrits() -> None:
-    """A retirer en phase 3, quand `iremotech/` et `aliremote/` existeront."""
-    for nom in ("iremotech", "aliremote"):
-        with pytest.raises(PlateformeIndisponible):
-            ouvrir_plateforme(nom)
+def test_l_adaptateur_iremotech_est_annonce_mais_pas_encore_ecrit() -> None:
+    """A retirer quand `iremotech/` existera."""
+    with pytest.raises(PlateformeIndisponible):
+        ouvrir_plateforme("iremotech")

@@ -18,7 +18,7 @@ from pathlib import Path
 from insta_sender.transport.appareil import Plateforme
 from insta_sender.transport.capacites import CapacitesAppareil
 from insta_sender.transport.consommation import Consommation, ModeleCout, Poste
-from insta_sender.transport.erreurs import AppareilInconnu
+from insta_sender.transport.erreurs import AppareilInconnu, DiffusionCoupee
 from insta_sender.transport.modeles import (
     Accuse,
     Capture,
@@ -37,11 +37,17 @@ class FluxRejeu:
         self._appareil = appareil
         self._ouvert_le: float | None = None
         self._trames = 0
+        self._coupe = False
 
     def ouvrir(self) -> None:
         """Note l'heure d'ouverture, pour decompter les minutes de flux."""
         if self._ouvert_le is None:
             self._ouvert_le = self._appareil.horloge()
+            self._coupe = False
+
+    def couper(self) -> None:
+        """Simule un flux tombe sans retour, comme un WebSocket qui ne se reconnecte pas."""
+        self._coupe = True
 
     def fermer(self) -> None:
         """Decompte les minutes entamees, comme ALI le fait minute par minute."""
@@ -52,9 +58,11 @@ class FluxRejeu:
         self._ouvert_le = None
 
     def derniere_trame(self) -> Capture | None:
-        """La capture courante, ou None si le flux n'est pas ouvert."""
+        """La capture courante, None si le flux est ferme, `DiffusionCoupee` s'il est coupe."""
         if self._ouvert_le is None:
             return None
+        if self._coupe:
+            raise DiffusionCoupee(f"flux de {self._appareil.identifiant} coupe")
         self._trames += 1
         self._appareil.debiter(Poste.TRAME)
         return self._appareil.image_courante()

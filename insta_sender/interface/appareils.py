@@ -40,6 +40,7 @@ from insta_sender.configuration.parametres import Parametres
 from insta_sender.interface.operations import Contexte, ErreurOperation
 from insta_sender.transport.appareil import Appareil, Plateforme, SourceTrames, session_appareil
 from insta_sender.transport.capacites import CapacitesAppareil
+from insta_sender.transport.erreurs import DiffusionCoupee
 from insta_sender.transport.fabrique import ouvrir_plateforme
 from insta_sender.transport.modeles import (
     Accuse,
@@ -482,7 +483,15 @@ class RegistreAppareils:
                 if spectateur is None or maintenant - debut >= self.duree_max_flux_s:
                     return
                 spectateur.vu_le = maintenant
-                trame = flux.derniere_trame()
+                try:
+                    trame = flux.derniere_trame()
+                except DiffusionCoupee as coupure:
+                    _journal.warning(
+                        "appareil.flux_coupe",
+                        appareil=telephone.appareil.identifiant,
+                        detail=coupure.message,
+                    )
+                    return
                 if trame is not None and trame is not derniere and trame.donnees:
                     derniere = trame
                     yield (

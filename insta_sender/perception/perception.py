@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import time
 from collections.abc import Callable
+from contextlib import suppress
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import Any, Protocol
@@ -25,6 +26,7 @@ from typing import Any, Protocol
 from insta_sender.comportement.aleatoire import Aleatoire
 from insta_sender.transport.appareil import Appareil
 from insta_sender.transport.capacites import CapacitesAppareil
+from insta_sender.transport.erreurs import DiffusionCoupee
 from insta_sender.transport.modeles import Capture
 
 
@@ -86,7 +88,8 @@ class CapteurAppareil:
         if besoin is BesoinPerception.TRAME:
             flux = self.appareil.flux()
             if flux is not None:
-                image = flux.derniere_trame()
+                with suppress(DiffusionCoupee):
+                    image = flux.derniere_trame()
         if image is None:
             image = self.appareil.capture()
         return Observation(besoin, image, self.horloge())

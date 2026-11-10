@@ -16,9 +16,12 @@ import httpx
 import pytest
 from structlog.testing import capture_logs
 
+from insta_sender.interface.appareils import RegistreAppareils
 from insta_sender.interface.operations import STATUT_HTTP, traduire_erreur
+from insta_sender.perception.perception import BesoinPerception, CapteurAppareil
 from insta_sender.transport import erreurs
 from insta_sender.transport.aliremote import PlateformeAli, depuis_options
+from insta_sender.transport.aliremote.flux import FluxAli
 from insta_sender.transport.aliremote.live import CanalLiveAli
 from insta_sender.transport.aliremote.traduction import accuse_depuis
 from insta_sender.transport.consommation import Poste
@@ -26,12 +29,14 @@ from insta_sender.transport.erreurs import (
     AccesRefuse,
     CanalPerdu,
     ControleRepris,
+    DiffusionCoupee,
     ErreurPlateforme,
     LimiteDebit,
     PlateformeInjoignable,
 )
 from insta_sender.transport.modeles import Tap
-from insta_sender.transport.profils import MODELE_COUT_ALIREMOTE
+from insta_sender.transport.profils import CAPACITES_ALIREMOTE, MODELE_COUT_ALIREMOTE
+from insta_sender.transport.rejeu import AppareilRejeu, PlateformeRejeu
 from tests.aliremote_simule import CLE, Panne, ServeurAli
 
 IDENTIFIANT = "ph_simule_01"
@@ -245,6 +250,113 @@ def test_une_socket_morte_a_l_envoi_devient_canal_perdu(serveur: ServeurAli) -> 
     with pytest.raises(CanalPerdu):
         canal.deplacer(1, 1, False)
     canal.fermer()
+
+
+# -- flux d'images ---------------------------------------------------------------
+
+
+def _flux(serveur: ServeurAli) -> FluxAli:
+    return FluxAli(
+        _plateforme(serveur).client,
+        IDENTIFIANT,
+        750,
+        1334,
+        lambda _poste, _quantite: None,
+        fabrique_ws=serveur.fabrique_ws,
+        pause_reconnexion_s=0.01,
+    )
+
+
+def _attendre(condition: Any, delai_s: float = 3.0) -> None:
+    fin = time.monotonic() + delai_s
+    while time.monotonic() < fin:
+        if condition():
+            return
+        time.sleep(0.01)
+    raise AssertionError("condition jamais remplie")
+
+
+def test_un_flux_qui_ne_revient_pas_leve_diffusion_coupee(serveur: ServeurAli) -> None:
+    flux = _flux(serveur)
+    with capture_logs() as journaux:
+        flux.ouvrir()
+        assert flux.derniere_trame() is not None
+        connexion = serveur.connexions[-1]
+        serveur.ws_refusees.add(connexion.url)
+        connexion.close()
+
+        def coupe() -> bool:
+            try:
+                flux.derniere_trame()
+            except DiffusionCoupee:
+                return True
+            return False
+
+        _attendre(coupe)
+        flux.fermer()
+    assert any(j["event"] == "aliremote.flux_perdu" for j in journaux)
+
+
+def test_une_trame_qui_n_est_pas_un_objet_ne_tue_pas_le_flux(serveur: ServeurAli) -> None:
+    flux = _flux(serveur)
+    flux.ouvrir()
+    connexion = serveur.connexions[-1]
+    connexion.pousser("[1, 2]")
+    connexion.pousser('"texte"')
+    connexion.pousser(b"\xff\xd8 seconde image")
+
+    def seconde() -> bool:
+        trame = flux.derniere_trame()
+        return trame is not None and trame.donnees == b"\xff\xd8 seconde image"
+
+    _attendre(seconde)
+    flux.fermer()
+
+
+def _rejeu() -> AppareilRejeu:
+    return AppareilRejeu("rejeu", CAPACITES_ALIREMOTE, MODELE_COUT_ALIREMOTE, [b"\xff\xd8 a"])
+
+
+def test_le_flux_du_rejeu_se_coupe_comme_celui_d_ali() -> None:
+    appareil = _rejeu()
+    flux = appareil.flux()
+    assert flux is not None
+    flux.ouvrir()
+    assert flux.derniere_trame() is not None
+    flux.couper()
+    with pytest.raises(DiffusionCoupee):
+        flux.derniere_trame()
+    flux.fermer()
+    flux.ouvrir()
+    assert flux.derniere_trame() is not None, "rouvrir repart d'un flux sain"
+    flux.fermer()
+
+
+def test_le_capteur_retombe_sur_la_capture_quand_le_flux_est_coupe() -> None:
+    appareil = _rejeu()
+    flux = appareil.flux()
+    assert flux is not None
+    flux.ouvrir()
+    flux.couper()
+    # Le flux coupe leve : une image ne peut venir que de la capture a la demande.
+    observation = CapteurAppareil(appareil).observer(BesoinPerception.TRAME)
+    assert observation.image is not None
+    flux.fermer()
+
+
+def test_le_relais_mjpeg_s_arrete_quand_le_flux_est_coupe() -> None:
+    plateforme = PlateformeRejeu([_rejeu()], MODELE_COUT_ALIREMOTE)
+    registre = RegistreAppareils(lambda: plateforme, nettoyage_auto=False, ips=50.0)
+    parties = registre.regarder("rejeu")
+    assert b"\xff\xd8" in next(parties)
+    flux = plateforme.appareil("rejeu").flux()
+    assert flux is not None
+    with capture_logs() as journaux:
+        flux.couper()
+        reste = list(parties)
+    assert reste == [] or all(b"\xff\xd8" in p for p in reste)
+    assert any(j["event"] == "appareil.flux_coupe" for j in journaux)
+    registre.fermer()
 
 
 # -- liberation ------------------------------------------------------------------

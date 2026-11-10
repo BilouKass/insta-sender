@@ -111,8 +111,9 @@ CONTRATS_TRANSPORT = {
     "insta_sender.transport.fabrique",
 }
 # Les paquets qui ne doivent jamais savoir sur quelle plateforme ils tournent.
-# `action` et `orchestration` s'y ajouteront quand ils existeront.
+# `orchestration` s'y ajoutera quand il existera.
 COUCHES_NEUTRES = (
+    "action",
     "comportement",
     "compte",
     "contenu",
@@ -141,12 +142,14 @@ DEPENDANCES: dict[str, frozenset[str]] = {
     "transport": frozenset(),
     "geste": frozenset({"transport", "configuration"}),
     "perception": frozenset({"transport", "configuration"}),
+    "action": frozenset({"geste", "perception", "transport", "configuration"}),
     "scenario": frozenset({"comportement", "configuration"}),
     "compte": frozenset({"scenario", "comportement", "configuration"}),
     "contenu": frozenset({"compte", "scenario", "comportement", "configuration"}),
     "persistance": frozenset({"compte", "scenario", "comportement", "configuration"}),
     "simulation": frozenset(
         {
+            "action",
             "contenu",
             "compte",
             "scenario",
@@ -159,6 +162,7 @@ DEPENDANCES: dict[str, frozenset[str]] = {
     "interface": frozenset(
         {
             "simulation",
+            "action",
             "persistance",
             "contenu",
             "compte",
@@ -176,9 +180,9 @@ DEPENDANCES: dict[str, frozenset[str]] = {
 Lue de haut en bas : `interface` est la racine de composition et voit tout ;
 `simulation` deroule les journees ; `compte`, `contenu` et `persistance` portent
 ce qui survit d'un jour a l'autre ; `scenario` et `comportement` sont le modele
-statistique ; `perception` et `geste` parlent a un `Appareil` par ses seuls
-contrats ; `transport` ne connait que lui-meme ; `configuration` est
-l'infrastructure transverse (parametres, journal, fichiers). Hors de `transport`
+statistique ; `action` joue une action par `geste` et `perception`, qui
+parlent a un `Appareil` par ses seuls contrats ; `transport` ne connait que
+lui-meme ; `configuration` est l'infrastructure transverse (parametres, journal, fichiers). Hors de `transport`
 et d'`interface`, « transport » veut dire ses contrats seulement : le test des
 contrats y veille. Documentee en section 2 de `conception/architecture.md`.
 """

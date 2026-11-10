@@ -10,10 +10,27 @@ from __future__ import annotations
 import inspect
 from dataclasses import fields
 
+from insta_sender.action.executant import (
+    DemandeAction,
+    IssueAction,
+    ResultatAction,
+)
+from insta_sender.action.simule import ExecutantSimule
 from insta_sender.comportement.aleatoire import Aleatoire
 from insta_sender.perception.perception import CaracteristiquesContenu, Perception
 from insta_sender.scenario.expressions import VARIABLES_CONNUES
 from insta_sender.simulation.moteur import PerceptionSimulee
+
+# -- le port ---------------------------------------------------------------------
+
+
+def test_l_executant_simule_rend_la_duree_prevue_au_bit_pres() -> None:
+    executant = ExecutantSimule()
+    duree = 0.1 + 0.2  # un flottant qui ne s'ecrit pas exactement
+    resultat = executant.executer(DemandeAction("aimer_contenu", duree, "tap"))
+    assert resultat == ResultatAction(IssueAction.FAITE, duree)
+    assert executant.attendre(duree) == duree
+
 
 # -- perception typee ------------------------------------------------------------
 

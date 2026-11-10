@@ -24,18 +24,18 @@ flowchart TB
 
     subgraph PLATEFORMES["Plateformes branchables"]
         direction LR
-        IRT["iRemotech<br/>pointeur temps reel"]
-        ALI["ALI Remote<br/>balayage fixe 0,33 s"]
+        IRT["iRemotech<br/>option non ecrite"]
+        ALI["ALI Remote, retenue<br/>balayage fixe 0,33 s,<br/>canal live a sonder"]
         REJEU["Rejeu<br/>tests sans telephone"]
     end
 
     REGLES --> PLAN
     MEMOIRE <--> MOTEUR
     MOTEUR --> PERCEPTION
-    MOTEUR --> GESTE
+    MOTEUR -.->|a brancher, C5| GESTE
     PERCEPTION --> CONTRAT
     GESTE --> CONTRAT
-    CONTRAT --> IRT
+    CONTRAT -.-> IRT
     CONTRAT --> ALI
     CONTRAT --> REJEU
 

@@ -4,12 +4,39 @@
 visibles pour le client ; ce document est la vue de l'ingénieur : ce qui existe réellement dans le
 code au 2026-10-20, les chantiers, leurs dépendances, ce que chacun livre, comment on sait qu'il est
 fini, combien il coûte, et ce qui peut le faire échouer. Les durées sont en semaines à temps partiel,
-à diviser par deux à plein temps. Tout ce qui dépend d'une mesure sur un iPhone iRemotech est marqué
-**[à sonder]** et renvoie à la sonde d'un mois, section 9 de `plateforme_iremotech.md`.
+à diviser par deux à plein temps. Tout ce qui dépend d'une mesure sur un iPhone est marqué
+**[à sonder]**. Depuis le 2026-11-10, la plateforme est ALI Remote (Q1 de `decisions.md`) : la sonde
+renvoie à `sonde_aliremote.md` et à la section 9 de `plateforme_aliremote.md`. Les mentions
+d'iRemotech plus bas datent de la période du 2026-10-13 au 2026-11-10.
 
 ---
 
-## 0. État réel au 2026-10-20
+## 0. État réel au 2026-11-10
+
+Mesuré sur le dépôt, lignes de code Python par paquet.
+
+| Paquet | Lignes | État | Ce qui manque |
+|---|---|---|---|
+| `comportement` | 828 | écrit, testé | — |
+| `scenario` | 4 200 | écrit, testé ; contraintes de non-répétition appliquées depuis C1 | — |
+| `compte` | 211 | écrit, testé | — |
+| `contenu` | 724 | écrit en JSON, testé | inchangé depuis le 2026-10-20 |
+| `persistance` | 397 | JSON et SQLite derrière `DepotComptes`, testés | — |
+| `simulation` | 2 279 | écrit, testé, simulateur à dix mille comptes | le coût suit encore le modèle iRemotech ; le chiffrage en crédits ALI reste à écrire |
+| `transport` | 2 138 | contrats, rejeu et adaptateur ALI Remote écrits, testés contre une API simulée | adaptateur iRemotech, option non écrite ; mesures réelles de C0 |
+| `geste` | 386 | trajectoire analytique, réduction vers les capacités, pilotes temps réel et REST, testés | branché sur aucun exécuteur |
+| `perception` | 453 | graphe de navigation, pile d'écrans, contrat et perception simulée | capteur image, gabarits, lecture de texte, classificateur |
+| `interface` | 2 737 | CLI `insta`, API HTTP, téléphones par l'API, page de démonstration | — |
+| `configuration` | 180 | paramètres `INSTA_*`, journal structlog | — |
+| `action`, `orchestration` | 0 | inexistants | tout |
+
+**Le moteur de décision n'est relié à aucun exécuteur réel.** Le transport et le geste existent, mais
+`MoteurSession` émet toujours ses actions dans une horloge simulée et les tient pour réussies. C'est le
+travail de C5.
+
+---
+
+## 0 bis. État au 2026-10-20, historique
 
 Mesuré sur le dépôt, pas sur les documents.
 
@@ -52,7 +79,7 @@ coût attend un commit.
 
 ```mermaid
 flowchart LR
-    C0["C0 Sonde iRemotech<br/>= paquet transport"]
+    C0["C0 Sonde ALI Remote<br/>= paquet transport"]
     C1["C1 Fin de V1<br/>CLI, SQLite, contraintes, 10 000 comptes"]
     C2["C2 Perception niveau 1<br/>gabarits, catalogue, classificateur"]
     C3["C3 Perception niveau 2<br/>lecture de texte"]
@@ -113,13 +140,15 @@ la sonde. Révisé le 2026-10-20 : dix-neuf semaines avant l'abandon de C8 et du
 *Prérequis : un iPhone loué (50 $), une clé aux périmètres `read`, `control`, `stream`, `upload`.
 Effort : 1 à 2 semaines. Détail du programme de mesures en V0 de `roadmap.md`.*
 
-Rien n'est jetable : `client_iremotech.py`, `appareil.py`, `appareil_iremotech.py`, `flux_images.py`,
-`canal_controle.py` s'écrivent ici et restent. Chaque appel de la section 4 de la fiche est enveloppé
-une fois, typé, et ses erreurs RFC 7807 remontées avec leur `code`.
+**Mis à jour le 2026-11-10.** La plateforme est ALI Remote (Q1). Le paquet est écrit : contrats
+communs dans `transport/` (`modeles`, `capacites`, `consommation`, `erreurs`, `appareil`,
+`fabrique`), adaptateur dans `transport/aliremote/` (`client`, `traduction`, `appareil`, `flux`,
+`live`). Chaque appel est enveloppé une fois, typé, et ses erreurs RFC 7807 remontées avec leur
+`code`. Restent les mesures sur le parc réel par l'API REST.
 
-Livrables : le paquet ; un dossier `captures/` d'une centaine d'images réelles d'Instagram iOS,
-nommées par écran, qui devient le corpus de rejeu de C2 ; un rapport de sonde chiffré dans
-`documentation/sonde_iremotech.md`.
+Livrables : le paquet ; un dossier `captures/`, ignoré par git, d'une centaine d'images réelles
+d'Instagram iOS, nommées par écran, qui devient le corpus de rejeu de C2 ; un rapport de sonde chiffré
+dans `documentation/sonde_aliremote.md`, commencé le 2026-11-09 par le MCP.
 
 Test d'acceptation : `insta appareil lister` et `insta appareil sonder --id T` sortent du JSON ; les
 mesures suivantes sont dans le rapport, avec leur dispersion sur cent essais :
@@ -218,9 +247,10 @@ correctement vingt reels étiquetés à la main ; aucune lecture de plus de 300 
 
 - `geste/trajectoire.py` : `Trajectoire` en (N, 3), invariants, sérialisation, mise à l'échelle
   unités normalisées vers pixels de la capture.
-- `pilote_pointeur.py` (interface), `pilote_rejeu.py` (journalise), `pilote_rest.py` (`tap` avec
-  `hold_ms`, `swipe`, `path`), puis `pilote_websocket.py` (trames `mouse`, bouton tenu, horloge
-  monotone, 120 messages par seconde au plus).
+- Écrit en novembre 2026 dans `geste/pilotes.py` : `PilotePointeur` (interface), `PiloteRejeu`
+  (journalise), `PiloteRest` (la trajectoire réduite par `geste/reduction.py` aux capacités de
+  l'appareil, marche fixe chez ALI), `PiloteTempsReel` (trames `mouse` sur le canal live, bouton
+  tenu, horloge monotone). Reste à le brancher sur l'exécuteur de C5.
 - Générateur analytique, **définitif depuis l'abandon de C8** : profil de vitesse en cloche
   asymétrique paramétré par la catégorie de vitesse que `gestes.categorie_vitesse` tire déjà dans le
   moteur ; courbure, tremblement et dépassement terminal tirés par compte depuis un sous-flux nommé
@@ -363,7 +393,7 @@ simultanées sans dépasser cinq secondes.
 
 ## 5. Ce qui ne bouge pas
 
-Le fichier de règles, `comportement`, `scenario`, `compte`, `persistance`, les 303 tests, et la
+Le fichier de règles, `comportement`, `scenario`, `compte`, `persistance`, la suite de tests, et la
 règle que `derouler_journee` est le seul pas quotidien. Tout chantier qui demanderait de modifier le
 sens d'une loi, d'un quota ou d'une capacité pour s'adapter à l'appareil est une erreur de couche :
 l'appareil se traite dans `transport`, `geste` et `perception`, et le forfait du jour dans

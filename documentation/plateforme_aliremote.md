@@ -2,7 +2,7 @@
 
 Recherche du 2026-11-02. Sources : aliremote.com (page V2, accueil, centre d'aide, blog, CGU) lues
 dans un navigateur, puis **la référence API v1 et le skill d'agent**, fournis par Baptiste depuis
-son compte le même jour (copies dans `reference/aliremote_api_v1.md` et
+son compte le même jour (copies dans `reference/aliremoteapiv1.json` et
 `reference/aliremote_skill.md`). Aucun essai réel. La fiche iRemotech de référence est
 `plateforme_iremotech.md`.
 
@@ -189,6 +189,9 @@ doigt ; taps synthétisés sans rayon de contact ; la visibilité du pointeur pa
 (`UITouch.TouchType.indirectPointer`, `isAssistiveTouchRunning`), à sonder sur les deux.
 
 ## 8. Recommandation
+
+**Renversée le 2026-11-10** : ALI Remote est retenu comme transport principal, décision Q1 de
+`decisions.md`. La recommandation du 2026-11-02 est gardée telle quelle ci-dessous, pour la trace.
 
 Garder iRemotech comme transport principal, pour la seule raison qui compte pour ce projet : le
 geste. Lancer la sonde C0 sur les deux à la fois, un iPhone chacun, un mois, une centaine de

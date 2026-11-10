@@ -10,7 +10,8 @@ protocoles `Plateforme`, `Appareil`, `SourceTrames`, `CanalPointeur`) et
 que ces modules-la.
 
 Les **implementations** : `rejeu`, qui n'envoie rien et sert les tests, puis un
-sous-paquet par plateforme reelle, `iremotech/` et `aliremote/`, ecrits en phase 3.
+sous-paquet par plateforme reelle. `aliremote/` est ecrit et retenu (decision Q1) ;
+`iremotech/` reste une option, pas encore ecrite.
 `profils` donne les capacites et les couts de reference de chacune, sources par
 les fiches de `documentation/`. Seuls les sous-paquets de plateforme ont le droit
 d'importer `httpx` ou `websockets` ; un test d'architecture y veille.

@@ -1,6 +1,6 @@
 """Mini-langage des gardes du fichier de regles.
 
-Porte depuis le prototype de conception, voir `conception/portage_prototype.md`, avec
+Porte depuis le prototype de conception, voir `documentation/archive/portage_prototype.md`, avec
 un registre de variables limite a ce que le moteur alimente vraiment.
 
 Objectif : permettre d'ecrire des gardes lisibles par un non-developpeur

@@ -6,8 +6,9 @@ prefixe `INSTA_` : `INSTA_DOSSIER_DONNEES`, `INSTA_REGLES`, `INSTA_DEPOT`,
 `INSTA_NIVEAU_JOURNAL`.
 
 Les chemins relatifs sont ancres sur la racine du projet, jamais sur le dossier
-courant : une commande lancee d'ailleurs lit les memes donnees. Aucun secret n'est
-encore necessaire ; la cle iRemotech viendra avec le paquet `transport`.
+courant : une commande lancee d'ailleurs lit les memes donnees. Deux secrets, tous
+deux dans `.env` : la cle ALI Remote (`INSTA_ALIREMOTE_CLE`, ou `ALIREMOTE_APIKEY`)
+et le secret JWT du mode distant de l'API.
 """
 
 from __future__ import annotations
@@ -53,8 +54,7 @@ class Parametres(BaseSettings):
     )
     aliremote_cle: SecretStr | None = Field(
         default=None,
-        # Deux noms lus : celui du projet d'abord, puis celui que Baptiste a pose
-        # dans .env le 2026-11-10.
+        # Deux noms lus : celui du projet d'abord, puis le nom usuel d'ALI Remote.
         validation_alias=AliasChoices("INSTA_ALIREMOTE_CLE", "ALIREMOTE_APIKEY"),
         description="cle d'API ALI Remote, ali_live_<id>_<secret>, a garder dans .env",
     )

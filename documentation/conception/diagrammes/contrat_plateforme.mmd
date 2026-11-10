@@ -1,5 +1,5 @@
 ---
-title: Le contrat qui rend les plateformes interchangeables (2026-11-09)
+title: Le contrat qui rend les plateformes interchangeables (2026-11-10)
 ---
 classDiagram
     direction LR
@@ -41,6 +41,16 @@ classDiagram
     PilotePointeur --> Appareil : joue sur
     PilotePointeur ..> CapacitesAppareil : reduit selon
 
+    class PlateformeAli {
+        retenue, decision Q1
+    }
+    class PlateformeRejeu {
+        tests et bac a sable
+    }
+    class iRemotech {
+        <<option non ecrite>>
+    }
+
+    Plateforme <|.. PlateformeAli
+    Plateforme <|.. PlateformeRejeu
     Plateforme <|.. iRemotech
-    Plateforme <|.. ALI_Remote
-    Plateforme <|.. Rejeu

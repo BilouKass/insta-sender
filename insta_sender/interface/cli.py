@@ -41,7 +41,7 @@ __all__ = ["FABRIQUE_CONTEXTE", "Contexte", "application", "ouvrir_depot"]
 application = typer.Typer(
     no_args_is_help=True,
     add_completion=False,
-    help="Warmup Instagram sur iPhones iRemotech. JSON sur stdout, journaux sur stderr.",
+    help="Warmup Instagram sur iPhones physiques. JSON sur stdout, journaux sur stderr.",
 )
 regles_app = typer.Typer(
     no_args_is_help=True,

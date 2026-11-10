@@ -17,9 +17,14 @@ Révisée le 2026-10-20 : V4 abandonnée. Un pointeur n'a ni pression, ni surfac
 doigt, et iOS le distingue d'un doigt : le corpus de gestes et la campagne d'enregistrement ne paient
 plus leur coût. Les trajectoires viennent d'un générateur analytique écrit en V2. Le jalon C disparaît.
 
+Révisée le 2026-11-10 : plateforme ALI Remote, décision Q1 de `decisions.md`. Le paquet `transport`
+et l'adaptateur ALI sont écrits ; la sonde de V0 se poursuit sur le parc ALI, premier relevé dans
+`sonde_aliremote.md`. Les détails propres à iRemotech dans V0 ci-dessous valent comme historique ;
+le programme de mesures reste le même. iRemotech reste une option non écrite.
+
 Mainteneur unique. Les durées sont en semaines à temps partiel, à diviser par deux à plein temps.
 
-La vue par chantiers techniques, avec l'état réel du code au 2026-10-20, les dépendances, les tests
+La vue par chantiers techniques, avec l'état réel du code, les dépendances, les tests
 d'acceptation et les risques, est dans `roadmap_technique.md`. Ce document garde la vue par versions
 et par jalons.
 
@@ -141,9 +146,9 @@ de texte, et, par le coût, du nombre de comptes par iPhone.
 - Générateur aléatoire unique injectable, graine par compte et par session.
 - **Le programme J0 à J11** : héritage entre jours, actions uniques idempotentes, capacités débloquées,
   interdictions absolues.
-- Contraintes de non-répétition. Seule celle sur les minutes par jour est appliquée, en mode
-  `etendue_min` depuis le 2026-09-17 : trois budgets consécutifs ne tiennent jamais dans une minute.
-  La décorrélation de flotte relève de V5.
+- Contraintes de non-répétition, en mode `etendue_min` : les minutes par jour depuis le 2026-09-17,
+  le nombre de sessions et les abonnements par jour depuis le 2026-10-20. La décorrélation de flotte
+  relève de V5.
 - Placement des sessions dans les créneaux de forte fréquentation, répartition inégale des minutes,
   poids des créneaux penché par l'heure de pointe du compte.
 - Arbres de comportement avec mémoire de session.
@@ -159,7 +164,8 @@ de texte, et, par le coût, du nombre de comptes par iPhone.
   (`insta_sender/persistance/depot.py`). Un compte repris depuis le dépôt déroule la même suite qu'un
   compte simulé d'une traite.
 - Simulateur : la table de conformité au protocole client, vérifiée par les tests sur 40 comptes. Les
-  mesures de référence portent sur 80 comptes. Dix mille comptes et les histogrammes restent à écrire.
+  mesures de référence portent sur 80 comptes. Dix mille comptes et les histogrammes, écrits le
+  2026-10-20.
 - Mesure de variabilité de la flotte (`insta_sender/simulation/variabilite.py`) : part de variance due
   au compte, corrélation d'un jour au suivant et à la semaine précédente, synchronie entre comptes une
   fois le rythme de semaine retiré, identification d'une journée à son compte. Cibles arbitrées le

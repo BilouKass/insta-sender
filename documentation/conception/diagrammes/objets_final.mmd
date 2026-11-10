@@ -1,5 +1,5 @@
 ---
-title: Diagramme d'objets, projet final : une session reelle en cours sur un iPhone iRemotech
+title: Diagramme d'objets, projet final : une session reelle en cours sur un iPhone ALI Remote
 ---
 flowchart TB
   classDef objet fill:#f6f8fb,stroke:#2a78d6,stroke-width:1px,text-align:left
@@ -12,30 +12,30 @@ flowchart TB
     depot["<u>depot : DepotSqlite</u><br/>chemin = donnees/insta.sqlite3"]
   end
 
-  subgraph iremotech["Chez iRemotech, en Espagne"]
-    api["<u>api : ClientIremotech</u><br/>url = api.iremotech.com/v1<br/>perimetres = read, control, stream, upload<br/>derniere_reponse = 200, 84 ms"]
-    iphone["<u>OPS-3D81 : AppareilIremotech</u><br/>public_id = OPS-3D81<br/>capacites.snapshot = 390 x 844<br/>capacites.version_ios = 18.x (a sonder)<br/>capacites.cadence_flux = 2.1 /s (mesuree)"]
+  subgraph aliremote["Chez ALI Remote"]
+    api["<u>api : ClientAli</u><br/>url = api.aliremote.com/api/v1<br/>perimetres = devices.read, snapshot, control, stream<br/>derniere_reponse = 200, 84 ms (a sonder)"]
+    iphone["<u>OPS-3D81 : AppareilAli</u><br/>public_id = OPS-3D81<br/>capacites.snapshot = 405 x 720<br/>modele = iPhone SE 2e generation<br/>flux = 2 images/s"]
     flux["<u>flux : FluxImages</u><br/>derniere_trame = 07:34:12.218<br/>trames_recues = 1 540 aujourd'hui"]
-    canal["<u>canal : CanalControle</u><br/>pointeur = (188, 612), bouton = 1<br/>messages ce dernier s = 58"]
-    forfait["<u>forfait : Forfait</u><br/>actions = 118 / 500<br/>trames = 1 540 / 72 000<br/>envois = 0 / 100 Mo<br/>remis_a_zero_a = 2026-11-04 00:00 UTC"]
+    canal["<u>canal : CanalControle</u><br/>session live, jeton renouvele a renew_after<br/>pointeur = (188, 612), bouton = 1<br/>messages ce dernier s = 30"]
+    forfait["<u>credits : Credits</u><br/>actions = 118 x 2<br/>flux = 12 min x 20<br/>consommes = 476 / 6 000 inclus<br/>remis_a_zero_a = 2026-11-04 00:00 UTC"]
   end
 
   subgraph session["La session s0, executee"]
     executeur["<u>executeur : ExecuteurSession</u><br/>travail = t07<br/>debut_reel = 07:32:41<br/>canaux ouverts = flux, canal"]
-    budget["<u>budget : BudgetJour</u><br/>iphone = OPS-3D81<br/>attendu pour la session = 110 actions, 900 trames<br/>reste avant coupure = 382 actions"]
+    budget["<u>budget : BudgetJour</u><br/>iphone = OPS-3D81<br/>attendu pour la session = 110 actions, 9 min de flux<br/>reste avant coupure = 5 524 credits"]
     moteur["<u>moteur : MoteurSession</u><br/>perception = perception_reelle<br/>contexte = {ecran: REELS, duree_contenu_s: 14.0, temps_visionnage_s: 6.2}<br/>journal = 23 evenements"]
     perception["<u>perception_reelle : PerceptionReelle</u><br/>capteur = capteur, classificateur = classificateur<br/>lecteur = lecteur, pile = pile"]
     capteur["<u>capteur : CapteurImage</u><br/>source = flux<br/>derniere_observation = 07:34:12.218"]
-    classificateur["<u>classificateur : ClassificateurEcran</u><br/>catalogue = instagram_v390x844<br/>dernier_etat = REELS, score = 0.97"]
+    classificateur["<u>classificateur : ClassificateurEcran</u><br/>catalogue = instagram_v405x720<br/>dernier_etat = REELS, score = 0.97"]
     lecteur["<u>lecteur : LecteurRapidOCR</u><br/>derniere_lecture = #nurselife #scrubs, 212 ms"]
     pile["<u>pile : PileEcrans</u><br/>[ACCUEIL, REELS]"]
     action["<u>action : VisionnerReel</u><br/>besoin_perception = IMAGE<br/>precondition = ecran REELS : vrai<br/>post_condition = barre de progression avancee"]
     generateur["<u>generateur : GenerateurGestes</u><br/>lois du compte studio_lena, graine 4411...<br/>tremblement = 1.8 px, depassement = 0.06"]
     trajectoire["<u>balayage : Trajectoire</u><br/>type = balayage vers le haut<br/>points = 42, duree_ms = 380<br/>de (195, 640) a (189, 231), en unites normalisees"]
-    pilote["<u>pilote : PiloteWebSocket</u><br/>canal = canal<br/>horloge locale, 110 msg/s"]
-    echelle["<u>echelle : MiseAEchelle</u><br/>capacites.snapshot = 390 x 844"]
+    pilote["<u>pilote : PiloteTempsReel</u><br/>canal = canal<br/>horloge locale, 30 msg/s<br/>repli : PiloteRest, marche fixe de 8 pas"]
+    echelle["<u>echelle : MiseAEchelle</u><br/>capacites.snapshot = 405 x 720"]
     evenement["<u>e23 : Evenement</u><br/>minute = 1.9, libelle = visionner_reel<br/>issue = FAITE, duree_s = 6.2<br/>detail = balayage / moyen, score 0.97"]
-    cout["<u>cout : CoutJournee</u><br/>actions = 118, trames = 1 540<br/>actions_hors_forfait = 0<br/>cout_usd = 1.667 (loyer du jour)"]
+    cout["<u>cout : CoutJournee</u><br/>credits = 476, hors forfait = 0<br/>cout_usd = 1.633 (loyer du jour, 49 $ / 30)"]
     incidents["<u>incidents : Incidents</u><br/>derniere classe = aucune<br/>quarantaine = {}"]
   end
 

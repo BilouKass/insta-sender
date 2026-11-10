@@ -4,7 +4,8 @@
 a leurs actions ; `appareil` tient le contrat ; `flux` et `live` portent les deux
 WebSockets. Reference : `documentation/reference/aliremoteapiv1.json`.
 
-La cle se lit dans `.env` (`INSTA_ALIREMOTE_CLE`), jamais dans le depot.
+La cle se lit dans `.env`, sous `INSTA_ALIREMOTE_CLE` ou `ALIREMOTE_APIKEY`,
+jamais dans le depot.
 """
 
 from __future__ import annotations

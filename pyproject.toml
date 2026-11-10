@@ -1,7 +1,7 @@
 [project]
 name = "insta-sender"
 version = "0.1.0"
-description = "Warmup humanlike de comptes Instagram sur iPhones iRemotech"
+description = "Warmup humanlike de comptes Instagram sur iPhones physiques pilotes a distance"
 requires-python = ">=3.12"
 dependencies = [
     "numpy>=2.0",
@@ -15,8 +15,8 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-# Ajoutees avec le paquet transport, chantier C0 : flux JPEG et canal de
-# controle WebSocket d'iRemotech, decodage des captures.
+# Ajoutees avec le paquet transport, chantier C0 : WebSockets de flux et de
+# controle (ALI Remote, iRemotech plus tard), decodage des captures.
 appareil = ["websockets>=17.0", "pillow>=10.0"]
 rapport = [
     "matplotlib>=3.9",

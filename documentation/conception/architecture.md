@@ -13,6 +13,12 @@ touche l'appareil : transport, geste, perception, cycle d'une session, coûts. C
 vérifiée sur iRemotech est marquée **[à sonder]** et renvoie à la sonde d'un mois décrite en section 9
 de `plateforme_iremotech.md`. Aucun appel d'API n'est cité qui ne figure en section 4 de cette fiche.
 
+**Mis à jour le 2026-11-10 : plateforme ALI Remote**, décision Q1 de `decisions.md`, faits dans
+`plateforme_aliremote.md`. La section 3 décrit `transport`, `geste`, `perception` et `interface` tels
+qu'ils sont dans le code, et la section 4 la table `telephone` pour ALI. Les sections 5 à 7 et 9
+restent écrites pour iRemotech : le principe tient (pointeur unique, image seule, iPhone loué au
+mois), les chiffres de forfait, de cadence et de délégation sont à reprendre pour ALI, en crédits.
+
 ---
 
 ## 1. Ce que la réponse du client change
@@ -57,7 +63,7 @@ Les flèches de dépendance vont toutes vers le bas et jamais l'inverse.
       |
   geste           trajectoire -> positions du pointeur.  Interface PilotePointeur.
       |
-  transport       client iRemotech REST + WebSocket.  Interface Appareil.
+  transport       client ALI Remote REST + WebSocket.  Interface Appareil.
 ```
 
 Deux règles non négociables, parce qu'elles sont ce qui rend le projet testable.
@@ -78,10 +84,11 @@ gestes enregistre, n'ont plus de débouché sur l'appareil : un pointeur n'a ni 
 
 ## 3. Arborescence
 
-Huit paquets sont écrits : `comportement`, `scenario`, `compte`, `contenu`, `persistance`,
-`simulation`, `configuration` et `interface`, les deux derniers depuis le 2026-10-20, chantier C1.
-`perception` l'est partiellement, son graphe de navigation seulement. Ils sont décrits tels qu'ils
-sont dans le code. Les autres sont à venir, et leur découpage reste une cible.
+Dix paquets sont écrits : `comportement`, `scenario`, `compte`, `contenu`, `persistance`,
+`simulation`, `configuration` et `interface` (ces deux depuis le 2026-10-20, chantier C1), puis
+`transport` et `geste` (chantier C0, novembre 2026). `perception` l'est partiellement : graphe de
+navigation, contrat et perception simulée. Ils sont décrits tels qu'ils sont dans le code. `action` et
+`orchestration` sont à venir, et leur découpage reste une cible.
 `compte` et `persistance` ne sont pas des couches de la pile : ils portent ce qui survit d'une journée
 à l'autre, et l'organisateur à venir les lira et les écrira autour de chaque journée.
 
@@ -90,34 +97,44 @@ insta_sender/
   configuration/                                                    [ecrit]
     parametres.py            pydantic-settings, prefixe INSTA_, .env de la racine, chemins
                              ancres sur le projet ; dossier des donnees, regles, depot
-                             (json ou sqlite), niveau de journal ; aucun secret encore
+                             (json ou sqlite), niveau de journal, plateforme, cle et
+                             reglages ALI Remote, API HTTP ; secrets dans .env seulement
     journalisation.py        structlog, une ligne JSON par evenement sur l'erreur standard
 
-  transport/                                                        [a venir]
-    client_iremotech.py      API REST : cle Bearer et ses perimetres, erreurs RFC 7807 a
-                             code stable, forfait du jour (GET /usage), reprises
-    appareil.py              interface Appareil : identifiant, capture, flux, action, canal
-                             de controle, envoi de media, capacites. Pas de shell, pas de
-                             demarrage ni d'extinction : l'iPhone est toujours en ligne
-    appareil_iremotech.py    implementation sur GET /devices/{id}, GET .../snapshot,
-                             POST .../actions, POST .../media/ticket
-    flux_images.py           WSS /devices/{id}/stream : trames JPEG poussees quand l'ecran
-                             change, derniere trame et son heure de reception, reconnexion
-    canal_controle.py        WSS /devices/{id}/control : trames mouse, scroll, key, text,
-                             120 messages/s au plus, cadence tenue par une horloge locale
+  transport/                                                        [ecrit]
+    modeles.py               primitives (Tap, Balayage, Chemin, Texte, Touche...), capture,
+                             accuse ; coordonnees dans l'espace de la capture
+    capacites.py             CapacitesAppareil : ce qu'un appareil sait jouer, verifie avant
+                             tout appel reseau
+    consommation.py          ce que coute une operation, par poste ; modele de cout
+    erreurs.py               erreurs a code stable : appareil.*, primitive.*, plateforme.*
+    appareil.py              protocoles Plateforme, Appareil, SourceTrames, CanalPointeur
+    fabrique.py              ouvrir_plateforme(nom) : rejeu, aliremote ; iremotech annonce,
+                             non ecrit, leve PlateformeIndisponible
+    profils.py               capacites et couts de reference de chaque plateforme
+    rejeu.py                 plateforme simulee : n'envoie rien, sert les tests et le bac a
+                             sable, imite le profil d'ALI ou d'iRemotech
+    aliremote/               l'adaptateur retenu (decision Q1)
+      client.py              REST v1 : cle Bearer, erreurs RFC 7807 traduites, reprise unique
+                             sur limite de debit, Idempotency-Key sur les actions
+      traduction.py          nos primitives vers leurs actions, et leurs accuses vers Accuse
+      appareil.py            PlateformeAli et AppareilAli : session de controle etiquetee,
+                             capture, actions, envoi de media, credits suivis par poste
+      flux.py                WSS stream : trames JPEG, 1 a 5 images/s, derniere trame
+      live.py                session live et WSS de controle : trames mouse, jeton de 60 s
+                             renouvele ; active par INSTA_ALIREMOTE_LIVE, repli REST sinon
 
-  geste/                                                            [a venir]
-    trajectoire.py           structure de donnees d'un geste, invariants, serialisation
-    pilote_pointeur.py       interface : jouer(trajectoire)
-    pilote_websocket.py      la cible : positions diffusees sur le canal de controle, bouton
-                             tenu du poser a la levee
-    pilote_rest.py           repli : une action path (2 a 200 points, vitesse constante
-                             par trait) ou swipe ; sert aussi de reference de comparaison
-    pilote_rejeu.py          implementation de test, n'envoie rien, journalise
-    mise_a_echelle.py        unites normalisees <-> pixels de la capture (snapshot.width et
-                             height, l'espace de coordonnees de toutes les actions)
+  geste/                                                            [ecrit]
+    trajectoire.py           trajectoire analytique (decision Q25) : profil de vitesse,
+                             courbure, tremblement, depassement
+    reduction.py             reduction vers les capacites d'un appareil : chemin REST ou
+                             marche fixe ; journalise ce qui est perdu (pertes)
+    pilotes.py               PiloteTempsReel sur CanalPointeur, PiloteRest, PiloteRejeu ;
+                             choisir_pilote selon les capacites de l'appareil.
+                             Branche sur aucun executeur pour l'instant : seuls les tests
+                             l'utilisent.
 
-  perception/                                              [le graphe seul est ecrit]
+  perception/                                     [graphe et contrat seulement]
     ecrans.py                Ecran, quatorze noeuds ; Transition ; Catalogue, avec le
                              plus court chemin ; PileEcrans, avec la procedure
                              d'echappement. Un noeud est un ecran qui change ce qu'on
@@ -230,8 +247,14 @@ insta_sender/
 
   interface/                                              [ecrit le 2026-10-20]
     cli.py                   typer, enveloppe JSON {ok, donnees, erreurs}, codes stables :
-                             regles valider|schema, simuler, compte lister|etat ; depot
-                             choisi par les parametres ; commandes d'appareil a venir
+                             regles, parametres, simuler, compte, appareil, api servir ;
+                             depot choisi par les parametres
+    operations.py            le travail commun a la CLI et a l'API, table des statuts HTTP
+    api.py                   l'API HTTP FastAPI, voir api.md ; meme operation par route
+    travaux.py               la file des simulations lancees par l'API
+    appareils.py             les telephones vus par l'API : liste, etat, capture, action ;
+                             registre du serveur, flux partage en MJPEG, session de controle
+    demo/                    la page de demonstration et son bac a sable
     rapport.py               etat de la flotte en une commande                   [a venir]
 
   simulation/                                                       [ecrit]
@@ -326,10 +349,11 @@ registre partagé entre comptes : elle est prévue pour V5.
 SQLite avec WAL. L'interface `depot.py` existe dès le départ pour pouvoir basculer sur PostgreSQL
 sans toucher au métier, mais SQLite tient sans problème une centaine de téléphones sur un hôte.
 
-État au 2026-09-17 : l'interface existe, `DepotComptes`, et sa seule implémentation est
-`DepotFichiers`, un fichier JSON par compte, écrit par fichier temporaire puis remplacement atomique.
-Elle porte l'`EtatCompte` entier : profil, humeur, quatorze derniers budgets, quotas, dernier jour et
-dernière date. SQLite viendra derrière la même interface quand l'organisateur existera (décision Q13).
+État au 2026-10-20 : l'interface `DepotComptes` a deux implémentations. `DepotFichiers`, un fichier
+JSON par compte, écrit par fichier temporaire puis remplacement atomique, reste le défaut ;
+`DepotSqlite`, en WAL avec migrations numérotées, se choisit par `INSTA_DEPOT=sqlite` (décision Q13).
+Les deux portent l'`EtatCompte` entier : profil, humeur, quatorze derniers budgets, quotas, dernier
+jour et dernière date.
 Le profil est enregistré plutôt que recalculé depuis la graine : le jour où les lois de population
 changent dans le fichier de règles, recalculer changerait la personnalité de toute la flotte le même
 jour. Un profil enregistré ne bouge plus, et `version_regles` dit avec quelles lois il a été tiré.
@@ -344,18 +368,17 @@ plusieurs comptes.
 La **graine de compte** est dérivée de l'identifiant par `graine_compte` et ne change jamais. Elle fixe
 le profil du compte : les facteurs latents, le bruit propre de chaque trait et le jour de rupture en
 dérivent, chacun par un sous-flux nommé, si bien qu'ajouter un trait au fichier de règles ne change pas
-les autres. L'humeur du jour et l'intensité de la rupture en dérivent aussi, par la date. Plus tard, le
-donneur gestuel synthétique en dérivera de même. Sans elle, un compte redémarré devient quelqu'un
+les autres. L'humeur du jour et l'intensité de la rupture en dérivent aussi, par la date, comme les paramètres
+de geste du compte (Q25). Sans elle, un compte redémarré devient quelqu'un
 d'autre. Il n'y a plus de chronotype passé en paramètre : `simuler_compte` ne reçoit que les règles,
 l'identifiant, les jours et la date du jour 0. Le compte porte en plus son **état** entre deux
 journées : humeur, historique des budgets, quotas consommés, dernier jour vécu et sa date.
 
-**`telephone`** : identifiant iRemotech, modèle d'iPhone et version d'iOS **[à sonder]**, l'éditeur
-ne les publie nulle part, dimensions de la capture (`snapshot.width` et `height`, l'espace de
-coordonnées de toutes les actions), sortie réseau (Wi-Fi hébergé à adresse espagnole, SIM, ou sortie
-Wi-Fi dédiée par pays), capacités relevées par la sonde, dernière lecture du forfait du jour, date de
-dernière création de compte. Cette dernière colonne implémente la règle des 48 heures. Il n'y a pas
-de proxy à associer : iRemotech n'en documente aucun, l'identité réseau est celle de l'iPhone.
+**`telephone`** : identifiant ALI (`public_id`), modèle d'iPhone et version d'iOS, lisibles par
+l'API (un SE 2e génération au relevé du 2026-11-09), version du boîtier, dimensions de la capture
+(l'espace de coordonnées de toutes les actions), sortie réseau (ALI Wi-Fi, SIM, ou routeur Proxy
+Wi-Fi par pays), capacités relevées par la sonde, dernière lecture des crédits (`GET /usage`), date
+de dernière création de compte. Cette dernière colonne implémente la règle des 48 heures.
 
 **`session`** : compte, téléphone, début, fin, créneau, minutes cibles, minutes réelles, graine de
 session, actions et trames consommées sur le forfait du jour, fidélité du pilote, issue. La graine
@@ -380,10 +403,8 @@ sous-flux nommé par quota et par tranche, dérivé de la graine du compte, donc
 tirés sont écrits. En JSON, la clé d'un plafond s'écrit « quota:tranche ». Cette table reprendra ces
 trois listes quand SQLite remplacera les fichiers.
 
-**`geste`** : identifiant, donneur, activité, heure d'enregistrement, durée, distance, catégorie de
-vitesse, trace complète en blob, paramètres ajustés. Voir `gestes.md`.
-
-**`donneur`** : personne enregistrée, paramètres de population ajustés. Un donneur réel ou synthétique.
+Les tables **`geste`** et **`donneur`**, prévues pour le corpus de gestes enregistrés, sont
+abandonnées avec lui le 2026-10-20 (Q25) : les trajectoires sont calculées, rien n'est enregistré.
 
 **`source`**, **`variante`**, **`publication`** : le registre de dérivation, révisé le 2026-09-21.
 Une source est un média fait main du client, avec sa légende ; une variante, son exemplaire transformé

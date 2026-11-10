@@ -182,9 +182,10 @@ Lue de haut en bas : `interface` est la racine de composition et voit tout ;
 ce qui survit d'un jour a l'autre ; `scenario` et `comportement` sont le modele
 statistique ; `action` joue une action par `geste` et `perception`, qui
 parlent a un `Appareil` par ses seuls contrats ; `transport` ne connait que
-lui-meme ; `configuration` est l'infrastructure transverse (parametres, journal, fichiers). Hors de `transport`
-et d'`interface`, « transport » veut dire ses contrats seulement : le test des
-contrats y veille. Documentee en section 2 de `conception/architecture.md`.
+lui-meme ; `configuration` est l'infrastructure transverse (parametres, journal,
+fichiers). Hors de `transport` et d'`interface`, « transport » veut dire ses
+contrats seulement : le test des contrats y veille. Documentee en section 2 de
+`conception/architecture.md`.
 """
 
 EXCEPTIONS_DEPENDANCES: dict[tuple[str, str], str] = {}

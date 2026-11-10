@@ -956,13 +956,50 @@ async function chargerSimulations() {
   );
 }
 
+// Lecture humaine des metriques du rapport : un nom, une unite, une definition.
+// Le JSON de l'API garde ses valeurs brutes ; seul l'affichage change.
+const enHeure = (h) => {
+  if (h === null || h === undefined) return "—";
+  let heures = Math.floor(h);
+  let minutes = Math.round((h - heures) * 60);
+  if (minutes === 60) { heures += 1; minutes = 0; }
+  return `${heures} h ${String(minutes).padStart(2, "0")}`;
+};
+const enMinutes = (m) => {
+  if (m === null || m === undefined) return "—";
+  let minutes = Math.floor(m);
+  let secondes = Math.round((m - minutes) * 60);
+  if (secondes === 60) { minutes += 1; secondes = 0; }
+  return `${minutes} min ${String(secondes).padStart(2, "0")} s`;
+};
+const enPourcent = (p) => (p === null || p === undefined ? "—" : `${formaterNombre(100 * p, 0)} %`);
+const avecUnite = (unite, chiffres = 1) => (v) => (v === null || v === undefined ? "—" : `${formaterNombre(v, chiffres)} ${unite}`);
+
+const METRIQUES = {
+  minutes_budget: { libelle: "Temps prévu", format: enMinutes, aide: "Temps prévu sur Instagram ce jour-là, toutes sessions comprises." },
+  nb_sessions: { libelle: "Sessions", format: (v) => formaterNombre(v, 2), aide: "Nombre de sessions dans la journée." },
+  debut_premiere_session_h: { libelle: "Première session", format: enHeure, aide: "Heure locale du compte à laquelle commence la première session." },
+  centre_horaire_h: { libelle: "Cœur de l'activité", format: enHeure, aide: "Heure moyenne d'activité, chaque session pesant selon sa durée." },
+  contenus_par_minute: { libelle: "Contenus vus", format: avecUnite("/ min"), aide: "Contenus vus par minute de session." },
+  part_reels: { libelle: "Part de reels", format: enPourcent, aide: "Parmi les contenus vus, la part de reels." },
+  temps_median_reel_s: { libelle: "Temps sur un reel", format: avecUnite("s"), aide: "Temps médian passé sur un reel." },
+  taux_like_reels: { libelle: "Reels likés", format: enPourcent, aide: "Parmi les reels vus, la part likée. À ne pas confondre avec le nombre de likes." },
+  taux_profil_ouvert: { libelle: "Profils ouverts", format: enPourcent, aide: "Parmi les contenus vus, la part dont le profil de l'auteur a été ouvert." },
+  part_gestes_rapides: { libelle: "Gestes rapides", format: enPourcent, aide: "Parmi les gestes, la part rapide ou frénétique." },
+  likes: { libelle: "Likes", format: (v) => formaterNombre(v, 1), aide: "Nombre de likes dans la journée, tous contenus." },
+  abonnements: { libelle: "Abonnements", format: (v) => formaterNombre(v, 2), aide: "Nombre d'abonnements dans la journée." },
+  actions_par_jour: { libelle: "Actions par jour", format: (v) => formaterNombre(v, 0), aide: "Actions envoyées au téléphone dans la journée, celles que facture la plateforme." },
+};
+const metrique = (nom) =>
+  METRIQUES[nom] ?? { libelle: nom.replaceAll("_", " "), format: (v) => formaterNombre(v), aide: "" };
+
 function rendreRapport(rapport) {
   const cout = rapport.cout;
   const carte = (libelle, valeur) => el("div", { class: "carte" }, el("div", { class: "libelle" }, libelle), el("div", { class: "valeur" }, valeur));
   const jours = Object.entries(rapport.par_jour);
   const metriques = [...new Set(jours.flatMap(([, b]) => Object.keys(b.moyennes)))];
   const histogrammes = Object.keys(rapport.histogrammes);
-  const choix = el("select", { "aria-label": "Histogramme à afficher" }, histogrammes.map((h) => el("option", { value: h }, h.replaceAll("_", " "))));
+  const choix = el("select", { "aria-label": "Histogramme à afficher" }, histogrammes.map((h) => el("option", { value: h }, metrique(h).libelle)));
   const graphique = el("div");
   const dessiner = () => remplir(graphique, histogramme(rapport.histogrammes[choix.value], choix.value));
   choix.addEventListener("change", dessiner);
@@ -981,14 +1018,27 @@ function rendreRapport(rapport) {
       carte("Actions", formaterNombre(cout.actions, 0)),
       carte("Minutes d'occupation", formaterNombre(cout.minutes_occupation, 0)),
     ),
-    el("h4", {}, "Moyennes par jour du protocole"),
+    el("h4", {}, rapport.comptes > 1 ? `Moyennes par jour du protocole, par compte, sur ${rapport.comptes} comptes` : "Valeurs par jour du protocole"),
+    el("p", { class: "discret" }, "Survolez un en-tête pour sa définition. Les likes et abonnements sont des nombres ; « Reels likés » est une part des reels vus."),
     el(
       "div",
       { class: "tableau-defilant" },
       el(
         "table",
         {},
-        el("thead", {}, el("tr", {}, el("th", {}, "Jour"), el("th", { class: "nombre" }, "Journées"), el("th", { class: "nombre" }, "Repos"), el("th", { class: "nombre" }, "3 sessions"), metriques.map((m) => el("th", { class: "nombre" }, m.replaceAll("_", " "))))),
+        el(
+          "thead",
+          {},
+          el(
+            "tr",
+            {},
+            el("th", {}, "Jour"),
+            el("th", { class: "nombre", title: "Comptes qui avaient un plan ce jour-là" }, "Comptes actifs"),
+            el("th", { class: "nombre", title: "Comptes au repos ce jour-là" }, "Au repos"),
+            el("th", { class: "nombre", title: "Part des comptes actifs qui ont fait trois sessions" }, "À 3 sessions"),
+            metriques.map((m) => el("th", { class: "nombre", title: metrique(m).aide }, metrique(m).libelle)),
+          ),
+        ),
         el(
           "tbody",
           {},
@@ -999,8 +1049,8 @@ function rendreRapport(rapport) {
               el("td", {}, `J${numero}`),
               el("td", { class: "nombre" }, b.journees),
               el("td", { class: "nombre" }, b.repos),
-              el("td", { class: "nombre" }, b.part_trois_sessions == null ? "—" : `${formaterNombre(100 * b.part_trois_sessions, 0)} %`),
-              metriques.map((m) => el("td", { class: "nombre" }, formaterNombre(b.moyennes[m]))),
+              el("td", { class: "nombre" }, enPourcent(b.part_trois_sessions)),
+              metriques.map((m) => el("td", { class: "nombre" }, metrique(m).format(b.moyennes[m]))),
             ),
           ),
         ),
@@ -1023,6 +1073,7 @@ function histogramme(h, nom) {
     if (texte !== undefined) n.textContent = texte;
     return n;
   };
+  const lire = metrique(nom).format;
   const largeur = 720, hauteur = 240, marge = 34;
   const max = Math.max(1, ...h.effectifs);
   const pas = (largeur - 2 * marge) / h.effectifs.length;
@@ -1031,15 +1082,15 @@ function histogramme(h, nom) {
   h.effectifs.forEach((effectif, i) => {
     const haut = ((hauteur - 2 * marge) * effectif) / max;
     const rect = svg("rect", { x: marge + i * pas + 1, y: hauteur - marge - haut, width: Math.max(1, pas - 2), height: haut });
-    rect.append(svg("title", {}, `${formaterNombre(h.bornes[i])} à ${formaterNombre(h.bornes[i + 1])} : ${effectif}`));
+    rect.append(svg("title", {}, `${lire(h.bornes[i])} à ${lire(h.bornes[i + 1])} : ${effectif} comptes-jours`));
     racine.append(rect);
   });
   const etiquettes = Math.min(h.bornes.length, 8);
   for (let k = 0; k < etiquettes; k++) {
     const i = Math.round((k * (h.bornes.length - 1)) / Math.max(1, etiquettes - 1));
-    racine.append(svg("text", { x: marge + i * pas, y: hauteur - marge + 16, "text-anchor": "middle" }, formaterNombre(h.bornes[i], 1)));
+    racine.append(svg("text", { x: marge + i * pas, y: hauteur - marge + 16, "text-anchor": "middle" }, lire(h.bornes[i])));
   }
-  racine.append(svg("text", { x: marge, y: 14 }, `max ${max}${h.hors_bornes ? `, hors bornes ${h.hors_bornes}` : ""}`));
+  racine.append(svg("text", { x: marge, y: 14 }, `${metrique(nom).libelle} : au plus ${max} comptes-jours par classe${h.hors_bornes ? `, ${h.hors_bornes} hors bornes` : ""}`));
   return racine;
 }
 

@@ -359,6 +359,68 @@ def test_le_relais_mjpeg_s_arrete_quand_le_flux_est_coupe() -> None:
     registre.fermer()
 
 
+# -- registre des telephones -----------------------------------------------------
+
+
+def _registre_de_deux() -> tuple[RegistreAppareils, list[float], list[AppareilRejeu]]:
+    appareils = [
+        AppareilRejeu(f"rejeu-{n}", CAPACITES_ALIREMOTE, MODELE_COUT_ALIREMOTE, [b"\xff\xd8"])
+        for n in (1, 2)
+    ]
+    plateforme = PlateformeRejeu(appareils, MODELE_COUT_ALIREMOTE)
+    horloge = [1000.0]
+    registre = RegistreAppareils(
+        lambda: plateforme,
+        nettoyage_auto=False,
+        horloge=lambda: horloge[0],
+        inactivite_session_s=120,
+        abandon_flux_s=10_000,
+    )
+    return registre, horloge, appareils
+
+
+def test_un_telephone_en_panne_ne_bloque_pas_le_nettoyage_des_autres() -> None:
+    registre, horloge, (premier, second) = _registre_de_deux()
+    registre.prendre("rejeu-1", "test")
+    registre.prendre("rejeu-2", "test")
+    flux = premier.flux()
+    assert flux is not None
+
+    def ouverture_en_panne() -> None:
+        raise ConnectionError("boitier injoignable")
+
+    # Un spectateur regarde encore le premier : rendre sa session rouvre son flux, qui echoue.
+    registre.regarder("rejeu-1")
+    flux.ouvrir = ouverture_en_panne  # type: ignore[method-assign]
+    horloge[0] += 121
+    with capture_logs() as journaux:
+        registre.nettoyer()
+    assert second.etiquette is None, "le second telephone a bien ete rendu"
+    assert any(
+        j["event"] == "appareil.nettoyage_echoue" and j["appareil"] == "rejeu-1"
+        for j in journaux
+    )
+    registre.fermer()
+
+
+def test_une_liberation_ratee_a_l_arret_est_journalisee() -> None:
+    registre, _horloge, (premier, second) = _registre_de_deux()
+    registre.prendre("rejeu-1", "test")
+    registre.prendre("rejeu-2", "test")
+
+    def fermeture_en_panne() -> None:
+        raise ConnectionError("DELETE perdu")
+
+    premier.fermer = fermeture_en_panne  # type: ignore[method-assign]
+    with capture_logs() as journaux:
+        registre.fermer()
+    assert second.etiquette is None
+    assert any(
+        j["event"] == "appareil.liberation_echouee" and j["appareil"] == "rejeu-1"
+        for j in journaux
+    )
+
+
 # -- liberation ------------------------------------------------------------------
 
 

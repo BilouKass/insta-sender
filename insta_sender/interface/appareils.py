@@ -351,8 +351,11 @@ class RegistreAppareils:
 
     def _nettoyer_en_boucle(self) -> None:
         while not self._arret.wait(2.0):
-            with suppress(Exception):
+            try:
                 self.nettoyer()
+            except Exception:
+                # Le fil ne doit jamais mourir : une panne se dit et la boucle continue.
+                _journal.exception("appareil.nettoyage_echoue", appareil=None)
 
     # -- lecture ---------------------------------------------------------------
 
@@ -518,8 +521,15 @@ class RegistreAppareils:
             return
         flux = telephone.appareil.flux()
         if flux is not None:
-            with suppress(Exception):
+            try:
                 flux.fermer()
+            except Exception:
+                _journal.warning(
+                    "appareil.liberation_echouee",
+                    appareil=telephone.appareil.identifiant,
+                    quoi="flux",
+                    exc_info=True,
+                )
         telephone.flux_ouvert_le = None
         _journal.info("appareil.flux_ferme", appareil=telephone.appareil.identifiant)
 
@@ -534,20 +544,29 @@ class RegistreAppareils:
         with self._verrou:
             telephones = {id(t): t for t in self._telephones.values()}.values()
         for telephone in telephones:
-            with telephone.etat_verrou:
-                partis = [
-                    jeton
-                    for jeton, spectateur in telephone.spectateurs.items()
-                    if maintenant - spectateur.vu_le > self.abandon_flux_s
-                ]
-                for jeton in partis:
-                    del telephone.spectateurs[jeton]
-                if partis and not telephone.spectateurs:
-                    self._fermer_flux(telephone)
-                oisive = maintenant - telephone.derniere_action > self.inactivite_session_s
-                if telephone.etiquette is not None and oisive:
-                    with suppress(Exception):
-                        self._rendre(telephone)
+            try:
+                with telephone.etat_verrou:
+                    self._nettoyer_un(telephone, maintenant)
+            except Exception:
+                # Un telephone en panne ne bloque jamais le nettoyage des autres.
+                _journal.exception(
+                    "appareil.nettoyage_echoue", appareil=telephone.appareil.identifiant
+                )
+
+    def _nettoyer_un(self, telephone: _Telephone, maintenant: float) -> None:
+        """A appeler sous `etat_verrou`."""
+        partis = [
+            jeton
+            for jeton, spectateur in telephone.spectateurs.items()
+            if maintenant - spectateur.vu_le > self.abandon_flux_s
+        ]
+        for jeton in partis:
+            del telephone.spectateurs[jeton]
+        if partis and not telephone.spectateurs:
+            self._fermer_flux(telephone)
+        oisive = maintenant - telephone.derniere_action > self.inactivite_session_s
+        if telephone.etiquette is not None and oisive:
+            self._rendre(telephone)
 
     def fermer(self) -> None:
         """Ferme tous les flux et rend toutes les sessions : l'arret du serveur."""
@@ -560,8 +579,15 @@ class RegistreAppareils:
                 telephone.spectateurs.clear()
                 self._fermer_flux(telephone)
                 if telephone.etiquette is not None:
-                    with suppress(Exception):
+                    try:
                         telephone.appareil.fermer()
+                    except Exception:
+                        _journal.warning(
+                            "appareil.liberation_echouee",
+                            appareil=telephone.appareil.identifiant,
+                            quoi="session_controle",
+                            exc_info=True,
+                        )
                     telephone.etiquette = None
         if plateforme is not None:
             _fermer_plateforme(plateforme)

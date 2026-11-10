@@ -88,6 +88,11 @@ flowchart TB
 | geste | la forme du mouvement | ce que le mouvement déclenche |
 | transport | la connexion, les canaux et les crédits | tout le reste |
 
+`action` et `orchestration` sont la cible : elles ne sont pas encore écrites. La règle réellement
+vérifiée est la matrice des imports entre paquets de `tests/test_architecture.py`, détaillée en
+section 2 de `documentation/conception/architecture.md`. Un import qui la viole fait échouer les
+tests.
+
 Conséquence directe : **les deux couches du haut tournent sans téléphone.** C'est ce qui rend possible
 un simulateur qui échantillonne dix mille comptes pour zéro euro.
 
@@ -286,7 +291,8 @@ insta_sender/
                     derriere la meme interface, migrations
                     numerotees et table version_schema
   configuration/    parametres INSTA_* lus dans l'environnement [ecrit]
-                    et le .env de la racine ; journal JSON structlog
+                    et le .env de la racine ; journal JSON structlog ;
+                    ecriture atomique des fichiers d'etat
   contenu/          bibliotheque, registre JSON, moulinette [ecrit]
                     et publicateur simules, choix de la source
   transport/        contrats : modeles, capacites,          [ecrit]

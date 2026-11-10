@@ -46,8 +46,32 @@ jamais similaire entre les comptes, pas de manière robotique à la suite, espac
 
 ## 2. Les couches et la règle de dépendance
 
-Six couches. **Une couche ne connaît jamais celle du dessous, elle connaît une interface.**
-Les flèches de dépendance vont toutes vers le bas et jamais l'inverse.
+**La règle exécutable est la matrice `DEPENDANCES` de `tests/test_architecture.py`.** Elle dit,
+pour chaque paquet, ceux qu'il peut importer. Un test vérifie chaque import, y compris ceux qu'on
+cache dans une fonction. Un autre exige que la matrice couvre exactement les paquets existants, et
+un troisième qu'elle soit sans cycle. Les écarts tolérés sont datés et nomment le chantier qui les
+supprime. État au 2026-11-10, du haut vers le bas :
+
+| Paquet | Peut importer |
+|---|---|
+| `interface` | tout : c'est la racine de composition, seule à choisir une plateforme |
+| `simulation` | `contenu`, `compte`, `scenario`, `comportement`, `perception`, contrats de `transport`, `configuration` |
+| `contenu`, `persistance` | `compte`, `scenario`, `comportement`, `configuration` |
+| `compte` | `scenario`, `comportement`, `configuration` |
+| `scenario` | `comportement`, `configuration` |
+| `comportement` | `configuration` |
+| `geste`, `perception` | contrats de `transport`, `configuration` |
+| `transport` | rien hors de lui-même ; il ne lit pas la configuration, on la lui passe |
+| `configuration` | rien : paramètres, journal, écriture atomique des fichiers |
+
+Deux écarts tolérés : `perception` importe `comportement`, parce que le contrat `Perception`
+reçoit un `Aleatoire` (disparaît avec le port `Executant`). `scenario` et `simulation` nomment
+encore iRemotech dans le coût (disparaît avec le coût en crédits ALI).
+
+Le schéma ci-dessous est la cible fonctionnelle. `action` et `orchestration` n'existent pas encore
+et entreront dans la matrice en même temps que leur code. **Une couche ne connaît jamais celle du
+dessous, elle connaît une interface.** Les flèches de dépendance vont toutes vers le bas et jamais
+l'inverse.
 
 ```
   scenario        fichier de regles, protocole J0..J11, plan de journee,
@@ -100,6 +124,8 @@ insta_sender/
                              (json ou sqlite), niveau de journal, plateforme, cle et
                              reglages ALI Remote, API HTTP ; secrets dans .env seulement
     journalisation.py        structlog, une ligne JSON par evenement sur l'erreur standard
+    fichiers.py              ecriture atomique (temporaire unique, fsync, remplacement) et
+                             ErreurPersistance pour un fichier d'etat illisible
 
   transport/                                                        [ecrit]
     modeles.py               primitives (Tap, Balayage, Chemin, Texte, Touche...), capture,

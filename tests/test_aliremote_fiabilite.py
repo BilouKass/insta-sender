@@ -60,9 +60,7 @@ def _plateforme(serveur: ServeurAli) -> PlateformeAli:
 
 
 def _requetes(serveur: ServeurAli, methode: str, suffixe: str) -> list[httpx.Request]:
-    return [
-        r for r in serveur.requetes if r.method == methode and r.url.path.endswith(suffixe)
-    ]
+    return [r for r in serveur.requetes if r.method == methode and r.url.path.endswith(suffixe)]
 
 
 # -- coupures reseau -------------------------------------------------------------

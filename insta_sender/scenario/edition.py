@@ -46,6 +46,7 @@ from pydantic import BaseModel, ConfigDict, ValidationError, model_validator
 from ruamel.yaml import YAML
 
 from insta_sender.configuration.journalisation import journal
+from insta_sender.persistance.fichiers import ecrire_atomiquement
 from insta_sender.scenario.chargeur import (
     index_element,
     morceaux_de,
@@ -600,9 +601,7 @@ def _verifier_version(actuelle: str, attendue: str | None) -> None:
 
 
 def _ecrire_atomiquement(chemin: Path, texte: str, fin_de_ligne: str) -> None:
-    temporaire = chemin.with_name(chemin.name + ".tmp")
-    temporaire.write_bytes(texte.replace("\n", fin_de_ligne).encode("utf-8"))
-    temporaire.replace(chemin)
+    ecrire_atomiquement(chemin, texte.replace("\n", fin_de_ligne))
 
 
 def _editer(

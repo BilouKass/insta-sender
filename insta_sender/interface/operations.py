@@ -28,6 +28,7 @@ from pydantic import ValidationError
 from insta_sender.configuration.journalisation import configurer_journal, journal
 from insta_sender.configuration.parametres import Parametres, charger_parametres, fichier_env
 from insta_sender.persistance.depot import DepotComptes, DepotFichiers
+from insta_sender.persistance.fichiers import ErreurPersistance, ecrire_atomiquement
 from insta_sender.scenario import edition
 from insta_sender.scenario.chargeur import (
     charger_regles,
@@ -121,6 +122,7 @@ STATUT_HTTP: dict[str, int] = {
     "appareil.sans_reponse": 504,
     "appareil.canal_perdu": 503,
     "plateforme.injoignable": 504,
+    "persistance.corrompue": 500,
     "primitive.non_supportee": 422,
     "plateforme.limite_debit": 429,
     "plateforme.forfait_epuise": 429,
@@ -212,6 +214,8 @@ def traduire_erreur(erreur: BaseException) -> Echec:
         return _une_erreur(erreur.code, erreur.message, erreur.donnees)
     if isinstance(erreur, ErreurEdition):
         return _une_erreur(erreur.code, erreur.message)
+    if isinstance(erreur, ErreurPersistance):
+        return _une_erreur(erreur.code, erreur.message, {"fichier": str(erreur.chemin)})
     if isinstance(erreur, ErreurPlateforme):
         return _une_erreur(erreur.code, erreur.message, _donnees_plateforme(erreur) or None)
     if isinstance(erreur, ErreurRegles):
@@ -606,9 +610,7 @@ def modifier_parametres(
         brut = chemin.read_bytes().decode("utf-8") if chemin.exists() else ""
         fin = "\r\n" if "\r\n" in brut else "\n"
         nouveau = _reecrire_env(brut.replace("\r\n", "\n"), valeurs)
-        temporaire = chemin.with_name(chemin.name + ".tmp")
-        temporaire.write_bytes(nouveau.replace("\n", fin).encode("utf-8"))
-        temporaire.replace(chemin)
+        ecrire_atomiquement(chemin, nouveau.replace("\n", fin))
         _journal.info("operation.parametres_ecrits", fichier=str(chemin), noms=sorted(valeurs))
     return {
         "fichier_env": str(chemin),

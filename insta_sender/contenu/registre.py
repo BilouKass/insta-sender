@@ -31,6 +31,7 @@ from pathlib import Path
 from typing import Any, Protocol
 
 from insta_sender.contenu.publicateur import IssuePublication, ResultatPublication
+from insta_sender.persistance.fichiers import ErreurPersistance, ecrire_atomiquement
 from insta_sender.scenario.schema import TypePublication
 
 
@@ -228,15 +229,14 @@ class RegistreFichier(RegistreMemoire):
         self.chemin = Path(chemin)
         entrees: list[EntreeRegistre] = []
         if self.chemin.exists():
-            donnees = json.loads(self.chemin.read_text(encoding="utf-8"))
-            entrees = [EntreeRegistre.depuis_dict(e) for e in donnees["entrees"]]
+            try:
+                donnees = json.loads(self.chemin.read_text(encoding="utf-8"))
+                entrees = [EntreeRegistre.depuis_dict(e) for e in donnees["entrees"]]
+            except (ValueError, KeyError, TypeError, AttributeError) as erreur:
+                raise ErreurPersistance(self.chemin, erreur) from erreur
         super().__init__(entrees)
 
     def _apres_changement(self) -> None:
         self.chemin.parent.mkdir(parents=True, exist_ok=True)
-        temporaire = self.chemin.with_suffix(self.chemin.suffix + ".tmp")
         contenu = {"entrees": [e.vers_dict() for e in self._entrees]}
-        temporaire.write_text(
-            json.dumps(contenu, ensure_ascii=False, indent=2), encoding="utf-8"
-        )
-        temporaire.replace(self.chemin)
+        ecrire_atomiquement(self.chemin, json.dumps(contenu, ensure_ascii=False, indent=2))

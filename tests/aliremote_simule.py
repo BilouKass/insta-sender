@@ -332,19 +332,19 @@ class ServeurAli:
     @staticmethod
     def _corps_live(session_id: str, telephone: TelephoneSimule) -> dict[str, Any]:
         return {
-                "session_id": session_id,
-                "device": telephone.public_id,
-                "device_ref": "ref_" + telephone.public_id,
-                "token": "jeton_live",
-                "expires_at": "2099-01-01T00:01:00Z",
-                "renew_after": "2099-01-01T00:00:30Z",
-                "paid_through": "2099-01-01T00:01:00Z",
-                "stream_url": "wss://box.simule/stream",
-                "audio_url": "wss://box.simule/audio",
-                "control_url": "wss://box.simule/control",
-                "control": True,
-                "control_holder": None,
-                "screen": {"width": telephone.largeur, "height": telephone.hauteur},
+            "session_id": session_id,
+            "device": telephone.public_id,
+            "device_ref": "ref_" + telephone.public_id,
+            "token": "jeton_live",
+            "expires_at": "2099-01-01T00:01:00Z",
+            "renew_after": "2099-01-01T00:00:30Z",
+            "paid_through": "2099-01-01T00:01:00Z",
+            "stream_url": "wss://box.simule/stream",
+            "audio_url": "wss://box.simule/audio",
+            "control_url": "wss://box.simule/control",
+            "control": True,
+            "control_holder": None,
+            "screen": {"width": telephone.largeur, "height": telephone.hauteur},
         }
 
     def _media(self, methode: str, telephone: TelephoneSimule, suite: str) -> httpx.Response:

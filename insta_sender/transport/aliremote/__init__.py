@@ -22,22 +22,19 @@ __all__ = ["AppareilAli", "ClientAli", "PlateformeAli", "depuis_options"]
 
 def depuis_options(
     cle: str | None = None,
-    url: str | None = None,
+    url: str = URL_DEFAUT,
     plafond_credits: float | None = None,
-    temps_reel: bool | None = None,
+    temps_reel: bool = False,
     transport: httpx.BaseTransport | None = None,
     fabrique_ws: FabriqueWS | None = None,
     ips_flux: int = 2,
 ) -> PlateformeAli:
-    """La plateforme ALI ; ce qui n'est pas donne se lit dans les parametres."""
-    if cle is None or url is None or temps_reel is None:
-        from insta_sender.configuration.parametres import charger_parametres
+    """La plateforme ALI, construite avec ce qu'on lui donne.
 
-        parametres = charger_parametres()
-        if cle is None and parametres.aliremote_cle is not None:
-            cle = parametres.aliremote_cle.get_secret_value()
-        url = url or parametres.aliremote_url
-        temps_reel = parametres.aliremote_live if temps_reel is None else temps_reel
+    Le transport ne lit jamais la configuration lui-meme : c'est la racine de
+    composition (`interface/appareils.py`, `plateforme_depuis`) qui lit les
+    parametres et les passe ici. Sans cle, rien ne part.
+    """
     if not cle:
         raise AccesRefuse("aucune cle ALI Remote : renseigner INSTA_ALIREMOTE_CLE dans .env")
     client = ClientAli(cle, url or URL_DEFAUT, transport=transport)

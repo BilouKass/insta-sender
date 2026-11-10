@@ -1,0 +1,46 @@
+"""L'empreinte du simulateur : un changement de code ne change pas un seul tirage sans le dire.
+
+Une refonte du moteur (port `Executant`, perception typee) doit laisser les journees
+simulees identiques au bit pres. Ce test les resume en une empreinte sha256 : quatre
+comptes, jours 0 a 13, chaque evenement avec son libelle, son issue, sa minute, sa
+duree et son detail. Une empreinte qui change est soit un bug, soit un changement de
+modele voulu : dans ce cas, on la remplace ici en le disant dans le commit.
+
+Figee le 2026-11-10, avant le chantier du port `Executant`.
+"""
+
+from __future__ import annotations
+
+import hashlib
+from datetime import date, timedelta
+
+from insta_sender.compte.etat import nouvel_etat
+from insta_sender.scenario.schema import ReglesWarmup
+from insta_sender.simulation.parcours import derouler_journee
+
+DEBUT = date(2026, 9, 12)
+COMPTES = tuple(f"empreinte_{rang}" for rang in range(4))
+JOURS = range(0, 14)
+EMPREINTE = "8633da945722ceab750bd85153331badb2be2a57190d9d0fc97b0b7c2458bdd6"
+"""sha256 des journees simulees de reference ; a ne changer que pour un changement de modele."""
+
+
+def empreinte_simulation(regles: ReglesWarmup) -> str:
+    """Le sha256 des journees de reference, evenement par evenement."""
+    condense = hashlib.sha256()
+    for compte in COMPTES:
+        etat = nouvel_etat(regles, compte)
+        for numero in JOURS:
+            journee = derouler_journee(regles, etat, numero, DEBUT + timedelta(days=numero))
+            condense.update(f"{compte}|{numero}|{journee.date}\n".encode())
+            for evenement in journee.evenements():
+                ligne = (
+                    f"{evenement.libelle}|{evenement.issue}|{evenement.minute!r}|"
+                    f"{evenement.duree_s!r}|{evenement.detail}\n"
+                )
+                condense.update(ligne.encode())
+    return condense.hexdigest()
+
+
+def test_les_journees_simulees_n_ont_pas_bouge(regles: ReglesWarmup) -> None:
+    assert empreinte_simulation(regles) == EMPREINTE

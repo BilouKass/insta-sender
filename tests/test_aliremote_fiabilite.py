@@ -12,16 +12,21 @@ from typing import Any
 
 import httpx
 import pytest
+from structlog.testing import capture_logs
 
 from insta_sender.interface.operations import STATUT_HTTP, traduire_erreur
 from insta_sender.transport import erreurs
 from insta_sender.transport.aliremote import PlateformeAli, depuis_options
+from insta_sender.transport.aliremote.traduction import accuse_depuis
+from insta_sender.transport.consommation import Poste
 from insta_sender.transport.erreurs import (
+    AccesRefuse,
     ErreurPlateforme,
     LimiteDebit,
     PlateformeInjoignable,
 )
 from insta_sender.transport.modeles import Tap
+from insta_sender.transport.profils import MODELE_COUT_ALIREMOTE
 from tests.aliremote_simule import CLE, Panne, ServeurAli
 
 IDENTIFIANT = "ph_simule_01"
@@ -125,6 +130,49 @@ def test_un_retry_after_trop_long_remonte_sans_attendre(serveur: ServeurAli) -> 
         appareil.executer(Tap(10, 10))
     assert attentes == []
     assert erreur.value.reessayer_dans_s == 3600
+
+
+# -- accuse et tarifs ------------------------------------------------------------
+
+
+def test_un_accuse_sans_device_ack_n_est_pas_confirme() -> None:
+    # `device_ack` est obligatoire dans `ActionResult` : son absence est une anomalie,
+    # on ne la lit jamais comme une confirmation.
+    reponse = httpx.Response(200, json={"effect_observed": False})
+    assert accuse_depuis(Tap(1, 1), reponse).confirme is False
+    reponse = httpx.Response(200, text="<html>portail captif</html>")
+    assert accuse_depuis(Tap(1, 1), reponse).confirme is False
+    reponse = httpx.Response(200, json={"device_ack": True})
+    assert accuse_depuis(Tap(1, 1), reponse).confirme is True
+
+
+def test_un_tarif_illisible_par_coupure_n_est_pas_garde(serveur: ServeurAli) -> None:
+    plateforme = _plateforme(serveur)
+    serveur.prix["actions"] = 3
+    serveur.injecter(Panne("GET", "/usage", 0, "", coupure=httpx.ConnectError, fois=2))
+    assert plateforme.modele_cout == MODELE_COUT_ALIREMOTE
+    assert plateforme.modele_cout.charge(Poste.ACTION) == {"credits": 3.0}
+
+
+def test_une_cle_refusee_a_la_lecture_des_tarifs_remonte(serveur: ServeurAli) -> None:
+    plateforme = _plateforme(serveur)
+    serveur.injecter(Panne("GET", "/usage", 401, "unauthorized"))
+    with pytest.raises(AccesRefuse):
+        _ = plateforme.modele_cout
+
+
+# -- liberation ------------------------------------------------------------------
+
+
+def test_une_session_mal_rendue_est_journalisee_sans_lever(serveur: ServeurAli) -> None:
+    appareil = _plateforme(serveur).appareil(IDENTIFIANT)
+    appareil.ouvrir("test")
+    serveur.injecter(Panne("DELETE", "/control-session", 0, "", coupure=httpx.ConnectError))
+    with capture_logs() as journaux:
+        appareil.fermer()
+    echecs = [j for j in journaux if j["event"] == "aliremote.liberation_echouee"]
+    assert len(echecs) == 1 and echecs[0]["appareil"] == IDENTIFIANT
+    assert echecs[0]["quoi"] == "session_controle"
 
 
 # -- ce que l'interface en garde -------------------------------------------------

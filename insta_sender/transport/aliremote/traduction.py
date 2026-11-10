@@ -78,7 +78,9 @@ def accuse_depuis(primitive: Primitive, reponse: httpx.Response) -> Accuse:
     """L'accuse d'une action : `device_ack`, `effect_observed`, et le reste en donnees.
 
     Une reponse 202 dit que le boitier n'a pas pu confirmer ; `confirme` vaut
-    alors faux, quoi qu'en dise le corps.
+    alors faux, quoi qu'en dise le corps. `device_ack` est obligatoire dans
+    `ActionResult` : absent, ou corps illisible (un portail captif rend du HTML
+    en 200), l'action n'est pas confirmee.
     """
     try:
         corps = reponse.json()
@@ -86,7 +88,7 @@ def accuse_depuis(primitive: Primitive, reponse: httpx.Response) -> Accuse:
         corps = {}
     if not isinstance(corps, dict):
         corps = {}
-    confirme = bool(corps.pop("device_ack", reponse.status_code == 200))
+    confirme = corps.pop("device_ack", False) is True
     if reponse.status_code == 202:
         confirme = False
     effet = corps.pop("effect_observed", None)

@@ -183,10 +183,7 @@ et d'`interface`, « transport » veut dire ses contrats seulement : le test des
 contrats y veille. Documentee en section 2 de `conception/architecture.md`.
 """
 
-EXCEPTIONS_DEPENDANCES = {
-    ("perception/perception.py", "comportement"): "2026-11-10 : le contrat `Perception` "
-    "recoit un `Aleatoire`, taille pour le simulateur ; disparait avec le port `Executant`",
-}
+EXCEPTIONS_DEPENDANCES: dict[tuple[str, str], str] = {}
 """Imports hors matrice toleres, par (fichier, paquet importe), avec leur date et leur fin."""
 
 

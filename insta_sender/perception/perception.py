@@ -19,11 +19,10 @@ from __future__ import annotations
 import time
 from collections.abc import Callable
 from contextlib import suppress
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from enum import StrEnum
-from typing import Any, Protocol
+from typing import Protocol
 
-from insta_sender.comportement.aleatoire import Aleatoire
 from insta_sender.transport.appareil import Appareil
 from insta_sender.transport.capacites import CapacitesAppareil
 from insta_sender.transport.erreurs import DiffusionCoupee
@@ -51,10 +50,32 @@ class Observation:
     horodatage: float
 
 
-class Perception(Protocol):
-    """Ce que le moteur de session lit de l'ecran."""
+@dataclass(frozen=True)
+class CaracteristiquesContenu:
+    """Ce que l'ecran dit du contenu qui vient de s'afficher.
 
-    def nouveau_contenu(self, alea: Aleatoire, orientation: str | None) -> dict[str, Any]:
+    Chaque champ est une variable des gardes du fichier de regles
+    (`scenario/expressions.py`, `VARIABLES_CONNUES`) : un test y veille.
+    """
+
+    contenu_dans_niche: bool
+    engagement_visible_eleve: bool
+    story_de_femme: bool
+    deja_abonne: bool
+
+    def vers_contexte(self) -> dict[str, bool]:
+        """Les variables a poser dans le contexte du moteur, dans l'ordre des champs."""
+        return asdict(self)
+
+
+class Perception(Protocol):
+    """Ce que le moteur de session lit de l'ecran.
+
+    Une perception reelle lit l'image ; elle n'a aucun hasard a tirer. La
+    perception simulee recoit son flux aleatoire a sa construction.
+    """
+
+    def nouveau_contenu(self, orientation: str | None) -> CaracteristiquesContenu:
         """Les caracteristiques observables du contenu qui vient de s'afficher."""
         ...
 

@@ -52,7 +52,7 @@ from typing import Any
 from insta_sender.comportement.aleatoire import Aleatoire
 from insta_sender.comportement.contraintes import tirer_sous_contrainte
 from insta_sender.compte.etat import HistoriqueQuotas
-from insta_sender.perception.perception import Perception
+from insta_sender.perception.perception import CaracteristiquesContenu, Perception
 from insta_sender.scenario.modeles import ModeleBase, Reference, decaler_logit, expression
 from insta_sender.scenario.personnalite import AjustementsJour
 from insta_sender.scenario.placement_publications import (
@@ -294,18 +294,22 @@ class PerceptionSimulee:
     que la premiere sonde aura mesure le reel.
     """
 
-    def __init__(self, part_niche: float = 0.35) -> None:
+    def __init__(self, alea: Aleatoire, part_niche: float = 0.35) -> None:
+        self.alea = alea
+        """Le flux de la perception, `derive("perception")` de la session."""
         self.part_niche = part_niche
 
-    def nouveau_contenu(self, alea: Aleatoire, orientation: str | None) -> dict[str, Any]:
+    def nouveau_contenu(self, orientation: str | None) -> CaracteristiquesContenu:
         """Tire les caracteristiques observables du contenu affiche."""
         part = self.part_niche if orientation == "niche_modele" else self.part_niche * 0.4
-        return {
-            "contenu_dans_niche": alea.bernoulli(part),
-            "engagement_visible_eleve": alea.bernoulli(0.18),
-            "story_de_femme": alea.bernoulli(0.55),
-            "deja_abonne": alea.bernoulli(0.06),
-        }
+        # L'ordre des tirages est celui du modele d'origine : ne pas le changer,
+        # l'empreinte du simulateur en depend.
+        return CaracteristiquesContenu(
+            contenu_dans_niche=self.alea.bernoulli(part),
+            engagement_visible_eleve=self.alea.bernoulli(0.18),
+            story_de_femme=self.alea.bernoulli(0.55),
+            deja_abonne=self.alea.bernoulli(0.06),
+        )
 
 
 class MoteurSession:
@@ -328,7 +332,9 @@ class MoteurSession:
         self.vitesse = regles.gestes.categorie_vitesse.inclinee(
             self.ajustements.inclinaison_vitesse
         )
-        self.perception: Perception = perception or PerceptionSimulee()
+        self.perception: Perception = perception or PerceptionSimulee(
+            alea.derive("perception")
+        )
         self.contexte: dict[str, Any] = {
             "jour_protocole": jour.jour,
             "orientation": jour.orientation,
@@ -734,9 +740,7 @@ class MoteurSession:
             # repartent de zero.
             self.contexte.update(_ETAT_PAR_CONTENU)
             self.contexte.update(
-                self.perception.nouveau_contenu(
-                    self.alea.derive("perception"), self.jour.orientation
-                )
+                self.perception.nouveau_contenu(self.jour.orientation).vers_contexte()
             )
 
     def _resoudre_probabilite(self, probabilite: Any) -> float:

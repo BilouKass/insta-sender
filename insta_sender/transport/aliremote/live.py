@@ -94,6 +94,7 @@ class CanalLiveAli:
         self._adresse = session["control_url"]
         self._renouveler_a = session["renew_after"]
         self._connexion = self._fabrique(self._adresse, {})
+        self._perte = None
         self._authentifier(session["token"])
         self._arret.clear()
         self._fil = threading.Thread(

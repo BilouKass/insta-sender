@@ -68,30 +68,25 @@ def test_aucun_appel_direct_a_random() -> None:
     )
 
 
-def test_la_couche_comportement_ignore_le_transport() -> None:
-    """La couche comportement doit rester testable sans telephone.
+NOYAU_SANS_SYSTEME = ("comportement", "compte", "scenario", "simulation")
+"""Le noyau statistique : il tourne sans telephone, sans reseau et sans processus fils."""
 
-    Elle ne connait ni GeeLark, ni ADB, ni uiautomator2. Si cette regle tombe,
-    le simulateur devient impossible et tout le plan de test s'effondre.
+
+def test_le_noyau_ne_fait_aucun_appel_systeme() -> None:
+    """Le noyau reste testable sans telephone et rejouable a l'identique.
+
+    Ni reseau ni processus fils : si cette regle tombe, le simulateur a dix mille
+    comptes devient impossible et tout le plan de test s'effondre.
     """
-    interdits = {"httpx", "requests", "uiautomator2", "adbutils", "subprocess", "socket"}
+    interdits = {"httpx", "requests", "websockets", "aiohttp", "subprocess", "socket"}
     fautes: list[str] = []
-
-    for fichier in sorted((RACINE / "comportement").rglob("*.py")):
-        arbre = ast.parse(fichier.read_text(encoding="utf-8"), filename=str(fichier))
-        for noeud in ast.walk(arbre):
-            if isinstance(noeud, ast.Import):
-                for alias in noeud.names:
-                    if alias.name.split(".")[0] in interdits:
-                        fautes.append(f"{_chemin_relatif(fichier)}:{noeud.lineno} {alias.name}")
-            elif (
-                isinstance(noeud, ast.ImportFrom)
-                and noeud.module
-                and noeud.module.split(".")[0] in interdits
-            ):
-                fautes.append(f"{_chemin_relatif(fichier)}:{noeud.lineno} {noeud.module}")
-
-    assert not fautes, "La couche comportement touche au transport :\n" + "\n".join(fautes)
+    for paquet in NOYAU_SANS_SYSTEME:
+        for fichier in sorted((RACINE / paquet).rglob("*.py")):
+            arbre = ast.parse(fichier.read_text(encoding="utf-8"), filename=str(fichier))
+            for ligne, module in _imports(arbre):
+                if module.split(".")[0] in interdits:
+                    fautes.append(f"{_chemin_relatif(fichier)}:{ligne} {module}")
+    assert not fautes, "Le noyau fait un appel systeme :\n" + "\n".join(fautes)
 
 
 def _imports(arbre: ast.AST) -> list[tuple[int, str]]:
@@ -115,9 +110,84 @@ CONTRATS_TRANSPORT = {
     "insta_sender.transport.appareil",
     "insta_sender.transport.fabrique",
 }
-# Les couches qui ne doivent jamais savoir sur quelle plateforme elles tournent.
-COUCHES_NEUTRES = ("action", "perception", "geste", "orchestration")
+# Les paquets qui ne doivent jamais savoir sur quelle plateforme ils tournent.
+# `action` et `orchestration` s'y ajouteront quand ils existeront.
+COUCHES_NEUTRES = (
+    "comportement",
+    "compte",
+    "contenu",
+    "geste",
+    "perception",
+    "persistance",
+    "scenario",
+    "simulation",
+)
 NOMS_DE_PLATEFORME = ("iremotech", "aliremote", "geelark")
+EXCEPTIONS_NOMS = {
+    "scenario/schema.py": "2026-11-10 : la facturation du fichier de regles est encore celle "
+    "d'iRemotech ; disparait avec le chantier cout en credits ALI",
+    "simulation/rapport_simulation.py": "2026-11-10 : le rapport titre son cout sur le modele "
+    "iRemotech ; disparait avec le chantier cout en credits ALI",
+}
+"""Fichiers neutres qui nomment encore une plateforme, avec leur date et leur fin."""
+
+# ---------------------------------------------------------------------------
+# La matrice des couches : qui a le droit d'importer qui, entre paquets.
+# ---------------------------------------------------------------------------
+
+DEPENDANCES: dict[str, frozenset[str]] = {
+    "configuration": frozenset(),
+    "comportement": frozenset({"configuration"}),
+    "transport": frozenset(),
+    "geste": frozenset({"transport", "configuration"}),
+    "perception": frozenset({"transport", "configuration"}),
+    "scenario": frozenset({"comportement", "configuration"}),
+    "compte": frozenset({"scenario", "comportement", "configuration"}),
+    "contenu": frozenset({"compte", "scenario", "comportement", "configuration"}),
+    "persistance": frozenset({"compte", "scenario", "comportement", "configuration"}),
+    "simulation": frozenset(
+        {
+            "contenu",
+            "compte",
+            "scenario",
+            "comportement",
+            "perception",
+            "transport",
+            "configuration",
+        }
+    ),
+    "interface": frozenset(
+        {
+            "simulation",
+            "persistance",
+            "contenu",
+            "compte",
+            "scenario",
+            "comportement",
+            "perception",
+            "geste",
+            "transport",
+            "configuration",
+        }
+    ),
+}
+"""Les paquets d'`insta_sender` et ceux qu'ils peuvent importer directement.
+
+Lue de haut en bas : `interface` est la racine de composition et voit tout ;
+`simulation` deroule les journees ; `compte`, `contenu` et `persistance` portent
+ce qui survit d'un jour a l'autre ; `scenario` et `comportement` sont le modele
+statistique ; `perception` et `geste` parlent a un `Appareil` par ses seuls
+contrats ; `transport` ne connait que lui-meme ; `configuration` est
+l'infrastructure transverse (parametres, journal, fichiers). Hors de `transport`
+et d'`interface`, « transport » veut dire ses contrats seulement : le test des
+contrats y veille. Documentee en section 2 de `conception/architecture.md`.
+"""
+
+EXCEPTIONS_DEPENDANCES = {
+    ("perception/perception.py", "comportement"): "2026-11-10 : le contrat `Perception` "
+    "recoit un `Aleatoire`, taille pour le simulateur ; disparait avec le port `Executant`",
+}
+"""Imports hors matrice toleres, par (fichier, paquet importe), avec leur date et leur fin."""
 
 
 def test_seuls_les_adaptateurs_de_plateforme_parlent_au_reseau() -> None:
@@ -142,14 +212,13 @@ def test_seuls_les_adaptateurs_de_plateforme_parlent_au_reseau() -> None:
 def test_hors_du_transport_on_n_importe_que_ses_contrats() -> None:
     """Le metier ne connait ni le rejeu, ni les profils, ni un adaptateur.
 
-    Seule l'interface, racine de composition, et la simulation, qui imite une
-    plateforme, peuvent choisir une implementation ; les autres recoivent un
-    `Appareil` deja construit.
+    Seule l'interface, racine de composition, peut choisir une implementation ;
+    les autres, simulation comprise, recoivent un `Appareil` deja construit.
     """
     fautes: list[str] = []
     for fichier in _fichiers_python():
         relatif = _chemin_relatif(fichier)
-        if relatif.split("/")[0] in {"transport", "interface", "simulation"}:
+        if relatif.split("/")[0] in {"transport", "interface"}:
             continue
         arbre = ast.parse(fichier.read_text(encoding="utf-8"))
         for ligne, module in _imports(arbre):
@@ -167,8 +236,11 @@ def test_les_couches_neutres_ne_nomment_aucune_plateforme() -> None:
     ce que les capacites declarees remplacent.
     """
     fautes: list[str] = []
+    servies: set[str] = set()
     for couche in COUCHES_NEUTRES:
+        assert (RACINE / couche).is_dir(), f"couche neutre inexistante : {couche}"
         for fichier in sorted((RACINE / couche).rglob("*.py")):
+            relatif = _chemin_relatif(fichier)
             arbre = ast.parse(fichier.read_text(encoding="utf-8"))
             docstrings = {
                 id(noeud.body[0].value)
@@ -189,8 +261,69 @@ def test_les_couches_neutres_ne_nomment_aucune_plateforme() -> None:
                 elif isinstance(noeud, ast.Attribute):
                     texte = noeud.attr
                 if texte and any(nom in texte.lower() for nom in NOMS_DE_PLATEFORME):
-                    fautes.append(f"{_chemin_relatif(fichier)}:{noeud.lineno} {texte!r}")
+                    if relatif in EXCEPTIONS_NOMS:
+                        servies.add(relatif)
+                        continue
+                    fautes.append(f"{relatif}:{noeud.lineno} {texte!r}")
     assert not fautes, "Une couche neutre nomme une plateforme :\n" + "\n".join(fautes)
+    perimees = set(EXCEPTIONS_NOMS) - servies
+    assert not perimees, f"Exceptions qui ne servent plus, a retirer : {sorted(perimees)}"
+
+
+def _paquets() -> set[str]:
+    return {
+        dossier.name
+        for dossier in RACINE.iterdir()
+        if dossier.is_dir() and (dossier / "__init__.py").exists()
+    }
+
+
+def test_la_matrice_couvre_exactement_les_paquets() -> None:
+    """Un paquet ajoute ou supprime oblige a decider de sa place dans les couches."""
+    assert set(DEPENDANCES) == _paquets()
+    for paquet, cibles in DEPENDANCES.items():
+        assert paquet not in cibles, paquet
+        assert cibles <= set(DEPENDANCES), (paquet, cibles - set(DEPENDANCES))
+
+
+def test_la_matrice_est_sans_cycle() -> None:
+    """Les dependances descendent : aucun paquet ne se retrouve en dessous de lui-meme."""
+    restants = dict(DEPENDANCES)
+    while restants:
+        feuilles = [p for p, cibles in restants.items() if not cibles & set(restants)]
+        assert feuilles, f"cycle entre : {sorted(restants)}"
+        for feuille in feuilles:
+            del restants[feuille]
+
+
+def test_les_imports_suivent_la_matrice() -> None:
+    """Chaque import d'un autre paquet d'`insta_sender` est autorise par la matrice.
+
+    Les imports differes, dans une fonction, comptent comme les autres : un import
+    cache dans un corps de fonction reste une dependance.
+    """
+    fautes: list[str] = []
+    servies: set[tuple[str, str]] = set()
+    for fichier in _fichiers_python():
+        relatif = _chemin_relatif(fichier)
+        if "/" not in relatif:
+            continue  # le `__init__` racine
+        paquet = relatif.split("/")[0]
+        arbre = ast.parse(fichier.read_text(encoding="utf-8"))
+        for ligne, module in _imports(arbre):
+            parties = module.split(".")
+            if parties[0] != "insta_sender" or len(parties) < 2:
+                continue
+            cible = parties[1]
+            if cible == paquet or cible in DEPENDANCES[paquet]:
+                continue
+            if (relatif, cible) in EXCEPTIONS_DEPENDANCES:
+                servies.add((relatif, cible))
+                continue
+            fautes.append(f"{relatif}:{ligne} {paquet} -> {module}")
+    assert not fautes, "Import hors de la matrice des couches :\n" + "\n".join(fautes)
+    perimees = set(EXCEPTIONS_DEPENDANCES) - servies
+    assert not perimees, f"Exceptions qui ne servent plus, a retirer : {sorted(perimees)}"
 
 
 def test_tout_module_porte_une_docstring() -> None:

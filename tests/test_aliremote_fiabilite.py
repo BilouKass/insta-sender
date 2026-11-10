@@ -1,0 +1,151 @@
+"""Ce que l'adaptateur ALI fait quand le reseau ou le serveur flanche.
+
+Chantier fiabilite du 2026-11-10 : aucune panne ne doit passer en silence. Une
+coupure reseau sur une action est ambigue (le telephone a peut-etre agi) : elle
+n'est reprise que si la plateforme garantit qu'un rejeu ne fait rien deux fois,
+et remonte sinon avec `effet_incertain`.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+import httpx
+import pytest
+
+from insta_sender.interface.operations import STATUT_HTTP, traduire_erreur
+from insta_sender.transport import erreurs
+from insta_sender.transport.aliremote import PlateformeAli, depuis_options
+from insta_sender.transport.erreurs import (
+    ErreurPlateforme,
+    LimiteDebit,
+    PlateformeInjoignable,
+)
+from insta_sender.transport.modeles import Tap
+from tests.aliremote_simule import CLE, Panne, ServeurAli
+
+IDENTIFIANT = "ph_simule_01"
+
+
+@pytest.fixture
+def serveur() -> ServeurAli:
+    return ServeurAli()
+
+
+def _plateforme(serveur: ServeurAli) -> PlateformeAli:
+    plateforme = depuis_options(
+        cle=CLE,
+        url="https://api.simule/api/v1",
+        temps_reel=False,
+        transport=serveur.transport(),
+        fabrique_ws=serveur.fabrique_ws,
+    )
+    plateforme.client.attendre = lambda _s: None
+    return plateforme
+
+
+def _requetes(serveur: ServeurAli, methode: str, suffixe: str) -> list[httpx.Request]:
+    return [
+        r for r in serveur.requetes if r.method == methode and r.url.path.endswith(suffixe)
+    ]
+
+
+# -- coupures reseau -------------------------------------------------------------
+
+
+def test_une_coupure_sur_une_action_est_reprise_avec_la_meme_cle(serveur: ServeurAli) -> None:
+    appareil = _plateforme(serveur).appareil(IDENTIFIANT)
+    serveur.injecter(Panne("POST", "/actions", 0, "", coupure=httpx.ReadTimeout))
+    appareil.executer(Tap(10, 10))
+    envois = _requetes(serveur, "POST", "/actions")
+    assert len(envois) == 2
+    assert len({r.headers["Idempotency-Key"] for r in envois}) == 1
+
+
+def test_deux_coupures_sur_une_action_remontent_avec_effet_incertain(
+    serveur: ServeurAli,
+) -> None:
+    appareil = _plateforme(serveur).appareil(IDENTIFIANT)
+    serveur.injecter(Panne("POST", "/actions", 0, "", coupure=httpx.ReadTimeout, fois=2))
+    with pytest.raises(PlateformeInjoignable) as erreur:
+        appareil.executer(Tap(10, 10))
+    assert erreur.value.effet_incertain is True
+    assert erreur.value.code == "plateforme.injoignable"
+
+
+def test_une_coupure_sur_un_appel_non_idempotent_n_est_jamais_reprise(
+    serveur: ServeurAli,
+) -> None:
+    client = _plateforme(serveur).client
+    serveur.injecter(Panne("POST", "/live", 0, "", coupure=httpx.ConnectError))
+    with pytest.raises(PlateformeInjoignable) as erreur:
+        client.requete("POST", f"/devices/{IDENTIFIANT}/live", json={"control": True})
+    assert erreur.value.effet_incertain is True
+    assert len(_requetes(serveur, "POST", "/live")) == 1
+
+
+def test_une_lecture_coupee_est_reprise_une_fois_puis_remonte_sans_effet(
+    serveur: ServeurAli,
+) -> None:
+    client = _plateforme(serveur).client
+    serveur.injecter(Panne("GET", "/usage", 0, "", coupure=httpx.ConnectError))
+    assert "price" in client.lire("/usage")
+    serveur.injecter(Panne("GET", "/usage", 0, "", coupure=httpx.ConnectError, fois=2))
+    with pytest.raises(PlateformeInjoignable) as erreur:
+        client.lire("/usage")
+    assert erreur.value.effet_incertain is False
+
+
+# -- reponses anormales ----------------------------------------------------------
+
+
+def test_un_5xx_sans_code_connu_est_injoignable(serveur: ServeurAli) -> None:
+    appareil = _plateforme(serveur).appareil(IDENTIFIANT)
+    serveur.injecter(Panne("POST", "/actions", 502, "bad_gateway"))
+    with pytest.raises(PlateformeInjoignable) as erreur:
+        appareil.executer(Tap(10, 10))
+    assert erreur.value.effet_incertain is True
+    assert erreur.value.code_plateforme == "bad_gateway"
+
+
+def test_une_redirection_n_est_pas_un_succes(serveur: ServeurAli) -> None:
+    appareil = _plateforme(serveur).appareil(IDENTIFIANT)
+    serveur.injecter(Panne("POST", "/actions", 302, "moved"))
+    with pytest.raises(ErreurPlateforme):
+        appareil.executer(Tap(10, 10))
+
+
+def test_un_retry_after_trop_long_remonte_sans_attendre(serveur: ServeurAli) -> None:
+    plateforme = _plateforme(serveur)
+    attentes: list[float] = []
+    plateforme.client.attendre = attentes.append
+    appareil = plateforme.appareil(IDENTIFIANT)
+    serveur.injecter(Panne("POST", "/actions", 429, "rate_limited", retry_after=3600))
+    with pytest.raises(LimiteDebit) as erreur:
+        appareil.executer(Tap(10, 10))
+    assert attentes == []
+    assert erreur.value.reessayer_dans_s == 3600
+
+
+# -- ce que l'interface en garde -------------------------------------------------
+
+
+def test_l_echec_garde_le_code_d_origine_et_le_delai() -> None:
+    echec = traduire_erreur(
+        LimiteDebit("trop vite", reessayer_dans_s=2.0, code_plateforme="rate_limited")
+    )
+    assert echec.erreurs[0]["code"] == "plateforme.limite_debit"
+    assert echec.donnees == {"code_plateforme": "rate_limited", "reessayer_dans_s": 2.0}
+    echec = traduire_erreur(PlateformeInjoignable("coupure", effet_incertain=True))
+    assert echec.donnees == {"effet_incertain": True}
+    assert echec.statut_http == 504
+
+
+def test_chaque_erreur_de_plateforme_a_un_statut_http() -> None:
+    classes: list[Any] = [
+        c
+        for c in vars(erreurs).values()
+        if isinstance(c, type) and issubclass(c, ErreurPlateforme)
+    ]
+    manquants = {c.code for c in classes} - set(STATUT_HTTP)
+    assert not manquants, manquants

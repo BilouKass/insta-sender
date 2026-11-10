@@ -106,6 +106,11 @@ Les téléphones (section 9 bis) ajoutent les codes de la plateforme :
 | `appareil.diffusion_coupee` | 503 | l'écran n'est plus recopié vers la plateforme |
 | `plateforme.indisponible` | 503 | plateforme inconnue, ou adaptateur pas encore écrit |
 | `appareil.sans_reponse` | 504 | le téléphone n'a pas répondu à temps ; rien n'a été fait |
+| `appareil.canal_perdu` | 503 | le canal temps réel du pointeur est tombé ; rouvrir, ou rester sur le REST |
+| `plateforme.injoignable` | 504 | aucune réponse exploitable de la plateforme ; si `donnees.effet_incertain` vaut vrai, le téléphone a peut-être agi : relire l'écran avant de rejouer |
+
+Pour toute erreur de plateforme, `donnees` porte ce qui aide à réagir, quand il est connu :
+`code_plateforme` (le code d'origine), `reessayer_dans_s` (le délai annoncé) et `effet_incertain`.
 
 Une autre erreur HTTP du serveur sort en `api.http` avec son statut.
 

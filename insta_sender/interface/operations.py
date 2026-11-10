@@ -119,6 +119,8 @@ STATUT_HTTP: dict[str, int] = {
     "appareil.hors_ligne": 503,
     "appareil.diffusion_coupee": 503,
     "appareil.sans_reponse": 504,
+    "appareil.canal_perdu": 503,
+    "plateforme.injoignable": 504,
     "primitive.non_supportee": 422,
     "plateforme.limite_debit": 429,
     "plateforme.forfait_epuise": 429,
@@ -163,6 +165,19 @@ def _une_erreur(code: str, message: str, donnees: Any = None) -> Echec:
     return Echec([{"code": code, "message": message}], donnees)
 
 
+def _donnees_plateforme(erreur: ErreurPlateforme) -> dict[str, Any]:
+    """Ce qu'un appelant doit savoir pour reagir : code d'origine, delai, effet incertain."""
+    donnees: dict[str, Any] = {}
+    if erreur.code_plateforme is not None:
+        donnees["code_plateforme"] = erreur.code_plateforme
+    if erreur.reessayer_dans_s is not None:
+        donnees["reessayer_dans_s"] = erreur.reessayer_dans_s
+    effet_incertain = getattr(erreur, "effet_incertain", None)
+    if effet_incertain is not None:
+        donnees["effet_incertain"] = effet_incertain
+    return donnees
+
+
 def champs_fautifs(erreur: ValidationError) -> list[dict[str, str]]:
     """Nomme les champs fautifs sans jamais recopier une valeur lue.
 
@@ -198,7 +213,7 @@ def traduire_erreur(erreur: BaseException) -> Echec:
     if isinstance(erreur, ErreurEdition):
         return _une_erreur(erreur.code, erreur.message)
     if isinstance(erreur, ErreurPlateforme):
-        return _une_erreur(erreur.code, erreur.message)
+        return _une_erreur(erreur.code, erreur.message, _donnees_plateforme(erreur) or None)
     if isinstance(erreur, ErreurRegles):
         lignes = [ligne.strip(" -") for ligne in str(erreur).splitlines() if ligne.strip(" -")]
         if lignes and lignes[0].startswith("Validation semantique"):

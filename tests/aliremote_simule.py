@@ -76,6 +76,8 @@ class Panne:
     code: str
     retry_after: float | None = None
     fois: int = 1
+    coupure: type[httpx.TransportError] | None = None
+    """Si posee, la requete ne recoit aucune reponse : cette exception est levee."""
 
 
 class FausseConnexion:
@@ -206,6 +208,8 @@ class ServeurAli:
                 and chemin.endswith(panne.suffixe)
             ):
                 panne.fois -= 1
+                if panne.coupure is not None:
+                    raise panne.coupure("coupure simulee", request=requete)
                 return self._probleme(panne.statut, panne.code, retry_after=panne.retry_after)
         if chemin == "/devices":
             return self._lister(requete)

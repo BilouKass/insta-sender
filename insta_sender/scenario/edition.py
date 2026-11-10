@@ -45,8 +45,8 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, ValidationError, model_validator
 from ruamel.yaml import YAML
 
+from insta_sender.configuration.fichiers import ecrire_atomiquement
 from insta_sender.configuration.journalisation import journal
-from insta_sender.persistance.fichiers import ecrire_atomiquement
 from insta_sender.scenario.chargeur import (
     index_element,
     morceaux_de,

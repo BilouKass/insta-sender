@@ -30,8 +30,8 @@ from datetime import date
 from pathlib import Path
 from typing import Any, Protocol
 
+from insta_sender.configuration.fichiers import ErreurPersistance, ecrire_atomiquement
 from insta_sender.contenu.publicateur import IssuePublication, ResultatPublication
-from insta_sender.persistance.fichiers import ErreurPersistance, ecrire_atomiquement
 from insta_sender.scenario.schema import TypePublication
 
 

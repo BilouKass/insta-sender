@@ -12,10 +12,10 @@ from pathlib import Path
 
 import pytest
 
+from insta_sender.configuration.fichiers import ErreurPersistance, ecrire_atomiquement
 from insta_sender.contenu.registre import RegistreFichier
 from insta_sender.interface.operations import traduire_erreur
 from insta_sender.persistance.depot import DepotFichiers
-from insta_sender.persistance.fichiers import ErreurPersistance, ecrire_atomiquement
 
 
 def test_l_ecriture_remplace_le_fichier_sans_laisser_de_temporaire(tmp_path: Path) -> None:

@@ -25,10 +25,10 @@ from typing import Any
 
 from pydantic import ValidationError
 
+from insta_sender.configuration.fichiers import ErreurPersistance, ecrire_atomiquement
 from insta_sender.configuration.journalisation import configurer_journal, journal
 from insta_sender.configuration.parametres import Parametres, charger_parametres, fichier_env
 from insta_sender.persistance.depot import DepotComptes, DepotFichiers
-from insta_sender.persistance.fichiers import ErreurPersistance, ecrire_atomiquement
 from insta_sender.scenario import edition
 from insta_sender.scenario.chargeur import (
     charger_regles,

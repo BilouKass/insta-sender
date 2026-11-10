@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import Protocol
 
 from insta_sender.compte.etat import EtatCompte, nouvel_etat
-from insta_sender.persistance.fichiers import ErreurPersistance, ecrire_atomiquement
+from insta_sender.configuration.fichiers import ErreurPersistance, ecrire_atomiquement
 from insta_sender.scenario.schema import ReglesWarmup
 
 

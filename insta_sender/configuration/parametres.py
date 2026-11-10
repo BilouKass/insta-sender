@@ -15,7 +15,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Literal
 
-from pydantic import Field, SecretStr, field_validator
+from pydantic import AliasChoices, Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 RACINE = Path(__file__).resolve().parent.parent.parent
@@ -30,6 +30,8 @@ class Parametres(BaseSettings):
         env_file=RACINE / ".env",
         env_file_encoding="utf-8",
         extra="ignore",
+        # Un champ a alias se passe aussi par son nom : Parametres(aliremote_cle=...).
+        populate_by_name=True,
     )
 
     dossier_donnees: Path = Field(
@@ -51,6 +53,9 @@ class Parametres(BaseSettings):
     )
     aliremote_cle: SecretStr | None = Field(
         default=None,
+        # Deux noms lus : celui du projet d'abord, puis celui que Baptiste a pose
+        # dans .env le 2026-11-10.
+        validation_alias=AliasChoices("INSTA_ALIREMOTE_CLE", "ALIREMOTE_APIKEY"),
         description="cle d'API ALI Remote, ali_live_<id>_<secret>, a garder dans .env",
     )
     aliremote_url: str = Field(

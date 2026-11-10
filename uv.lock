@@ -469,7 +469,7 @@ requires-dist = [
     { name = "tenacity", specifier = ">=8.3" },
     { name = "typer", specifier = ">=0.12" },
     { name = "uvicorn", marker = "extra == 'api'", specifier = ">=0.30" },
-    { name = "websockets", marker = "extra == 'appareil'", specifier = ">=12.0" },
+    { name = "websockets", marker = "extra == 'appareil'", specifier = ">=17.0" },
 ]
 provides-extras = ["appareil", "rapport", "api"]
 

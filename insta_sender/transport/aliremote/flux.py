@@ -49,10 +49,16 @@ FabriqueWS = Callable[[str, dict[str, str]], ConnexionWS]
 
 
 def connexion_websockets(url: str, entetes: dict[str, str]) -> ConnexionWS:
-    """La connexion de production, par le client synchrone de `websockets`."""
+    """La connexion de production, par le client synchrone de `websockets`.
+
+    `legacy=True` : depuis la version 17, `connect` attend d'etre employe en
+    gestionnaire de contexte. Ici la connexion vit plus longtemps que l'appel, et
+    c'est `FluxAli.fermer` ou `CanalLiveAli.fermer` qui la ferme ; c'est l'usage
+    que la bibliotheque documente pour ce cas.
+    """
     from websockets.sync.client import connect
 
-    return connect(url, additional_headers=entetes, max_size=None, open_timeout=20)
+    return connect(url, additional_headers=entetes, max_size=None, open_timeout=20, legacy=True)
 
 
 class FluxAli:

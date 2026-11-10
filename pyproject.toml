@@ -17,7 +17,7 @@ dependencies = [
 [project.optional-dependencies]
 # Ajoutees avec le paquet transport, chantier C0 : flux JPEG et canal de
 # controle WebSocket d'iRemotech, decodage des captures.
-appareil = ["websockets>=12.0", "pillow>=10.0"]
+appareil = ["websockets>=17.0", "pillow>=10.0"]
 rapport = [
     "matplotlib>=3.9",
 ]

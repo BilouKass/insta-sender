@@ -28,6 +28,7 @@ from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, replace
 from datetime import date, timedelta
 
+from insta_sender.action.executant import Executant
 from insta_sender.comportement.aleatoire import Aleatoire, graine_session
 from insta_sender.compte.etat import EtatCompte, nouvel_etat
 from insta_sender.contenu.moulinette import MediaPret
@@ -136,6 +137,7 @@ def derouler_journee(
     numero: int,
     date_jour: date,
     contenu: ChaineContenu | None = None,
+    executant: Executant | None = None,
 ) -> JourneeSimulee:
     """Deroule un jour du protocole pour un compte, et met son etat a jour.
 
@@ -217,6 +219,7 @@ def derouler_journee(
             Aleatoire(graine_session(etat.graine, date_jour.isoformat(), session.index + 1)),
             quotas,
             ajustements,
+            executant=executant,
         )
         # Publier passe avant la duree prevue : la session porte son allongement.
         jouee = replace(

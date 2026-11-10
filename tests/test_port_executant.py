@@ -9,17 +9,23 @@ from __future__ import annotations
 
 import inspect
 from dataclasses import fields
+from datetime import date, timedelta
 
 from insta_sender.action.executant import (
     DemandeAction,
     IssueAction,
     ResultatAction,
+    SessionInterrompue,
 )
 from insta_sender.action.simule import ExecutantSimule
 from insta_sender.comportement.aleatoire import Aleatoire
+from insta_sender.compte.etat import EtatCompte, nouvel_etat
 from insta_sender.perception.perception import CaracteristiquesContenu, Perception
 from insta_sender.scenario.expressions import VARIABLES_CONNUES
-from insta_sender.simulation.moteur import PerceptionSimulee
+from insta_sender.scenario.schema import ReglesWarmup
+from insta_sender.simulation.cout import estimer_cout
+from insta_sender.simulation.moteur import ISSUES_ENVOYEES, Issue, PerceptionSimulee
+from insta_sender.simulation.parcours import JourneeSimulee, derouler_journee
 
 # -- le port ---------------------------------------------------------------------
 
@@ -30,6 +36,92 @@ def test_l_executant_simule_rend_la_duree_prevue_au_bit_pres() -> None:
     resultat = executant.executer(DemandeAction("aimer_contenu", duree, "tap"))
     assert resultat == ResultatAction(IssueAction.FAITE, duree)
     assert executant.attendre(duree) == duree
+
+
+# -- le moteur passe par le port -------------------------------------------------
+
+DEBUT = date(2026, 9, 12)
+
+
+class FauxExecutant:
+    """Un executant dont on choisit l'issue par action, et qui sait interrompre."""
+
+    def __init__(
+        self,
+        issues: dict[str, IssueAction] | None = None,
+        interrompre_au: int | None = None,
+    ) -> None:
+        self.issues = issues or {}
+        self.interrompre_au = interrompre_au
+        self.appels = 0
+
+    def executer(self, demande: DemandeAction) -> ResultatAction:
+        self.appels += 1
+        if self.appels == self.interrompre_au:
+            raise SessionInterrompue("quelqu'un a pris la main")
+        issue = self.issues.get(demande.nom, IssueAction.FAITE)
+        return ResultatAction(issue, demande.duree_prevue_s)
+
+    def attendre(self, secondes: float) -> float:
+        return secondes
+
+
+def _journee(
+    regles: ReglesWarmup, numero: int, executant: FauxExecutant | None = None
+) -> tuple[JourneeSimulee, EtatCompte]:
+    etat = nouvel_etat(regles, "port_01")
+    journee = derouler_journee(
+        regles, etat, numero, DEBUT + timedelta(days=numero), executant=executant
+    )
+    return journee, etat
+
+
+def _issues(journee: JourneeSimulee, libelle: str) -> list[Issue]:
+    return [e.issue for e in journee.evenements() if e.libelle == libelle]
+
+
+def test_une_action_echouee_ne_consomme_pas_son_quota(regles: ReglesWarmup) -> None:
+    temoin, _ = _journee(regles, 7)
+    assert Issue.FAITE in _issues(temoin, "aimer_contenu"), "le jour 7 doit aimer"
+    journee, etat = _journee(regles, 7, FauxExecutant({"aimer_contenu": IssueAction.ECHOUEE}))
+    envoyees = [i for i in _issues(journee, "aimer_contenu") if i in ISSUES_ENVOYEES]
+    assert envoyees and set(envoyees) == {Issue.ECHOUEE}
+    assert not etat.quotas.horodatages.get("likes_jour")
+
+
+def test_une_action_incertaine_compte_comme_faite_pour_le_quota(regles: ReglesWarmup) -> None:
+    executant = FauxExecutant({"aimer_contenu": IssueAction.INCERTAINE})
+    journee, etat = _journee(regles, 7, executant)
+    incertaines = _issues(journee, "aimer_contenu").count(Issue.INCERTAINE)
+    assert incertaines > 0
+    assert len(etat.quotas.horodatages.get("likes_jour", [])) == incertaines
+
+
+def test_une_interruption_arrete_la_session_et_le_dit(regles: ReglesWarmup) -> None:
+    journee, _ = _journee(regles, 7, FauxExecutant(interrompre_au=5))
+    interrompues = [
+        s for s in journee.sessions if any(e.issue is Issue.INTERROMPUE for e in s.journal)
+    ]
+    assert len(interrompues) == 1
+    apres = interrompues[0].journal[
+        [e.issue for e in interrompues[0].journal].index(Issue.INTERROMPUE) + 1 :
+    ]
+    assert all(e.issue is Issue.NON_EMISE for e in apres)
+    assert len(journee.sessions) > 1, "les sessions suivantes ont lieu"
+
+
+def test_une_publication_echouee_n_est_pas_emise(regles: ReglesWarmup) -> None:
+    temoin, _ = _journee(regles, 3)
+    assert Issue.FAITE in _issues(temoin, "publier_post"), "le jour 3 publie un post"
+    journee, _ = _journee(regles, 3, FauxExecutant({"publier_post": IssueAction.ECHOUEE}))
+    envoyees = [i for i in _issues(journee, "publier_post") if i in ISSUES_ENVOYEES]
+    assert envoyees and set(envoyees) == {Issue.ECHOUEE}
+
+
+def test_une_action_echouee_est_quand_meme_facturee(regles: ReglesWarmup) -> None:
+    journee, _ = _journee(regles, 7, FauxExecutant({"aimer_contenu": IssueAction.ECHOUEE}))
+    envoyees = sum(e.issue in ISSUES_ENVOYEES for s in journee.sessions for e in s.journal)
+    assert estimer_cout(journee, regles.facturation).actions == envoyees
 
 
 # -- perception typee ------------------------------------------------------------

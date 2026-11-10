@@ -28,7 +28,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 
 from insta_sender.scenario.schema import Facturation
-from insta_sender.simulation.moteur import Issue
+from insta_sender.simulation.moteur import ISSUES_ENVOYEES
 from insta_sender.simulation.parcours import JourneeSimulee
 
 
@@ -96,7 +96,8 @@ def estimer_cout(journee: JourneeSimulee, facturation: Facturation) -> CoutJourn
     depassement = 0.0
     actions = 0
     for simulee in journee.sessions:
-        faits = [e for e in simulee.journal if e.issue is Issue.FAITE]
+        # Une action echouee ou incertaine est partie : elle s'est payee.
+        faits = [e for e in simulee.journal if e.issue in ISSUES_ENVOYEES]
         actions += len(faits)
         fin_reelle = max(
             (e.minute + e.duree_s / 60.0 for e in faits if e.temps_consomme),

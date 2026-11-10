@@ -267,3 +267,18 @@ tr.cliquable:hover, tr.choisi { background: var(--surface-2); }
 .histogramme rect { fill: var(--accent); }
 .histogramme text { fill: var(--discret); font-size: 11px; font-family: var(--police); }
 .histogramme line { stroke: var(--bordure); }
+
+/* Telephones : l'ecran a gauche, les commandes a droite. */
+.telephone-poste { display: grid; grid-template-columns: minmax(0, 340px) minmax(0, 1fr); gap: 1.5rem; align-items: start; margin-top: 0.75rem; }
+@media (max-width: 900px) { .telephone-poste { grid-template-columns: minmax(0, 1fr); } }
+.telephone-ecran-cadre {
+  position: relative; display: grid; place-items: center;
+  width: 100%; max-width: 340px; aspect-ratio: 750 / 1334;
+  padding: 10px; border-radius: 26px; background: #0b0d12; border: 1px solid var(--bordure);
+}
+#telephone-ecran { width: 100%; height: 100%; object-fit: contain; border-radius: 16px; touch-action: none; user-select: none; }
+#telephone-ecran.pilotable { cursor: crosshair; outline: 2px solid var(--alerte); outline-offset: 2px; }
+#telephone-ecran-vide { margin: 0; padding: 1rem; color: #98a2b3; text-align: center; font-size: 0.9rem; }
+.telephone-commandes { display: grid; gap: 0.4rem; min-width: 0; }
+.telephone-commandes h3 { margin-top: 0.75rem; }
+#telephone-texte input { flex: 1; min-width: 0; }

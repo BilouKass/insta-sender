@@ -244,10 +244,13 @@ const chargeurs = {
     remplirProfils();
     await chargerSimulations();
   },
+  telephones: chargerTelephones,
   journal: rendreJournal,
 };
 
 function ouvrirOnglet(nom) {
+  // Un flux regarde coute meme onglet cache : on le coupe en quittant l'onglet.
+  if (nom !== "telephones") arreterFlux();
   document.querySelectorAll("[role=tab]").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.onglet === nom)));
   document.querySelectorAll("[role=tabpanel]").forEach((p) => (p.hidden = p.id !== `onglet-${nom}`));
   const chargeur = chargeurs[nom];
@@ -1098,6 +1101,211 @@ function histogramme(h, nom) {
 // Demarrage
 // ---------------------------------------------------------------------------
 
+// ---------------------------------------------------------------------------
+// Telephones : flux relaye par le serveur, prise de main, actions
+// ---------------------------------------------------------------------------
+
+const telephone = {
+  identifiant: null,
+  plateforme: null,
+  mainPrise: false,
+  fluxMax: 600,     // secondes, lues dans GET /appareils/{identifiant}
+  fluxDebut: null,
+  minuterie: null,
+  appui: null,      // le poser en cours, pour distinguer tap, appui long et balayage
+  dernierDefilement: 0,
+};
+
+function activerPilotage() {
+  document.querySelectorAll("#onglet-telephones .pilotage").forEach((b) => (b.disabled = !telephone.mainPrise));
+  $("#telephone-ecran").classList.toggle("pilotable", telephone.mainPrise);
+}
+
+async function chargerTelephones() {
+  const r = await api("GET", "/appareils");
+  const choix = $("#telephone-choix");
+  if (!r.ok) {
+    remplir($("#telephone-resultat"), messageErreurs(r));
+    return;
+  }
+  const avant = choix.value;
+  remplir(
+    choix,
+    r.donnees.map((t) => el("option", { value: t.identifiant }, `${t.nom}${t.en_ligne ? "" : " (hors ligne)"}`)),
+  );
+  if (avant && r.donnees.some((t) => t.identifiant === avant)) choix.value = avant;
+  telephone.identifiant = choix.value || null;
+  telephone.plateforme = r.donnees.length ? r.donnees[0].plateforme : null;
+  remplir(
+    $("#telephone-avertissement"),
+    telephone.plateforme === "rejeu"
+      ? message("succes", "Rejeu : écran synthétique, aucun téléphone touché, aucun crédit dépensé.")
+      : message("alerte", "Ces téléphones portent des comptes Instagram réels. Le flux coûte 20 crédits par minute, une capture 10, une action 2. Chaque action passe au journal du serveur."),
+  );
+  if (telephone.identifiant) await decrireTelephone();
+}
+
+async function decrireTelephone() {
+  if (!telephone.identifiant) return;
+  const r = await api("GET", "/appareils/{identifiant}", { params: { identifiant: telephone.identifiant } });
+  if (!r.ok) {
+    remplir($("#telephone-detail"), messageErreurs(r));
+    return;
+  }
+  const d = r.donnees;
+  const tenu = { libre: "libre", nous: "tenu par ce serveur", personne: "tenu par une personne", automate: "tenu par une automatisation" };
+  remplir(
+    $("#telephone-puces"),
+    el("span", { class: `puce ${d.en_ligne ? "succes" : "erreur"}` }, d.en_ligne ? "en ligne" : "hors ligne"),
+    el("span", { class: `puce ${d.diffuse ? "succes" : "alerte"}` }, d.diffuse ? "écran diffusé" : "écran non diffusé"),
+    el("span", { class: `puce ${d.controle === "personne" || d.controle === "automate" ? "alerte" : "info"}` }, tenu[d.controle] || d.controle),
+  );
+  telephone.mainPrise = d.session !== null;
+  telephone.fluxMax = d.flux.duree_max_s;
+  const credits = Object.values(d.consommation.compteurs || {}).reduce((a, b) => a + b, 0);
+  const carte = (libelle, valeur) => el("div", { class: "carte" }, el("div", { class: "libelle" }, libelle), el("div", { class: "valeur" }, valeur));
+  remplir(
+    $("#telephone-detail"),
+    carte("Capture", `${d.capacites.largeur} × ${d.capacites.hauteur}`),
+    carte("Crédits du jour", formaterNombre(credits, 0)),
+    carte("Session", d.session ? `${d.session.etiquette}, rendue dans ${Math.round(d.session.rendue_dans_s)} s sans action` : "aucune"),
+    carte("Flux", d.flux.spectateurs ? `${d.flux.spectateurs} spectateur(s)` : "fermé"),
+  );
+  activerPilotage();
+}
+
+function afficherEcran(source) {
+  const image = $("#telephone-ecran");
+  image.src = source;
+  image.hidden = false;
+  $("#telephone-ecran-vide").hidden = true;
+}
+
+function arreterFlux() {
+  const image = $("#telephone-ecran");
+  if (telephone.minuterie) clearInterval(telephone.minuterie);
+  telephone.minuterie = null;
+  telephone.fluxDebut = null;
+  $("#telephone-minuteur").textContent = "";
+  if (image.src.includes("/flux")) image.src = "data:,";
+}
+
+function regarderFlux() {
+  if (!telephone.identifiant) return;
+  arreterFlux();
+  afficherEcran(`/appareils/${encodeURIComponent(telephone.identifiant)}/flux?t=${Date.now()}`);
+  telephone.fluxDebut = Date.now();
+  telephone.minuterie = setInterval(() => {
+    const reste = Math.max(0, telephone.fluxMax - (Date.now() - telephone.fluxDebut) / 1000);
+    $("#telephone-minuteur").textContent = `flux coupé dans ${Math.floor(reste / 60)} min ${String(Math.floor(reste % 60)).padStart(2, "0")} s`;
+    if (reste <= 0) arreterFlux();
+  }, 1000);
+  setTimeout(decrireTelephone, 1500);
+}
+
+function prendreCapture() {
+  if (!telephone.identifiant) return;
+  arreterFlux();
+  afficherEcran(`/appareils/${encodeURIComponent(telephone.identifiant)}/capture?t=${Date.now()}`);
+}
+
+async function prendreMain(bouton) {
+  if (!telephone.identifiant) return;
+  const r = await avecAttente(bouton, () =>
+    api("POST", "/appareils/{identifiant}/session", { params: { identifiant: telephone.identifiant }, corps: { etiquette: "insta-sender site" } }),
+  );
+  remplir($("#telephone-resultat"), r.ok ? message("succes", "Main prise : l'équipe voit « insta-sender site » sur ce téléphone.") : messageErreurs(r));
+  await decrireTelephone();
+}
+
+async function rendreMain(bouton) {
+  if (!telephone.identifiant) return;
+  const r = await avecAttente(bouton, () => api("DELETE", "/appareils/{identifiant}/session", { params: { identifiant: telephone.identifiant } }));
+  remplir($("#telephone-resultat"), r.ok ? message("succes", "Main rendue.") : messageErreurs(r));
+  await decrireTelephone();
+}
+
+async function agir(action) {
+  if (!telephone.identifiant) return;
+  if (!telephone.mainPrise) {
+    remplir($("#telephone-resultat"), message("alerte", "Prendre la main d'abord."));
+    return;
+  }
+  const r = await api("POST", "/appareils/{identifiant}/actions", { params: { identifiant: telephone.identifiant }, corps: action });
+  if (r.ok) {
+    const accuse = r.donnees.confirme ? "accusée par l'appareil" : "envoyée, non confirmée";
+    remplir($("#telephone-resultat"), message("succes", `${action.type} : ${accuse}. Seule l'image dit si l'écran a changé.`));
+    return;
+  }
+  if (r.erreurs.some((e) => e.code === "appareil.session_requise" || e.code === "appareil.controle_repris")) {
+    telephone.mainPrise = false;
+    activerPilotage();
+  }
+  remplir($("#telephone-resultat"), messageErreurs(r));
+}
+
+// Coordonnees affichees vers pixels de la capture, d'apres la taille reelle de l'image.
+function versCapture(evenement) {
+  const image = $("#telephone-ecran");
+  const cadre = image.getBoundingClientRect();
+  const echelle = Math.min(cadre.width / image.naturalWidth, cadre.height / image.naturalHeight);
+  const decalageX = (cadre.width - image.naturalWidth * echelle) / 2;
+  const decalageY = (cadre.height - image.naturalHeight * echelle) / 2;
+  const x = Math.round((evenement.clientX - cadre.left - decalageX) / echelle);
+  const y = Math.round((evenement.clientY - cadre.top - decalageY) / echelle);
+  return {
+    x: Math.min(image.naturalWidth - 1, Math.max(0, x)),
+    y: Math.min(image.naturalHeight - 1, Math.max(0, y)),
+  };
+}
+
+function brancherEcran() {
+  const image = $("#telephone-ecran");
+  const pret = () => telephone.mainPrise && image.naturalWidth > 0;
+  image.addEventListener("pointerdown", (e) => {
+    if (!pret()) return;
+    e.preventDefault();
+    image.setPointerCapture(e.pointerId);
+    telephone.appui = { ...versCapture(e), instant: performance.now(), clientX: e.clientX, clientY: e.clientY };
+  });
+  image.addEventListener("pointerup", (e) => {
+    const appui = telephone.appui;
+    telephone.appui = null;
+    if (!appui || !pret()) return;
+    const fin = versCapture(e);
+    const distance = Math.hypot(e.clientX - appui.clientX, e.clientY - appui.clientY);
+    const duree = performance.now() - appui.instant;
+    if (distance < 8) {
+      agir(duree > 500
+        ? { type: "appui_long", x: appui.x, y: appui.y, appui_ms: Math.min(10000, Math.round(duree)) }
+        : { type: "tap", x: appui.x, y: appui.y });
+    } else {
+      agir({ type: "balayage", x1: appui.x, y1: appui.y, x2: fin.x, y2: fin.y });
+    }
+  });
+  image.addEventListener("pointercancel", () => (telephone.appui = null));
+  image.addEventListener(
+    "wheel",
+    (e) => {
+      if (!pret()) return;
+      e.preventDefault();
+      const maintenant = performance.now();
+      if (maintenant - telephone.dernierDefilement < 800) return;
+      telephone.dernierDefilement = maintenant;
+      const point = versCapture(e);
+      const dy = Math.max(-600, Math.min(600, Math.round(e.deltaY * 2))) || (e.deltaY > 0 ? 200 : -200);
+      agir({ type: "defilement", x: point.x, y: point.y, dy });
+    },
+    { passive: false },
+  );
+  image.addEventListener("error", () => {
+    if (!image.src.startsWith("data:")) {
+      remplir($("#telephone-resultat"), message("alerte", "Image interrompue : flux coupé, durée maximale atteinte, ou téléphone indisponible."));
+      decrireTelephone();
+    }
+  });
+}
+
 document.addEventListener("DOMContentLoaded", () => {
   document.querySelectorAll("[role=tab]").forEach((b) => b.addEventListener("click", () => ouvrirOnglet(b.dataset.onglet)));
   document.querySelectorAll(".sous-onglets button").forEach((b) => b.addEventListener("click", () => ouvrirVue(b.dataset.vue)));
@@ -1139,6 +1347,23 @@ document.addEventListener("DOMContentLoaded", () => {
   $("#simulation").addEventListener("submit", lancerSimulation);
   $("#simulations-relire").addEventListener("click", chargerSimulations);
   $("#journal-vider").addEventListener("click", () => { etat.journal = []; $("#compteur-journal").textContent = "0"; rendreJournal(); });
+  $("#telephones-relire").addEventListener("click", chargerTelephones);
+  $("#telephone-choix").addEventListener("change", (e) => { arreterFlux(); telephone.identifiant = e.currentTarget.value; decrireTelephone(); });
+  $("#telephone-regarder").addEventListener("click", regarderFlux);
+  $("#telephone-arreter").addEventListener("click", () => { arreterFlux(); setTimeout(decrireTelephone, 1000); });
+  $("#telephone-capture").addEventListener("click", prendreCapture);
+  $("#telephone-prendre").addEventListener("click", (e) => prendreMain(e.currentTarget));
+  $("#telephone-rendre").addEventListener("click", (e) => rendreMain(e.currentTarget));
+  $("#telephone-accueil").addEventListener("click", () => agir({ type: "touche", nom: "accueil" }));
+  $("#telephone-multitache").addEventListener("click", () => agir({ type: "touche", nom: "multitache" }));
+  $("#telephone-recentrer").addEventListener("click", () => agir({ type: "recentrer" }));
+  $("#telephone-texte").addEventListener("submit", (e) => {
+    e.preventDefault();
+    const texte = $("#telephone-texte-valeur").value;
+    if (texte) agir({ type: "texte", texte });
+  });
+  window.addEventListener("beforeunload", arreterFlux);
+  brancherEcran();
 
   rendreExemples();
   rendreLot();

@@ -40,14 +40,16 @@ def parametres(tmp_path: Path, chemin_regles: Path) -> Parametres:
 def test_les_routes_appelees_par_la_page_existent() -> None:
     application = creer_application(construire_contexte, ConfigurationApi())
     application.state.registre.fermer()
+    application.state.telephones.fermer()
     routes = {
         f"{methode} {route.path}"
         for route in application.routes
         if isinstance(route, APIRoute)
         for methode in route.methods
     }
-    appels = set(re.findall(r'api\(\s*"(GET|POST|PUT|PATCH)",\s*"([^"]+)"', SCRIPT))
-    assert len(appels) >= 12
+    appels = set(re.findall(r'api\(\s*"(GET|POST|PUT|PATCH|DELETE)",\s*"([^"]+)"', SCRIPT))
+    assert len(appels) >= 17
+    assert ("DELETE", "/appareils/{identifiant}/session") in appels
     inconnus = sorted(f"{m} {c}" for m, c in appels if f"{m} {c}" not in routes)
     assert not inconnus, f"routes appelees par demo.js et absentes de l'API : {inconnus}"
 

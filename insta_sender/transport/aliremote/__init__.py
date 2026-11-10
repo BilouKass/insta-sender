@@ -26,6 +26,7 @@ def depuis_options(
     temps_reel: bool | None = None,
     transport: httpx.BaseTransport | None = None,
     fabrique_ws: FabriqueWS | None = None,
+    ips_flux: int = 2,
 ) -> PlateformeAli:
     """La plateforme ALI ; ce qui n'est pas donne se lit dans les parametres."""
     if cle is None or url is None or temps_reel is None:
@@ -44,4 +45,5 @@ def depuis_options(
         plafond_credits=plafond_credits,
         temps_reel=temps_reel,
         fabrique_ws=fabrique_ws or connexion_websockets,
+        ips_flux=ips_flux,
     )

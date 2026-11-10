@@ -8,8 +8,9 @@ Trois regles, tirees de `specifications.md` section 4.
 - Toute erreur porte un code stable, `regles.structure`, `regles.semantique`,
   `compte.inconnu`, `parametres.invalides`, jamais un texte libre seul.
 - Toute commande qui coute de l'argent ou consomme le forfait d'un iPhone accepte
-  `--a-blanc`. Aucune commande de ce fichier n'en est encore la : tout tourne hors
-  ligne, sur le fichier de regles et le depot des comptes.
+  `--a-blanc`. Depuis le 2026-11-10, `insta appareil` touche un vrai telephone :
+  `action --a-blanc` valide l'action sans l'envoyer ; `etat` et `capture` ne font
+  que lire, deux et dix credits chez ALI.
 
 Ecrit le 2026-10-20, chantier C1 : `regles valider`, `regles schema`, `compte lister`,
 `compte etat`, puis `simuler` avec le rapport de simulation. Depuis le 2026-11-09, ce
@@ -27,7 +28,7 @@ from typing import Annotated, Any
 
 import typer
 
-from insta_sender.interface import operations
+from insta_sender.interface import appareils, operations
 from insta_sender.interface.operations import (
     Contexte,
     EchecOperation,
@@ -51,10 +52,15 @@ parametres_app = typer.Typer(
     no_args_is_help=True, help="Les parametres d'execution : lecture, ecriture dans .env."
 )
 api_app = typer.Typer(no_args_is_help=True, help="L'API HTTP qu'un site web pilote.")
+appareil_app = typer.Typer(
+    no_args_is_help=True,
+    help="Les telephones de INSTA_PLATEFORME : liste, etat, capture, action (credits).",
+)
 application.add_typer(regles_app, name="regles")
 application.add_typer(compte_app, name="compte")
 application.add_typer(parametres_app, name="parametres")
 application.add_typer(api_app, name="api")
+application.add_typer(appareil_app, name="appareil")
 
 
 FABRIQUE_CONTEXTE: Callable[[], Contexte] = construire_contexte
@@ -295,6 +301,74 @@ def parametres_modifier(
         if not isinstance(valeurs, dict):
             raise ValueError('attendu {"valeurs": {"nom": valeur}} ou {"nom": valeur}')
         return operations.modifier_parametres(contexte, valeurs=valeurs, a_blanc=a_blanc)
+
+    _executer(commande)
+
+
+# ---------------------------------------------------------------------------
+# appareil
+# ---------------------------------------------------------------------------
+
+
+@appareil_app.command("lister")
+def appareil_lister() -> None:
+    """Les telephones de la plateforme : en ligne, diffuse, version d'iOS."""
+    _executer(appareils.lister_appareils)
+
+
+@appareil_app.command("etat")
+def appareil_etat(
+    identifiant: Annotated[str, typer.Argument(help="identifiant du telephone")],
+) -> None:
+    """Etat, qui le tient, capacites et credits du jour (2 lectures chez ALI)."""
+    _executer(lambda contexte: appareils.etat_appareil(contexte, identifiant))
+
+
+@appareil_app.command("capture")
+def appareil_capture(
+    identifiant: Annotated[str, typer.Argument(help="identifiant du telephone")],
+    sortie: Annotated[
+        Path | None,
+        typer.Option(help="fichier JPEG ; par defaut donnees/captures/<telephone>.jpg"),
+    ] = None,
+) -> None:
+    """Une capture de l'ecran, ecrite dans un fichier (10 credits chez ALI)."""
+
+    def commande(contexte: Contexte) -> Any:
+        fichier = (
+            sortie or contexte.parametres.dossier_donnees / "captures" / f"{identifiant}.jpg"
+        )
+        return appareils.capturer_appareil(contexte, identifiant, fichier)
+
+    _executer(commande)
+
+
+@appareil_app.command("action")
+def appareil_action(
+    identifiant: Annotated[str, typer.Argument(help="identifiant du telephone")],
+    action: Annotated[
+        str,
+        typer.Argument(help='action en JSON, par exemple {"type": "touche", "nom": "accueil"}'),
+    ],
+    a_blanc: Annotated[
+        bool, typer.Option("--a-blanc", help="valide l'action sans rien envoyer")
+    ] = False,
+) -> None:
+    """Une action dans une session prise puis rendue ; refusee si le telephone est tenu."""
+
+    def commande(contexte: Contexte) -> Any:
+        try:
+            donnees = json.loads(action)
+        except json.JSONDecodeError as erreur:
+            raise operations.ErreurOperation(
+                "argument", f"action : JSON illisible, {erreur}"
+            ) from None
+        if not isinstance(donnees, dict):
+            raise operations.ErreurOperation("argument", "action : un objet JSON est attendu")
+        if a_blanc:
+            primitive = appareils.primitive_depuis(donnees)
+            return {"a_blanc": True, "primitive": repr(primitive)}
+        return appareils.agir_appareil(contexte, identifiant, donnees)
 
     _executer(commande)
 

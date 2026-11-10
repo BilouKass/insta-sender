@@ -596,10 +596,527 @@
           }
         }
       }
+    },
+    "/appareils": {
+      "get": {
+        "summary": "Lister Appareils",
+        "description": "Les telephones de la plateforme configuree : en ligne, diffuse, version d'iOS.",
+        "operationId": "lister_appareils_appareils_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        }
+      }
+    },
+    "/appareils/{identifiant}": {
+      "get": {
+        "summary": "Decrire Appareil",
+        "description": "Etat, qui le tient, capacites, credits du jour, session et flux en cours.",
+        "operationId": "decrire_appareil_appareils__identifiant__get",
+        "parameters": [
+          {
+            "name": "identifiant",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Identifiant"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/appareils/{identifiant}/capture": {
+      "get": {
+        "summary": "Capturer Appareil",
+        "description": "Une capture JPEG a l'instant ; 10 credits chez ALI.",
+        "operationId": "capturer_appareil_appareils__identifiant__capture_get",
+        "parameters": [
+          {
+            "name": "identifiant",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Identifiant"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/appareils/{identifiant}/flux": {
+      "get": {
+        "summary": "Regarder Appareil",
+        "description": "Le flux d'images en MJPEG : une balise `<img>` l'affiche telle quelle.\n\nUn seul flux par telephone, partage entre les spectateurs ; il se ferme\nquand le dernier part, et chaque spectateur est coupe au bout de\n`INSTA_API_FLUX_MAX_MINUTES`.",
+        "operationId": "regarder_appareil_appareils__identifiant__flux_get",
+        "parameters": [
+          {
+            "name": "identifiant",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Identifiant"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/appareils/{identifiant}/session": {
+      "post": {
+        "summary": "Prendre Appareil",
+        "description": "Prend la main sous une etiquette visible par l'equipe ; jamais a quelqu'un.",
+        "operationId": "prendre_appareil_appareils__identifiant__session_post",
+        "parameters": [
+          {
+            "name": "identifiant",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Identifiant"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CorpsSession"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "summary": "Rendre Appareil",
+        "description": "Rend la main ; sans effet si on ne la tenait pas.",
+        "operationId": "rendre_appareil_appareils__identifiant__session_delete",
+        "parameters": [
+          {
+            "name": "identifiant",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Identifiant"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/appareils/{identifiant}/actions": {
+      "post": {
+        "summary": "Agir Appareil",
+        "description": "Une action en pixels de capture, dans la session prise ; rend l'accuse.",
+        "operationId": "agir_appareil_appareils__identifiant__actions_post",
+        "parameters": [
+          {
+            "name": "identifiant",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Identifiant"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CorpsAction"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
     "schemas": {
+      "ActionAppuiLong": {
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "appui_long",
+            "title": "Type"
+          },
+          "x": {
+            "type": "integer",
+            "maximum": 10000.0,
+            "minimum": 0.0,
+            "title": "X"
+          },
+          "y": {
+            "type": "integer",
+            "maximum": 10000.0,
+            "minimum": 0.0,
+            "title": "Y"
+          },
+          "appui_ms": {
+            "type": "integer",
+            "maximum": 10000.0,
+            "minimum": 0.0,
+            "title": "Appui Ms"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "type",
+          "x",
+          "y",
+          "appui_ms"
+        ],
+        "title": "ActionAppuiLong",
+        "description": "Une pression tenue `appui_ms` millisecondes."
+      },
+      "ActionBalayage": {
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "balayage",
+            "title": "Type"
+          },
+          "x1": {
+            "type": "integer",
+            "maximum": 10000.0,
+            "minimum": 0.0,
+            "title": "X1"
+          },
+          "y1": {
+            "type": "integer",
+            "maximum": 10000.0,
+            "minimum": 0.0,
+            "title": "Y1"
+          },
+          "x2": {
+            "type": "integer",
+            "maximum": 10000.0,
+            "minimum": 0.0,
+            "title": "X2"
+          },
+          "y2": {
+            "type": "integer",
+            "maximum": 10000.0,
+            "minimum": 0.0,
+            "title": "Y2"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "type",
+          "x1",
+          "y1",
+          "x2",
+          "y2"
+        ],
+        "title": "ActionBalayage",
+        "description": "Un balayage de (x1, y1) a (x2, y2), au rythme de la plateforme."
+      },
+      "ActionDefilement": {
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "defilement",
+            "title": "Type"
+          },
+          "x": {
+            "type": "integer",
+            "maximum": 10000.0,
+            "minimum": 0.0,
+            "title": "X"
+          },
+          "y": {
+            "type": "integer",
+            "maximum": 10000.0,
+            "minimum": 0.0,
+            "title": "Y"
+          },
+          "dy": {
+            "type": "integer",
+            "maximum": 10000.0,
+            "minimum": -10000.0,
+            "title": "Dy"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "type",
+          "x",
+          "y",
+          "dy"
+        ],
+        "title": "ActionDefilement",
+        "description": "Faire defiler la vue de `dy` pixels a partir de (x, y), positif vers le bas."
+      },
+      "ActionRecentrer": {
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "recentrer",
+            "title": "Type"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "type"
+        ],
+        "title": "ActionRecentrer",
+        "description": "Remettre le pointeur a une position connue."
+      },
+      "ActionTap": {
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "tap",
+            "title": "Type"
+          },
+          "x": {
+            "type": "integer",
+            "maximum": 10000.0,
+            "minimum": 0.0,
+            "title": "X"
+          },
+          "y": {
+            "type": "integer",
+            "maximum": 10000.0,
+            "minimum": 0.0,
+            "title": "Y"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "type",
+          "x",
+          "y"
+        ],
+        "title": "ActionTap",
+        "description": "Une pression breve en (x, y), pixels de la capture."
+      },
+      "ActionTexte": {
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "texte",
+            "title": "Type"
+          },
+          "texte": {
+            "type": "string",
+            "maxLength": 4096,
+            "minLength": 1,
+            "title": "Texte"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "type",
+          "texte"
+        ],
+        "title": "ActionTexte",
+        "description": "Saisir un texte dans le champ qui a le focus."
+      },
+      "ActionTouche": {
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "touche",
+            "title": "Type"
+          },
+          "nom": {
+            "type": "string",
+            "enum": [
+              "accueil",
+              "multitache",
+              "verrouillage",
+              "entree",
+              "effacer"
+            ],
+            "title": "Nom"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "type",
+          "nom"
+        ],
+        "title": "ActionTouche",
+        "description": "Presser un bouton systeme."
+      },
+      "CorpsAction": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/ActionTap"
+          },
+          {
+            "$ref": "#/components/schemas/ActionAppuiLong"
+          },
+          {
+            "$ref": "#/components/schemas/ActionBalayage"
+          },
+          {
+            "$ref": "#/components/schemas/ActionDefilement"
+          },
+          {
+            "$ref": "#/components/schemas/ActionTexte"
+          },
+          {
+            "$ref": "#/components/schemas/ActionTouche"
+          },
+          {
+            "$ref": "#/components/schemas/ActionRecentrer"
+          }
+        ],
+        "title": "CorpsAction",
+        "description": "Une action sur un telephone, distinguee par `type`.",
+        "discriminator": {
+          "propertyName": "type",
+          "mapping": {
+            "appui_long": "#/components/schemas/ActionAppuiLong",
+            "balayage": "#/components/schemas/ActionBalayage",
+            "defilement": "#/components/schemas/ActionDefilement",
+            "recentrer": "#/components/schemas/ActionRecentrer",
+            "tap": "#/components/schemas/ActionTap",
+            "texte": "#/components/schemas/ActionTexte",
+            "touche": "#/components/schemas/ActionTouche"
+          }
+        }
+      },
       "CorpsOperations": {
         "properties": {
           "operations": {
@@ -649,6 +1166,21 @@
         ],
         "title": "CorpsRestaurer",
         "description": "La version de l'historique a remettre."
+      },
+      "CorpsSession": {
+        "properties": {
+          "etiquette": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Etiquette",
+            "default": "insta-sender site"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "CorpsSession",
+        "description": "Prendre la main : l'etiquette que l'equipe verra sur le telephone."
       },
       "CorpsSimulation": {
         "properties": {

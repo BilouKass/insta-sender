@@ -34,6 +34,10 @@ CORRESPONDANCES: dict[str, str] = {
     "compte etat": "GET /comptes/{identifiant}",
     "parametres lire": "GET /parametres",
     "parametres modifier": "PATCH /parametres",
+    "appareil lister": "GET /appareils",
+    "appareil etat": "GET /appareils/{identifiant}",
+    "appareil capture": "GET /appareils/{identifiant}/capture",
+    "appareil action": "POST /appareils/{identifiant}/actions",
 }
 """Chaque commande et la route qui fait la meme chose."""
 
@@ -45,6 +49,11 @@ ROUTES_SANS_COMMANDE = {
     "GET /etat": "decrit le serveur lance, que la ligne de commande n'est pas",
     "GET /simulations": "les travaux de fond n'existent que dans un serveur lance",
     "GET /simulations/{identifiant}": "idem ; `insta simuler` rend son rapport directement",
+    "GET /appareils/{identifiant}/flux": "un flux video n'a pas de sens en ligne de commande ; "
+    "`insta appareil capture` en prend une image",
+    "POST /appareils/{identifiant}/session": "`insta appareil action` prend la main et la rend "
+    "le temps d'une action ; une session qui dure n'existe que dans un serveur lance",
+    "DELETE /appareils/{identifiant}/session": "idem",
 }
 
 

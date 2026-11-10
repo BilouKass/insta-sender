@@ -251,7 +251,8 @@ def test_lire_les_parametres_sans_jamais_un_secret(
         "description": parametres["aliremote_cle"]["description"],
         "secret": True,
         "masque_par_environnement": False,
-        "au_demarrage": False,
+        # Le serveur ouvre la plateforme des telephones une fois : la cle est lue au demarrage.
+        "au_demarrage": True,
         "defini": True,
     }
     assert parametres["api_port"]["valeur"] == 8765 and parametres["api_port"]["au_demarrage"]
@@ -278,7 +279,7 @@ def test_modifier_les_parametres_reecrit_seulement_ses_lignes(
     assert reponse.status_code == 200, reponse.json()
     donnees = reponse.json()["donnees"]
     assert "ali_live_nouvelle_cle" not in reponse.text
-    assert donnees["au_demarrage"] == ["api_origines", "api_port"]
+    assert donnees["au_demarrage"] == ["aliremote_cle", "api_origines", "api_port"]
 
     texte = env.read_bytes().decode("utf-8")
     assert texte.startswith("# Acces d'un autre outil\r\nGEELARK_TOKEN=jeton_factice\r\n")

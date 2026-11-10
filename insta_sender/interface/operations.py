@@ -36,6 +36,7 @@ from insta_sender.scenario.chargeur import (
 )
 from insta_sender.scenario.edition import ErreurEdition, ResultatEdition
 from insta_sender.scenario.schema import ErreurRegles, ReglesWarmup
+from insta_sender.transport.erreurs import ErreurPlateforme
 
 _journal = journal("interface.operations")
 
@@ -110,6 +111,20 @@ STATUT_HTTP: dict[str, int] = {
     "non_ecrit": 501,
     "interrompu": 503,
     "interne": 500,
+    # Telephones, ajoutes le 2026-11-10 : les codes de transport.erreurs.
+    "appareil.inconnu": 404,
+    "appareil.controle_repris": 409,
+    "appareil.session_requise": 409,
+    "appareil.sans_flux": 409,
+    "appareil.hors_ligne": 503,
+    "appareil.diffusion_coupee": 503,
+    "appareil.sans_reponse": 504,
+    "primitive.non_supportee": 422,
+    "plateforme.limite_debit": 429,
+    "plateforme.forfait_epuise": 429,
+    "plateforme.acces_refuse": 403,
+    "plateforme.indisponible": 503,
+    "plateforme.erreur": 502,
 }
 """Le statut HTTP de chaque code. Un code absent de la table vaut 500."""
 
@@ -181,6 +196,8 @@ def traduire_erreur(erreur: BaseException) -> Echec:
     if isinstance(erreur, ErreurOperation):
         return _une_erreur(erreur.code, erreur.message, erreur.donnees)
     if isinstance(erreur, ErreurEdition):
+        return _une_erreur(erreur.code, erreur.message)
+    if isinstance(erreur, ErreurPlateforme):
         return _une_erreur(erreur.code, erreur.message)
     if isinstance(erreur, ErreurRegles):
         lignes = [ligne.strip(" -") for ligne in str(erreur).splitlines() if ligne.strip(" -")]
@@ -426,7 +443,19 @@ def valider_texte_regles(
 # ---------------------------------------------------------------------------
 
 PARAMETRES_AU_DEMARRAGE = frozenset(
-    {"api_hote", "api_port", "api_origines", "api_mode", "api_jwt_secret"}
+    {
+        "api_hote",
+        "api_port",
+        "api_origines",
+        "api_mode",
+        "api_jwt_secret",
+        "api_flux_max_minutes",
+        # Le serveur ouvre la plateforme des telephones une fois, au premier appel.
+        "plateforme",
+        "aliremote_cle",
+        "aliremote_url",
+        "aliremote_plafond_credits",
+    }
 )
 """Parametres lus une fois, au lancement du serveur : les changer demande un redemarrage."""
 

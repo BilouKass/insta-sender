@@ -70,6 +70,7 @@ class AppareilAli:
         temps_reel: bool = False,
         fabrique_ws: FabriqueWS = connexion_websockets,
         horloge: Callable[[], float] = time.monotonic,
+        ips_flux: int = 2,
     ) -> None:
         self._client = client
         self.modele_cout = modele_cout
@@ -77,6 +78,8 @@ class AppareilAli:
         self.temps_reel = temps_reel
         self._fabrique_ws = fabrique_ws
         self._horloge = horloge
+        self.ips_flux = ips_flux
+        """Images par seconde du flux, 1 a 5 ; la minute coute le meme prix a 2 ou a 5."""
         self.estimation = Consommation()
         """Ce que cette instance a depense selon nos propres comptes."""
         description = self._appeler(Poste.REQUETE, "GET", f"/devices/{identifiant}").json()
@@ -248,6 +251,7 @@ class AppareilAli:
                 self._capacites.largeur,
                 self._capacites.hauteur,
                 self._debiter,
+                ips=self.ips_flux,
                 fabrique_ws=self._fabrique_ws,
                 horloge=self._horloge,
             )
@@ -281,11 +285,13 @@ class PlateformeAli:
         plafond_credits: float | None = None,
         temps_reel: bool = False,
         fabrique_ws: FabriqueWS = connexion_websockets,
+        ips_flux: int = 2,
     ) -> None:
         self.client = client
         self.plafond_credits = plafond_credits
         self.temps_reel = temps_reel
         self._fabrique_ws = fabrique_ws
+        self.ips_flux = ips_flux
         self._modele_cout: ModeleCout | None = None
 
     @property
@@ -348,6 +354,7 @@ class PlateformeAli:
             plafond_credits=self.plafond_credits,
             temps_reel=self.temps_reel,
             fabrique_ws=self._fabrique_ws,
+            ips_flux=self.ips_flux,
         )
 
     def fermer(self) -> None:

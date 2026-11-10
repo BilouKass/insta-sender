@@ -89,6 +89,24 @@ Le code est stable, le message est pour un humain. Le statut HTTP vient du premi
 | `non_ecrit` | 501 | fonction pas encore écrite |
 | `interrompu` | 503 | interruption |
 
+Les téléphones (section 9 bis) ajoutent les codes de la plateforme :
+
+| Code | Statut | Sens |
+|---|---|---|
+| `appareil.inconnu` | 404 | aucun téléphone de ce nom pour cette clé |
+| `appareil.controle_repris` | 409 | une personne ou une automatisation tient le téléphone ; rien n'a été envoyé |
+| `appareil.session_requise` | 409 | action sans avoir pris la main |
+| `appareil.sans_flux` | 409 | la plateforme ne fournit pas de flux pour ce téléphone |
+| `primitive.non_supportee` | 422 | action que ce téléphone ne sait pas jouer ; rien n'a été envoyé |
+| `plateforme.acces_refuse` | 403 | clé absente, invalide, ou qui n'atteint pas ce téléphone |
+| `plateforme.limite_debit` | 429 | trop de demandes ; la plateforme dit quand reprendre |
+| `plateforme.forfait_epuise` | 429 | crédits du jour ou plafond de session atteints |
+| `plateforme.erreur` | 502 | refus de la plateforme sans code connu ; le message cite son `X-Request-Id` |
+| `appareil.hors_ligne` | 503 | téléphone injoignable |
+| `appareil.diffusion_coupee` | 503 | l'écran n'est plus recopié vers la plateforme |
+| `plateforme.indisponible` | 503 | plateforme inconnue, ou adaptateur pas encore écrit |
+| `appareil.sans_reponse` | 504 | le téléphone n'a pas répondu à temps ; rien n'a été fait |
+
 Une autre erreur HTTP du serveur sort en `api.http` avec son statut.
 
 ## 4. Les routes
@@ -244,7 +262,7 @@ uv run insta api servir --bac-a-sable      # puis http://127.0.0.1:8765/
 
 Le serveur sert aussi une page de démonstration sur `/demo/`, et `/` y redirige. Écrite en HTML, CSS
 et JavaScript sans dépendance (`insta_sender/interface/demo/`), elle appelle l'API exactement comme le
-futur site le fera, et sert de référence pour l'écrire. Six onglets :
+futur site le fera, et sert de référence pour l'écrire. Sept onglets :
 
 - **État** : le serveur, son mode, le fichier de règles et sa version, et si l'on est en bac à sable ;
 - **Règles** : l'arbre du document, déplié à la demande ; un inspecteur qui lit un élément et sa
@@ -258,6 +276,8 @@ futur site le fera, et sert de référence pour l'écrire. Six onglets :
   « lu au démarrage » et « masqué par l'environnement », case pour retirer une ligne du `.env` ;
 - **Simulations** : lancement, suivi de l'état chaque seconde, rapport avec moyennes par jour,
   histogramme et coût ;
+- **Téléphones** : le flux en direct, une capture, la prise de main, et le pilotage sur l'image
+  (clic, glisser, appui tenu, molette, boutons, texte), voir la section 9 bis ;
 - **Journal API** : chaque requête de la page, ses en-têtes de version, son corps et la réponse.
 
 **Le bac à sable.** `--bac-a-sable` refait à chaque lancement `donnees/bac_a_sable/` : une copie des
@@ -269,7 +289,58 @@ fichiers, et un bandeau orange le rappelle. Le dossier n'est effacé que s'il po
 `tests/test_demo.py` vérifie que chaque route appelée par la page existe et que chaque élément visé
 par son script existe dans le HTML. Le reste a été parcouru dans un navigateur le 2026-11-09.
 
+## 9 bis. Téléphones : flux et contrôle
+
+Ajouté le 2026-11-10. Les téléphones de la plateforme que désigne `INSTA_PLATEFORME` (`rejeu`,
+`aliremote`, `iremotech` demain), à travers le contrat `Appareil` : la même page marche sur toutes.
+Le bac à sable impose le rejeu, qui dessine un écran synthétique.
+
+| Route | Rôle |
+|---|---|
+| `GET /appareils` | les téléphones : en ligne, diffuse, version d'iOS |
+| `GET /appareils/{identifiant}` | état, qui le tient, capacités, crédits du jour, session et flux du serveur |
+| `GET /appareils/{identifiant}/capture` | une image JPEG (10 crédits chez ALI) |
+| `GET /appareils/{identifiant}/flux` | le flux en `multipart/x-mixed-replace` : `<img src>` l'affiche tel quel |
+| `POST /appareils/{identifiant}/session` | prendre la main, `{"etiquette": "..."}` visible par l'équipe |
+| `DELETE /appareils/{identifiant}/session` | rendre la main |
+| `POST /appareils/{identifiant}/actions` | une action en pixels de capture, voir ci-dessous |
+
+Actions, distinguées par `type` : `tap` (`x`, `y`), `appui_long` (`appui_ms`), `balayage` (`x1`,
+`y1`, `x2`, `y2`), `defilement` (`dy`, positif vers le bas), `texte`, `touche` (`accueil`,
+`multitache`, `verrouillage`, `entree`, `effacer`), `recentrer`. La réponse est l'accusé de la
+plateforme, `confirme` et `effet_observe` : jamais la preuve que l'écran a changé.
+
+**Pourquoi le serveur relaie.** ALI propose une session « live » qu'un navigateur ouvrirait seul,
+mais il lui faudrait un jeton tiré de notre clé, limité aux origines déclarées chez ALI, et l'écran ne
+marcherait que pour ALI. Ici le serveur ouvre le flux, le relaie en MJPEG et joue les actions : la
+clé ne quitte jamais `.env`.
+
+**Garde-fous.**
+- Un flux par téléphone, partagé entre les onglets ; il se ferme quand le dernier spectateur part,
+  et un spectateur qui ne lit plus est évincé au bout de 10 s. Chaque spectateur est coupé au bout
+  de `INSTA_API_FLUX_MAX_MINUTES` (10 par défaut, soit 200 crédits chez ALI). La page coupe le flux
+  quand on quitte l'onglet.
+- Pas d'action sans session : 409 `appareil.session_requise`. Une session sans action est rendue
+  au bout de 2 minutes. Les actions d'un téléphone passent une à une.
+- On ne prend jamais la main : un téléphone tenu par une personne ou une automatisation répond 409
+  `appareil.controle_repris`, sans rien envoyer.
+- L'arrêt du serveur ferme tous les flux et rend toutes les sessions.
+- Le plafond de crédits de l'adaptateur (`INSTA_ALIREMOTE_PLAFOND_CREDITS`) vaut pour chaque
+  téléphone ouvert par le serveur.
+- Mode local seulement, comme `PATCH /parametres` ; chaque action passe au journal avec l'étiquette
+  de la session.
+
+La plateforme s'ouvre au premier appel et vit jusqu'à l'arrêt : `plateforme`, `aliremote_*` et
+`api_flux_max_minutes` sont lus au démarrage.
+
+En ligne de commande : `insta appareil lister`, `etat ID`, `capture ID [--sortie f.jpg]`,
+`action ID '{"type": "touche", "nom": "accueil"}' [--a-blanc]`. Le flux et le pilotage à la souris
+restent propres à l'API.
+
 ## 10. Limites connues
+
+- Les téléphones répondent au rythme de la plateforme : chez ALI, 5 images par seconde au plus et
+  environ 0,7 s par action. Le pilotage depuis le site est lent ; le canal live reste à mesurer.
 
 - Les simulations vivent en mémoire : elles se perdent à l'arrêt du serveur, et les cinquante
   dernières finies restent consultables. Une simulation en cours ne s'annule pas.

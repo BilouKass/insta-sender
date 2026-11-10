@@ -90,6 +90,12 @@ class Parametres(BaseSettings):
         default="local",
         description="local : sans jeton, sur une adresse locale ; distant : JWT obligatoire",
     )
+    api_flux_max_minutes: float = Field(
+        default=10.0,
+        gt=0,
+        le=120,
+        description="duree maximale d'un flux regarde depuis le site ; 20 credits/min chez ALI",
+    )
     api_jwt_secret: SecretStr | None = Field(
         default=None,
         description="secret de signature des JWT du mode distant, a garder dans .env",

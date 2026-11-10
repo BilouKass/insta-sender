@@ -28,11 +28,12 @@ Mesuré sur le dépôt, lignes de code Python par paquet.
 | `perception` | 453 | graphe de navigation, pile d'écrans, contrat et perception simulée | capteur image, gabarits, lecture de texte, classificateur |
 | `interface` | 2 737 | CLI `insta`, API HTTP, téléphones par l'API, page de démonstration | — |
 | `configuration` | 180 | paramètres `INSTA_*`, journal structlog | — |
-| `action`, `orchestration` | 0 | inexistants | tout |
+| `action` | — | le port `Executant` et l'exécutant simulé (2026-11-10) | l'exécutant réel |
+| `orchestration` | 0 | inexistant | tout |
 
-**Le moteur de décision n'est relié à aucun exécuteur réel.** Le transport et le geste existent, mais
-`MoteurSession` émet toujours ses actions dans une horloge simulée et les tient pour réussies. C'est le
-travail de C5.
+**Le moteur de décision passe par le port `Executant` depuis le 2026-11-10**, mais seul l'exécutant
+simulé existe : il rend la durée prévue et tient toute action pour faite. Écrire l'exécutant réel est le
+travail de C5. Le moteur sait déjà ce qu'est une action échouée, incertaine, ou une session interrompue.
 
 ---
 
@@ -271,6 +272,7 @@ depuis un serveur européen ; le lancer à la levée non interprété comme un l
 
 *Prérequis : C2, C3, C4. Effort : 3 à 4 semaines. Sortie : jalon A.*
 
+- Le port est écrit (`action/executant.py`, 2026-11-10) : C5 écrit l'exécutant réel qui le réalise.
 - `action/action.py` : précondition, exécution, post-condition, quatre issues.
 - `action/navigation/` : les arêtes de `navigation.yaml`, la procédure d'échappement de `PileEcrans`
   exécutée pour de vrai, relance de l'application au-delà de quatre retours.

@@ -55,21 +55,29 @@ supprime. État au 2026-11-10, du haut vers le bas :
 | Paquet | Peut importer |
 |---|---|
 | `interface` | tout : c'est la racine de composition, seule à choisir une plateforme |
-| `simulation` | `contenu`, `compte`, `scenario`, `comportement`, `perception`, contrats de `transport`, `configuration` |
+| `simulation` | `action`, `contenu`, `compte`, `scenario`, `comportement`, `perception`, contrats de `transport`, `configuration` |
 | `contenu`, `persistance` | `compte`, `scenario`, `comportement`, `configuration` |
 | `compte` | `scenario`, `comportement`, `configuration` |
 | `scenario` | `comportement`, `configuration` |
 | `comportement` | `configuration` |
+| `action` | `geste`, `perception`, contrats de `transport`, `configuration` |
 | `geste`, `perception` | contrats de `transport`, `configuration` |
 | `transport` | rien hors de lui-même ; il ne lit pas la configuration, on la lui passe |
 | `configuration` | rien : paramètres, journal, écriture atomique des fichiers |
 
-Deux écarts tolérés : `perception` importe `comportement`, parce que le contrat `Perception`
-reçoit un `Aleatoire` (disparaît avec le port `Executant`). `scenario` et `simulation` nomment
-encore iRemotech dans le coût (disparaît avec le coût en crédits ALI).
+Un seul écart toléré : `scenario` et `simulation` nomment encore iRemotech dans le coût
+(disparaît avec le coût en crédits ALI). Celui de `perception` vers `comportement` a disparu le
+2026-11-10 avec le port `Executant` : le contrat `Perception` ne reçoit plus d'`Aleatoire`.
 
-Le schéma ci-dessous est la cible fonctionnelle. `action` et `orchestration` n'existent pas encore
-et entreront dans la matrice en même temps que leur code. **Une couche ne connaît jamais celle du
+**Le port `Executant`** (`action/executant.py`) relie le moteur de décision au monde. Le moteur
+décide quoi faire et combien de temps cela devrait prendre. L'exécutant le joue et rend une issue
+(faite, échouée, effet incertain) avec le temps réellement passé, ou lève `SessionInterrompue`.
+`ExecutantSimule` rend la durée prévue au bit près, si bien que le simulateur reste identique, ce
+que l'empreinte de `tests/test_empreinte_simulation.py` vérifie. L'exécutant réel est le chantier
+suivant.
+
+Le schéma ci-dessous est la cible fonctionnelle. `orchestration` n'existe pas encore, et `action`
+n'a que son port : chacun entre dans la matrice en même temps que son code. **Une couche ne connaît jamais celle du
 dessous, elle connaît une interface.** Les flèches de dépendance vont toutes vers le bas et jamais
 l'inverse.
 
@@ -111,8 +119,9 @@ gestes enregistre, n'ont plus de débouché sur l'appareil : un pointeur n'a ni 
 Dix paquets sont écrits : `comportement`, `scenario`, `compte`, `contenu`, `persistance`,
 `simulation`, `configuration` et `interface` (ces deux depuis le 2026-10-20, chantier C1), puis
 `transport` et `geste` (chantier C0, novembre 2026). `perception` l'est partiellement : graphe de
-navigation, contrat et perception simulée. Ils sont décrits tels qu'ils sont dans le code. `action` et
-`orchestration` sont à venir, et leur découpage reste une cible.
+navigation, contrat et perception simulée ; `action` aussi : le port `Executant` et l'exécutant
+simulé. Ils sont décrits tels qu'ils sont dans le code. `orchestration` est à venir, et son découpage
+reste une cible.
 `compte` et `persistance` ne sont pas des couches de la pile : ils portent ce qui survit d'une journée
 à l'autre, et l'organisateur à venir les lira et les écrira autour de chaque journée.
 
@@ -224,8 +233,11 @@ insta_sender/
                              dernier jour et derniere date, repartition des publications de
                              la veille ; vers_dict et depuis_dict ; nouvel_etat
 
-  action/                                                           [a venir]
-    action.py                interface : precondition, executer, post_condition
+  action/                                                 [le port seul est ecrit]
+    executant.py             le port : DemandeAction, ResultatAction (faite, echouee,
+                             effet incertain, duree reelle), SessionInterrompue, Executant
+    simule.py                ExecutantSimule : la duree prevue, au bit pres
+    action.py                interface : precondition, executer, post_condition  [a venir]
     navigation/              aller au feed, aux reels, a la recherche, a un profil
     consommation/            regarder un reel, boucler une video, remonter en arriere
     engagement/              suivre, aimer, aimer un commentaire, reagir a une story

@@ -88,7 +88,7 @@ flowchart TB
 | geste | la forme du mouvement | ce que le mouvement déclenche |
 | transport | la connexion, les canaux et les crédits | tout le reste |
 
-`action` et `orchestration` sont la cible : elles ne sont pas encore écrites. La règle réellement
+`orchestration` est la cible, pas encore écrite ; `action` n'a encore que son port, l'exécutant réel est à venir. La règle réellement
 vérifiée est la matrice des imports entre paquets de `tests/test_architecture.py`, détaillée en
 section 2 de `documentation/conception/architecture.md`. Un import qui la viole fait échouer les
 tests.
@@ -308,7 +308,9 @@ insta_sender/
                     d'ecrans ; perception.py, le contrat et la
                     perception simulee ; catalogue/ ; capteur
                     image, gabarits et lecture de texte a venir
-  action/           catalogue metier                        [a venir]
+  action/           executant.py, le port que le moteur      [en partie]
+                    appelle pour agir ; simule.py, l'executant
+                    du simulateur ; l'executant reel a venir
   orchestration/    planificateur, budget, incidents        [a venir]
   interface/        cli.py, la ligne de commande `insta` a  [ecrit]
                     sortie JSON ; operations.py, le travail commun

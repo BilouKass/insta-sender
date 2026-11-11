@@ -29,6 +29,7 @@ from typing import Annotated, Any
 import typer
 
 from insta_sender.interface import appareils, operations
+from insta_sender.interface.actions import primitive_depuis
 from insta_sender.interface.operations import (
     Contexte,
     DemandeSimulation,
@@ -374,7 +375,7 @@ def appareil_action(
         if not isinstance(donnees, dict):
             raise operations.ErreurOperation("argument", "action : un objet JSON est attendu")
         if a_blanc:
-            primitive = appareils.primitive_depuis(donnees)
+            primitive = primitive_depuis(donnees)
             return {"a_blanc": True, "primitive": repr(primitive)}
         return appareils.agir_appareil(contexte, identifiant, donnees)
 

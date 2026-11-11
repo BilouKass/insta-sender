@@ -317,6 +317,12 @@ Actions, distinguées par `type` : `tap` (`x`, `y`), `appui_long` (`appui_ms`), 
 `multitache`, `verrouillage`, `entree`, `effacer`), `recentrer`. La réponse est l'accusé de la
 plateforme, `confirme` et `effet_observe` : jamais la preuve que l'écran a changé.
 
+Le corps ne contrôle que la forme (type connu, champs présents, pixels positifs, texte non vide) :
+une action mal formée est un `argument` (400). Les bornes qui dépendent du téléphone, longueur du
+texte, durée d'appui, position dans l'écran, sont vérifiées à l'appel par ses capacités, avant tout
+envoi : `primitive.non_supportee` (422). Le même modèle, `interface/actions.py`, lit l'action de
+`insta appareil action`.
+
 **Pourquoi le serveur relaie.** ALI propose une session « live » qu'un navigateur ouvrirait seul,
 mais il lui faudrait un jeton tiré de notre clé, limité aux origines déclarées chez ALI, et l'écran ne
 marcherait que pour ALI. Ici le serveur ouvre le flux, le relaie en MJPEG et joue les actions : la

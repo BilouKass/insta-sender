@@ -161,6 +161,28 @@ def test_une_action_mal_formee_est_refusee(contexte: Contexte, action: dict[str,
     assert reponse.status_code == 400 and reponse.json()["erreurs"][0]["code"] == "argument"
 
 
+@pytest.mark.parametrize(
+    "action",
+    [
+        {"type": "texte", "texte": "a" * 5000},
+        {"type": "appui_long", "x": 100, "y": 200, "appui_ms": 20_000},
+        {"type": "tap", "x": 5000, "y": 10},
+    ],
+    ids=["texte_trop_long", "appui_trop_long", "hors_ecran"],
+)
+def test_les_bornes_d_une_action_sont_celles_de_l_appareil(
+    contexte: Contexte, action: dict[str, Any]
+) -> None:
+    """La forme se valide a l'entree, les bornes de la plateforme a l'appel : 422."""
+    registre = _registre()
+    client = _client(contexte, registre)
+    client.post(f"/appareils/{TELEPHONE}/session", json={})
+    reponse = client.post(f"/appareils/{TELEPHONE}/actions", json=action)
+    assert reponse.status_code == 422, reponse.json()
+    assert reponse.json()["erreurs"][0]["code"] == "primitive.non_supportee"
+    assert registre.plateforme().appareil(TELEPHONE).primitives == []  # type: ignore[attr-defined]
+
+
 def test_on_ne_prend_jamais_la_main_a_quelqu_un(contexte: Contexte) -> None:
     serveur = ServeurAli()
     serveur.telephones["ph_simule_01"].detenteur = "person"
@@ -293,3 +315,13 @@ def test_la_cli_refuse_une_action_illisible(lanceur: CliRunner) -> None:
         cli.application, ["appareil", "action", TELEPHONE, "{pas du json"]
     )
     assert resultat.exit_code == 1 and _sortie(resultat)["erreurs"][0]["code"] == "argument"
+
+
+def test_la_cli_valide_une_action_comme_l_api(lanceur: CliRunner) -> None:
+    """Le meme modele lit l'action des deux cotes : meme refus, memes champs nommes."""
+    action = '{"type": "touche", "nom": "volume"}'
+    resultat = lanceur.invoke(cli.application, ["appareil", "action", TELEPHONE, action])
+    sortie = _sortie(resultat)
+    assert resultat.exit_code == 1 and sortie["erreurs"][0]["code"] == "argument"
+    assert [c["champ"] for c in sortie["donnees"]["champs"]] == ["touche.nom"]
+    assert "volume" not in sortie["erreurs"][0]["message"]

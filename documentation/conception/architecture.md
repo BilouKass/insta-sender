@@ -295,6 +295,8 @@ insta_sender/
                              middleware, erreurs HTTP
     routes/                  un routeur par ressource (etat, regles, comptes, parametres,
                              simulations, appareils) ; commun.py : services et `repondre`
+    actions.py               les actions sur un telephone en JSON, une union pour l'API et
+                             la CLI, converties en primitives de transport
     travaux.py               la file des simulations lancees par l'API
     appareils.py             les telephones vus par l'API : liste, etat, capture, action ;
                              registre du serveur, flux partage en MJPEG, session de controle

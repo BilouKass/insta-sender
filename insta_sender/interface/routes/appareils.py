@@ -7,13 +7,14 @@ mode local, le seul que `ConfigurationApi` accepte.
 
 from __future__ import annotations
 
-from typing import Annotated, Any, Literal
+from typing import Any
 
 from fastapi import APIRouter, Response
 from fastapi.responses import StreamingResponse
-from pydantic import Field, RootModel
+from pydantic import Field
 
-from insta_sender.interface.appareils import TYPE_FLUX, primitive_depuis
+from insta_sender.interface.actions import CorpsAction
+from insta_sender.interface.appareils import TYPE_FLUX
 from insta_sender.interface.routes.commun import Corps, ServicesApi, repondre
 from insta_sender.transport.modeles import Capture
 
@@ -24,82 +25,6 @@ class CorpsSession(Corps):
     """Prendre la main : l'etiquette que l'equipe verra sur le telephone."""
 
     etiquette: str = Field("insta-sender site", min_length=1, max_length=64)
-
-
-Coordonnee = Annotated[int, Field(ge=0, le=10_000)]
-
-
-class ActionTap(Corps):
-    """Une pression breve en (x, y), pixels de la capture."""
-
-    type: Literal["tap"]
-    x: Coordonnee
-    y: Coordonnee
-
-
-class ActionAppuiLong(Corps):
-    """Une pression tenue `appui_ms` millisecondes."""
-
-    type: Literal["appui_long"]
-    x: Coordonnee
-    y: Coordonnee
-    appui_ms: int = Field(ge=0, le=10_000)
-
-
-class ActionBalayage(Corps):
-    """Un balayage de (x1, y1) a (x2, y2), au rythme de la plateforme."""
-
-    type: Literal["balayage"]
-    x1: Coordonnee
-    y1: Coordonnee
-    x2: Coordonnee
-    y2: Coordonnee
-
-
-class ActionDefilement(Corps):
-    """Faire defiler la vue de `dy` pixels a partir de (x, y), positif vers le bas."""
-
-    type: Literal["defilement"]
-    x: Coordonnee
-    y: Coordonnee
-    dy: int = Field(ge=-10_000, le=10_000)
-
-
-class ActionTexte(Corps):
-    """Saisir un texte dans le champ qui a le focus."""
-
-    type: Literal["texte"]
-    texte: str = Field(min_length=1, max_length=4096)
-
-
-class ActionTouche(Corps):
-    """Presser un bouton systeme."""
-
-    type: Literal["touche"]
-    nom: Literal["accueil", "multitache", "verrouillage", "entree", "effacer"]
-
-
-class ActionRecentrer(Corps):
-    """Remettre le pointeur a une position connue."""
-
-    type: Literal["recentrer"]
-
-
-class CorpsAction(
-    RootModel[
-        Annotated[
-            ActionTap
-            | ActionAppuiLong
-            | ActionBalayage
-            | ActionDefilement
-            | ActionTexte
-            | ActionTouche
-            | ActionRecentrer,
-            Field(discriminator="type"),
-        ]
-    ]
-):
-    """Une action sur un telephone, distinguee par `type`."""
 
 
 @routeur.get("/appareils")
@@ -161,8 +86,5 @@ def rendre_appareil(services: ServicesApi, identifiant: str) -> Response:
 def agir_appareil(services: ServicesApi, identifiant: str, corps: CorpsAction) -> Response:
     """Une action en pixels de capture, dans la session prise ; rend l'accuse."""
     return repondre(
-        lambda: services.appareils.executer(
-            identifiant, primitive_depuis(corps.root.model_dump())
-        ),
-        etag=False,
+        lambda: services.appareils.executer(identifiant, corps.primitive()), etag=False
     )

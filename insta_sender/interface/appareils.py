@@ -37,6 +37,7 @@ from typing import Any
 
 from insta_sender.configuration.journalisation import journal
 from insta_sender.configuration.parametres import Parametres
+from insta_sender.interface.actions import primitive_depuis
 from insta_sender.interface.operations import Contexte, ErreurOperation
 from insta_sender.transport.appareil import Appareil, Plateforme, SourceTrames, session_appareil
 from insta_sender.transport.capacites import CapacitesAppareil
@@ -44,17 +45,9 @@ from insta_sender.transport.erreurs import DiffusionCoupee
 from insta_sender.transport.fabrique import ouvrir_plateforme
 from insta_sender.transport.modeles import (
     Accuse,
-    AppuiLong,
-    Balayage,
     Capture,
     Controle,
-    Defilement,
-    NomTouche,
     Primitive,
-    Recentrer,
-    Tap,
-    Texte,
-    Touche,
 )
 
 _journal = journal("interface.appareils")
@@ -103,55 +96,6 @@ def _fermer_plateforme(plateforme: Plateforme) -> None:
     if callable(fermer):
         with suppress(Exception):
             fermer()
-
-
-def _entier(donnees: dict[str, Any], nom: str) -> int:
-    valeur = donnees.get(nom)
-    if not isinstance(valeur, int) or isinstance(valeur, bool):
-        raise ErreurOperation("argument", f"action : {nom} doit etre un entier")
-    return valeur
-
-
-def primitive_depuis(donnees: dict[str, Any]) -> Primitive:
-    """Une action en JSON vers une primitive : `{"type": "tap", "x": 10, "y": 20}`.
-
-    Types : `tap`, `appui_long` (`appui_ms`), `balayage` (`x1`, `y1`, `x2`, `y2`),
-    `defilement` (`dy`, positif vers le bas), `texte`, `touche` (`nom`),
-    `recentrer`. Les coordonnees sont en pixels de la capture.
-
-    Raises:
-        ErreurOperation: `argument` si l'action est mal formee.
-    """
-    genre = donnees.get("type")
-    if genre == "tap":
-        return Tap(_entier(donnees, "x"), _entier(donnees, "y"))
-    if genre == "appui_long":
-        return AppuiLong(
-            _entier(donnees, "x"), _entier(donnees, "y"), _entier(donnees, "appui_ms")
-        )
-    if genre == "balayage":
-        return Balayage(*(_entier(donnees, nom) for nom in ("x1", "y1", "x2", "y2")))
-    if genre == "defilement":
-        return Defilement(_entier(donnees, "x"), _entier(donnees, "y"), _entier(donnees, "dy"))
-    if genre == "texte":
-        texte = donnees.get("texte")
-        if not isinstance(texte, str) or not texte:
-            raise ErreurOperation("argument", "action : texte vide")
-        return Texte(texte)
-    if genre == "touche":
-        try:
-            return Touche(NomTouche(str(donnees.get("nom"))))
-        except ValueError:
-            noms = ", ".join(n.value for n in NomTouche)
-            raise ErreurOperation(
-                "argument", f"action : touche inconnue, attendu {noms}"
-            ) from None
-    if genre == "recentrer":
-        return Recentrer()
-    raise ErreurOperation(
-        "argument",
-        "action : type attendu tap, appui_long, balayage, defilement, texte, touche, recentrer",
-    )
 
 
 def decrire_accuse(accuse: Accuse) -> dict[str, Any]:

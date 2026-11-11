@@ -884,7 +884,6 @@
           },
           "appui_ms": {
             "type": "integer",
-            "maximum": 10000.0,
             "minimum": 0.0,
             "title": "Appui Ms"
           }
@@ -1036,7 +1035,6 @@
           },
           "texte": {
             "type": "string",
-            "maxLength": 4096,
             "minLength": 1,
             "title": "Texte"
           }
@@ -1058,15 +1056,7 @@
             "title": "Type"
           },
           "nom": {
-            "type": "string",
-            "enum": [
-              "accueil",
-              "multitache",
-              "verrouillage",
-              "entree",
-              "effacer"
-            ],
-            "title": "Nom"
+            "$ref": "#/components/schemas/NomTouche"
           }
         },
         "additionalProperties": false,
@@ -1302,6 +1292,18 @@
         },
         "type": "object",
         "title": "HTTPValidationError"
+      },
+      "NomTouche": {
+        "type": "string",
+        "enum": [
+          "accueil",
+          "multitache",
+          "verrouillage",
+          "entree",
+          "effacer"
+        ],
+        "title": "NomTouche",
+        "description": "Les boutons et touches systeme, nommes une fois pour toutes les plateformes."
       },
       "ValidationError": {
         "properties": {

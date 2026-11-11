@@ -1399,18 +1399,14 @@
     },
     "Facturation": {
       "additionalProperties": false,
-      "description": "Ce que coute un iPhone iRemotech, loue au mois. Sert a l'estimation, pas au comportement.\n\nRevise le 2026-10-15 pour iRemotech : plus de minute facturee. L'iPhone est\nloue au mois, allume en permanence, et le temps d'activite ne coute rien de\nplus. Ce qui se compte, c'est la part de loyer de chaque compte, et le\nforfait du jour de l'iPhone, en actions et en trames, dont le depassement se\nfacture a un tarif non publie. Chiffres dans `documentation/plateforme_iremotech.md`.",
+      "description": "Ce que coute un iPhone loue au mois. Sert a l'estimation, pas au comportement.\n\nRevise le 2026-11-10 pour ALI Remote (decision Q1). L'iPhone est loue au mois,\na un prix qui depend de la taille de la flotte ; tout ce qu'on lui demande se\npaie en credits, une seule monnaie : une action 2, une capture 10, une minute\nde flux 20, un fichier envoye 50, une requete 1. Chaque iPhone inclut 6 000\ncredits par jour, l'agence 2 500 de plus, partages ; au-dela, 0,45 $ les mille.\nChiffres dans `documentation/plateforme_aliremote.md`. Les poids doivent rester\nceux de `transport/profils.py` (`MODELE_COUT_ALIREMOTE`) : un test y veille.",
       "properties": {
-        "prix_iphone_mois_usd": {
-          "minimum": 0,
-          "title": "Prix Iphone Mois Usd",
-          "type": "number"
-        },
-        "remises_volume": {
+        "prix_iphone_mois_par_palier": {
           "additionalProperties": {
             "type": "number"
           },
-          "title": "Remises Volume",
+          "minProperties": 1,
+          "title": "Prix Iphone Mois Par Palier",
           "type": "object"
         },
         "remise_annuelle": {
@@ -1439,7 +1435,7 @@
           "type": "number"
         },
         "iphones_par_sortie_wifi": {
-          "default": 5,
+          "default": 20,
           "minimum": 1,
           "title": "Iphones Par Sortie Wifi",
           "type": "integer"
@@ -1456,33 +1452,66 @@
           "title": "Jours Par Mois",
           "type": "number"
         },
-        "actions_incluses_par_jour": {
-          "default": 500,
+        "credits_inclus_par_iphone": {
+          "default": 6000,
           "minimum": 0,
-          "title": "Actions Incluses Par Jour",
+          "title": "Credits Inclus Par Iphone",
           "type": "integer"
         },
-        "trames_incluses_par_jour": {
-          "default": 72000,
+        "credits_inclus_par_agence": {
+          "default": 2500,
           "minimum": 0,
-          "title": "Trames Incluses Par Jour",
+          "title": "Credits Inclus Par Agence",
           "type": "integer"
         },
-        "trames_par_seconde": {
-          "default": 2.0,
+        "credits_par_requete": {
+          "default": 1,
           "minimum": 0,
-          "title": "Trames Par Seconde",
+          "title": "Credits Par Requete",
+          "type": "integer"
+        },
+        "credits_par_action": {
+          "default": 2,
+          "minimum": 0,
+          "title": "Credits Par Action",
+          "type": "integer"
+        },
+        "credits_par_capture": {
+          "default": 10,
+          "minimum": 0,
+          "title": "Credits Par Capture",
+          "type": "integer"
+        },
+        "credits_par_minute_flux": {
+          "default": 20,
+          "minimum": 0,
+          "title": "Credits Par Minute Flux",
+          "type": "integer"
+        },
+        "credits_par_envoi": {
+          "default": 50,
+          "minimum": 0,
+          "title": "Credits Par Envoi",
+          "type": "integer"
+        },
+        "prix_mille_credits_usd": {
+          "default": 0.45,
+          "minimum": 0,
+          "title": "Prix Mille Credits Usd",
           "type": "number"
         },
-        "prix_mille_actions_usd": {
-          "default": 0.0,
-          "minimum": 0,
-          "title": "Prix Mille Actions Usd",
-          "type": "number"
+        "perception": {
+          "default": "flux",
+          "enum": [
+            "flux",
+            "capture"
+          ],
+          "title": "Perception",
+          "type": "string"
         }
       },
       "required": [
-        "prix_iphone_mois_usd"
+        "prix_iphone_mois_par_palier"
       ],
       "title": "Facturation",
       "type": "object"

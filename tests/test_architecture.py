@@ -124,12 +124,7 @@ COUCHES_NEUTRES = (
     "simulation",
 )
 NOMS_DE_PLATEFORME = ("iremotech", "aliremote", "geelark")
-EXCEPTIONS_NOMS = {
-    "scenario/schema.py": "2026-11-10 : la facturation du fichier de regles est encore celle "
-    "d'iRemotech ; disparait avec le chantier cout en credits ALI",
-    "simulation/rapport_simulation.py": "2026-11-10 : le rapport titre son cout sur le modele "
-    "iRemotech ; disparait avec le chantier cout en credits ALI",
-}
+EXCEPTIONS_NOMS: dict[str, str] = {}
 """Fichiers neutres qui nomment encore une plateforme, avec leur date et leur fin."""
 
 # ---------------------------------------------------------------------------

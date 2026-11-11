@@ -229,13 +229,13 @@ def _rouge_franc(pixel: tuple[int, int, int]) -> bool:
     """Un pixel du coeur aime : vif, de teinte magenta a orange.
 
     Instagram remplit le coeur d'un degrade qui varie : rouge vif, rose-magenta
-    (242, 55, 146) et orange-rouge (254, 89, 0), vus sur le 1953 le 2026-11-11, ce
-    dernier en teintes de 5 a 25 degres. Elargir la plage fait sauter un like devant
-    une video orange, jamais en retirer un.
+    (242, 55, 146), orange-rouge (254, 89, 0) et rouge sombre (153, 43, 40, valeur
+    0,6), tous vus sur le 1953 le 2026-11-11. Elargir la plage fait sauter un like
+    devant une video rouge ou orange, jamais en retirer un.
     """
     teinte, saturation, valeur = colorsys.rgb_to_hsv(*(c / 255 for c in pixel))
     degres = teinte * 360
-    return saturation >= 0.5 and valeur >= 0.75 and (degres >= 300 or degres <= 40)
+    return saturation >= 0.5 and valeur >= 0.45 and (degres >= 300 or degres <= 40)
 
 
 def lire_ecran_reels(capture: Capture, catalogue: CatalogueReels) -> EcranReels:

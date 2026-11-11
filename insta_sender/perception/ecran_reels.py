@@ -160,10 +160,12 @@ CATALOGUE_REELS_750X1334 = CatalogueReels(
     bandes_barre=(Zone(0, 1240, 750, 1250), Zone(0, 1316, 750, 1334)),
     point_onglet_reels=(225, 1285),
     colonne=charger_profil_colonne(),
-    zones_interdites=(Zone(628, 297, 745, 415),),
+    zones_interdites=(Zone(0, 735, 130, 865),),
 )
 """Releve sur le telephone 1953 le 2026-11-11 : iPhone SE, Instagram sous iOS 26.1.
-La zone interdite est le bouton AssistiveTouch, a sa place du 2026-11-11."""
+La zone interdite est le bouton AssistiveTouch, marge comprise. Il etait en haut a
+droite (628-745 x 297-415), ou la banniere remonte le coeur ; deplace le 2026-11-11 au
+bord gauche (8-122 x 742-858), ou les Reels ne demandent aucun geste."""
 
 
 @dataclass(frozen=True)

@@ -122,6 +122,16 @@ def test_le_coeur_se_cherche_la_ou_la_colonne_l_a_mis() -> None:
     assert CATALOGUE.point_coeur_a(-96) == (x, y - 96)
 
 
+def test_aucun_geste_du_catalogue_ne_tombe_sous_assistivetouch() -> None:
+    # Le coeur, a tous les decalages cherches, l'onglet Reels et le balayage.
+    bas, haut = CATALOGUE.decalages
+    points = [CATALOGUE.point_coeur_a(d) for d in range(bas, haut + 1)]
+    x, y_depart, y_arrivee = CATALOGUE.balayage
+    points += [CATALOGUE.point_onglet_reels, (x, y_depart), (x, y_arrivee)]
+    assert CATALOGUE.zones_interdites, "le bouton AssistiveTouch doit etre declare"
+    assert not [p for p in points if CATALOGUE.interdit(*p)]
+
+
 def test_sans_colonne_le_coeur_est_introuvable() -> None:
     # Un encart glisse dans le flux des Reels : barre sombre, mais aucun coeur.
     ecran = lire_ecran_reels(capture_synthetique(decalage=None), CATALOGUE)

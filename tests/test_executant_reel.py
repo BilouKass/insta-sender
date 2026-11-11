@@ -125,10 +125,12 @@ def test_un_coeur_remonte_par_une_banniere_est_tape_la_ou_il_est() -> None:
 
 
 def test_un_coeur_sous_assistivetouch_n_est_jamais_tape() -> None:
-    # Essai du 2026-11-11 : la banniere remonte le coeur sous le bouton AssistiveTouch ;
-    # le taper ouvrirait son menu. On saute le like.
+    # Essai du 2026-11-11 : la banniere remontait le coeur sous le bouton AssistiveTouch,
+    # alors en haut a droite ; le taper ouvrirait son menu. On saute le like.
+    ancien = replace(CATALOGUE, zones_interdites=(Zone(628, 297, 745, 415),))
     appareil = _appareil(capture_synthetique(decalage=-96))
-    resultat = _executant(appareil).executer(AIMER)
+    executant = ExecutantReel(appareil, ancien, attendre=Horloge().attendre)
+    resultat = executant.executer(AIMER)
     assert resultat.issue is IssueAction.ECHOUEE
     assert resultat.raison == "geste dans une zone interdite"
     assert appareil.primitives == []

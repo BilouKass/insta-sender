@@ -121,10 +121,20 @@ class CatalogueReels:
     """Le fond de la barre d'onglets au-dessus et au-dessous des icones."""
     point_onglet_reels: tuple[int, int]
     """Ou taper pour aller sur l'onglet Reels."""
+    cible_coeur: Zone
+    """Le bouton coeur entier, dans la mise en page de reference : la main humaine y
+    tire son tap, deplace du decalage de la colonne."""
+    cible_onglet_reels: Zone
+    """L'icone de l'onglet Reels, ou la main humaine tire son tap."""
+    zone_balayage: Zone
+    """Ou un balayage peut partir et arriver : la video, hors de la colonne de droite,
+    de l'en-tete et de la barre d'onglets."""
     colonne: ProfilColonne
     """Le profil de reference de la colonne de droite, pour retrouver son decalage."""
     zones_interdites: tuple[Zone, ...] = ()
     """Ou aucun geste ne part : le bouton AssistiveTouch, dont un tap ouvre le menu."""
+    px_par_mm: float = 326 / 25.4
+    """La densite de l'ecran, pour mettre en pixels des gestes mesures en mm."""
     decalages: tuple[int, int] = (-130, 40)
     """Les decalages cherches, bornes comprises : moins d'une icone de part et d'autre."""
     seuil_colonne: float = 0.6
@@ -159,6 +169,9 @@ CATALOGUE_REELS_750X1334 = CatalogueReels(
     balayage=(320, 800, 550),
     bandes_barre=(Zone(0, 1240, 750, 1250), Zone(0, 1316, 750, 1334)),
     point_onglet_reels=(225, 1285),
+    cible_coeur=Zone(665, 420, 716, 471),
+    cible_onglet_reels=Zone(197, 1262, 254, 1308),
+    zone_balayage=Zone(60, 300, 640, 1120),
     colonne=charger_profil_colonne(),
     zones_interdites=(Zone(0, 735, 130, 865),),
 )

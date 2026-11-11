@@ -12,8 +12,11 @@ from dataclasses import replace
 import pytest
 
 from insta_sender.action.executant import DemandeAction, IssueAction, SessionInterrompue
-from insta_sender.action.reel import ExecutantReel
-from insta_sender.perception.ecran_reels import Zone
+from insta_sender.action.reel import ExecutantReel, vitesse_du_detail
+from insta_sender.comportement.aleatoire import Aleatoire
+from insta_sender.geste.configuration_humaine import charger_config_gestes
+from insta_sender.geste.humain import MainHumaine, tirer_style
+from insta_sender.perception.ecran_reels import CatalogueReels, Zone
 from insta_sender.transport.erreurs import (
     ControleRepris,
     ForfaitEpuise,
@@ -373,3 +376,103 @@ def test_une_requete_perdue_avant_envoi_est_un_echec_simple() -> None:
     resultat = _executant(appareil).executer(AIMER)
     assert resultat.issue is IssueAction.ECHOUEE
     assert resultat.raison == "plateforme.injoignable"
+
+
+# -- la main humaine du compte ---------------------------------------------------
+
+
+def _main(graine: int = 3) -> MainHumaine:
+    config = charger_config_gestes()
+    alea = Aleatoire(graine).derive("geste")
+    style = tirer_style(config, alea)
+    return MainHumaine(
+        config, style, alea, CATALOGUE.largeur, CATALOGUE.hauteur, CATALOGUE.px_par_mm
+    )
+
+
+def _humain(
+    appareil: object, catalogue: CatalogueReels = CATALOGUE, graine: int = 3
+) -> tuple[ExecutantReel, Horloge]:
+    horloge = Horloge()
+    executant = ExecutantReel(
+        appareil,  # type: ignore[arg-type]
+        catalogue,
+        attendre=horloge.attendre,
+        horloge=horloge,
+        main=_main(graine),
+    )
+    return executant, horloge
+
+
+def _dans(zone: Zone, x: int, y: int) -> bool:
+    return zone.x0 <= x < zone.x1 and zone.y0 <= y < zone.y1
+
+
+def test_la_main_tape_le_coeur_dans_sa_cible_decalee_jamais_au_meme_pixel() -> None:
+    sans_zone = replace(CATALOGUE, zones_interdites=())
+    points = set()
+    for graine in range(12):
+        appareil = _appareil(
+            capture_synthetique(decalage=-60),
+            capture_synthetique(decalage=-60, coeur_rouge=True),
+        )
+        executant, _ = _humain(appareil, sans_zone, graine)
+        assert executant.executer(AIMER).issue is IssueAction.FAITE
+        (tap,) = appareil.primitives
+        assert isinstance(tap, Tap)
+        assert _dans(CATALOGUE.cible_coeur.decaler(-60), tap.x, tap.y)
+        points.add((tap.x, tap.y))
+    assert len(points) > 8
+
+
+def test_la_main_tape_l_onglet_dans_sa_cible() -> None:
+    appareil = _appareil(capture_synthetique(**FIL), capture_synthetique())
+    executant, _ = _humain(appareil)
+    assert executant.executer(ALLER).issue is IssueAction.FAITE
+    (tap,) = appareil.primitives
+    assert isinstance(tap, Tap)
+    assert _dans(CATALOGUE.cible_onglet_reels, tap.x, tap.y)
+
+
+def test_la_main_balaie_dans_sa_zone_et_pas_au_trait_fixe() -> None:
+    traits = set()
+    for graine in range(8):
+        appareil = _appareil(
+            capture_synthetique(auteur="ba.byfacee"), capture_synthetique(auteur="lilbayliie")
+        )
+        executant, _ = _humain(appareil, graine=graine)
+        assert executant.executer(DEFILER).issue is IssueAction.FAITE
+        (balayage,) = appareil.primitives
+        assert isinstance(balayage, Balayage)
+        zone = CATALOGUE.zone_balayage
+        for x, y in ((balayage.x1, balayage.y1), (balayage.x2, balayage.y2)):
+            assert _dans(zone, x, y)
+            assert not CATALOGUE.interdit(x, y)
+        assert balayage.y2 < balayage.y1
+        traits.add(balayage)
+    x, y0, y1 = CATALOGUE.balayage
+    assert Balayage(x, y0, x, y1) not in traits
+    assert len(traits) == 8
+
+
+def test_la_main_tire_la_pause_de_stabilisation() -> None:
+    appareil = _appareil(capture_synthetique(), capture_synthetique(coeur_rouge=True))
+    executant, horloge = _humain(appareil)
+    executant.executer(AIMER)
+    (pause,) = horloge.attentes
+    reglage = charger_config_gestes().pause_stabilisation
+    assert reglage.min_s <= pause <= reglage.max_s
+    assert pause != pytest.approx(0.5)
+
+
+@pytest.mark.parametrize(
+    ("detail", "vitesse"),
+    [
+        ("swipe_vertical_haut / rapide", "rapide"),
+        ("passe 2/3, swipe_vertical_haut / tres_lent", "tres_lent"),
+        ("", None),
+        ("tap", None),
+    ],
+)
+def test_la_vitesse_se_lit_dans_le_detail(detail: str, vitesse: str | None) -> None:
+    assert vitesse_du_detail(detail) == vitesse

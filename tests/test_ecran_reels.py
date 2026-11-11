@@ -130,6 +130,17 @@ def test_aucun_geste_du_catalogue_ne_tombe_sous_assistivetouch() -> None:
     points += [CATALOGUE.point_onglet_reels, (x, y_depart), (x, y_arrivee)]
     assert CATALOGUE.zones_interdites, "le bouton AssistiveTouch doit etre declare"
     assert not [p for p in points if CATALOGUE.interdit(*p)]
+    # Les cibles de la main humaine, a tous les decalages, n'y touchent pas non plus.
+    cibles = [CATALOGUE.cible_coeur.decaler(d) for d in range(bas, haut + 1)]
+    cibles.append(CATALOGUE.cible_onglet_reels)
+    for cible in cibles:
+        coins = [(cible.x0, cible.y0), (cible.x1 - 1, cible.y0)]
+        coins += [(cible.x0, cible.y1 - 1), (cible.x1 - 1, cible.y1 - 1)]
+        assert not [c for c in coins if CATALOGUE.interdit(*c)], cible
+    # Le centre des cibles est le point de reference.
+    coeur, onglet = CATALOGUE.cible_coeur, CATALOGUE.cible_onglet_reels
+    assert coeur.contient(*CATALOGUE.point_coeur)
+    assert onglet.contient(*CATALOGUE.point_onglet_reels)
 
 
 def test_sans_colonne_le_coeur_est_introuvable() -> None:

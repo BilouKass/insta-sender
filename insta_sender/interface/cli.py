@@ -15,7 +15,7 @@ Trois regles, tirees de `specifications.md` section 4.
 Ecrit le 2026-10-20, chantier C1 : `regles valider`, `regles schema`, `compte lister`,
 `compte etat`, puis `simuler` avec le rapport de simulation. Depuis le 2026-11-09, ce
 fichier ne fait plus que lire les arguments et rendre l'enveloppe : le travail et la
-traduction des erreurs vivent dans `operations.py`, que l'API HTTP appelle aussi.
+traduction des erreurs vivent dans `operations`, que l'API HTTP appelle aussi.
 """
 
 from __future__ import annotations

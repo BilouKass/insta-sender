@@ -288,7 +288,9 @@ insta_sender/
     cli.py                   typer, enveloppe JSON {ok, donnees, erreurs}, codes stables :
                              regles, parametres, simuler, compte, appareil, api servir ;
                              depot choisi par les parametres
-    operations.py            le travail commun a la CLI et a l'API, table des statuts HTTP
+    operations/              le travail commun a la CLI et a l'API, un module par sujet :
+                             contexte, erreurs (codes et statuts HTTP), regles,
+                             parametres (.env), simulation, comptes
     api.py                   l'API HTTP FastAPI, voir api.md ; meme operation par route
     travaux.py               la file des simulations lancees par l'API
     appareils.py             les telephones vus par l'API : liste, etat, capture, action ;
@@ -626,7 +628,7 @@ insta statistiques relever --compte <id>
 ```
 
 Depuis le 2026-11-09, un site web pilote les mêmes opérations par une API HTTP, `insta api servir`.
-Chaque route appelle l'opération de la commande correspondante (`interface/operations.py`) et rend la
+Chaque route appelle l'opération de la commande correspondante (`interface/operations/`) et rend la
 même enveloppe ; un test échoue si une commande n'a pas sa route ou l'inverse. Le fichier de règles
 s'y modifie par lots d'opérations ciblées, versionnés par `ETag` et `If-Match`, en ne réécrivant que
 les lignes qui changent. Tout est dans `api.md`.

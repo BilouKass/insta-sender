@@ -1,7 +1,7 @@
 """L'API HTTP : ce que la ligne de commande fait, pour un site web.
 
 Ecrite le 2026-11-09, phase 3 du plan de l'API web. Chaque route appelle une
-operation de `operations.py`, la meme que la commande `insta` correspondante,
+operation de `operations`, la meme que la commande `insta` correspondante,
 et rend la meme enveloppe `{"ok", "donnees", "erreurs"}`, avec le statut HTTP
 que porte le code d'erreur.
 
@@ -68,6 +68,7 @@ from insta_sender.interface.operations import (
     ErreurOperation,
     construire_contexte,
     ouvrir_depot,
+    une_erreur,
 )
 from insta_sender.interface.travaux import Registre
 from insta_sender.scenario import edition
@@ -343,10 +344,6 @@ def _enveloppe_echec(echec: Echec) -> JSONResponse:
     return JSONResponse(echec.enveloppe(), status_code=echec.statut_http)
 
 
-def _une_erreur(code: str, message: str, donnees: Any = None) -> JSONResponse:
-    return _enveloppe_echec(Echec([{"code": code, "message": message}], donnees))
-
-
 def version_du_fichier(donnees: Any) -> str | None:
     """La version du fichier tel qu'il est sur le disque apres la requete, pour l'`ETag`.
 
@@ -443,7 +440,9 @@ def creer_application(
         """Refuse un en-tete `Host` qui ne nomme pas la machine : DNS rebinding."""
         entete = requete.headers.get("host", "")
         if _nom_d_hote(entete) not in reglages.hotes:
-            return _une_erreur("api.hote_refuse", f"en-tete Host refuse : {entete!r}")
+            return _enveloppe_echec(
+                une_erreur("api.hote_refuse", f"en-tete Host refuse : {entete!r}")
+            )
         return await suivant(requete)
 
     application.add_middleware(
@@ -468,13 +467,17 @@ def creer_application(
             for e in erreur.errors()
         ]
         message = "; ".join(f"{c['champ']} : {c['message']}" for c in champs)
-        return _une_erreur("argument", message or "requete invalide", {"champs": champs})
+        return _enveloppe_echec(
+            une_erreur("argument", message or "requete invalide", {"champs": champs})
+        )
 
     @application.exception_handler(ExceptionHttp)
     async def erreur_http(_requete: Request, erreur: ExceptionHttp) -> JSONResponse:
         """Route inconnue ou methode refusee : la meme enveloppe que le reste."""
         codes = {404: "api.route_inconnue", 405: "api.methode"}
-        reponse = _une_erreur(codes.get(erreur.status_code, "api.http"), str(erreur.detail))
+        reponse = _enveloppe_echec(
+            une_erreur(codes.get(erreur.status_code, "api.http"), str(erreur.detail))
+        )
         reponse.status_code = erreur.status_code
         return reponse
 
@@ -626,8 +629,10 @@ def creer_application(
     ) -> JSONResponse:
         """Ecrit des parametres dans `.env`, en mode local seulement."""
         if reglages.mode != "local":
-            return _une_erreur(
-                "api.interdit", "les parametres ne se modifient a distance qu'avec un JWT"
+            return _enveloppe_echec(
+                une_erreur(
+                    "api.interdit", "les parametres ne se modifient a distance qu'avec un JWT"
+                )
             )
         return repondre(
             lambda contexte: operations.modifier_parametres(
@@ -669,9 +674,11 @@ def creer_application(
         """L'etat d'un travail ; une fois termine, le rapport de simulation complet."""
         travail = travaux.lire(identifiant)
         if travail is None:
-            return _une_erreur(
-                "travail.inconnu",
-                f"aucun travail {identifiant!r} : inconnu, oublie, ou serveur redemarre",
+            return _enveloppe_echec(
+                une_erreur(
+                    "travail.inconnu",
+                    f"aucun travail {identifiant!r} : inconnu, oublie, ou serveur redemarre",
+                )
             )
         return JSONResponse(operations.reussite(travail))
 
@@ -679,8 +686,10 @@ def creer_application(
 
     def repondre_appareil(travail: Callable[[], Any]) -> JSONResponse:
         if reglages.mode != "local":
-            return _une_erreur(
-                "api.interdit", "les telephones ne se pilotent a distance qu'avec un JWT"
+            return _enveloppe_echec(
+                une_erreur(
+                    "api.interdit", "les telephones ne se pilotent a distance qu'avec un JWT"
+                )
             )
         try:
             donnees = travail()

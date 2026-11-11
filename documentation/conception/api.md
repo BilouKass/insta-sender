@@ -2,7 +2,7 @@
 
 Écrite du 2026-11-09, en cinq phases sur la branche `api-web`. Elle permet à un site web de piloter
 tout l'outil : le fichier de règles, les comptes, les paramètres et les simulations. Chaque route
-appelle la même opération que la commande `insta` correspondante (`insta_sender/interface/operations.py`),
+appelle la même opération que la commande `insta` correspondante (`insta_sender/interface/operations/`),
 rend la même enveloppe JSON et porte les mêmes codes d'erreur. Le schéma OpenAPI complet est dans
 `openapi.json`, à côté de ce fichier, et le serveur le sert à `/openapi.json` et `/docs`.
 

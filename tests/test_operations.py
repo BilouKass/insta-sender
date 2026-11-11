@@ -121,8 +121,9 @@ def test_des_parametres_invalides_ne_recopient_aucune_valeur() -> None:
 
 
 def test_tout_code_emis_par_les_operations_a_un_statut() -> None:
-    source = Path(operations.__file__).read_text(encoding="utf-8")
-    codes = set(re.findall(r'(?:_une_erreur|ErreurOperation)\(\s*"([^"]+)"', source))
+    paquet = Path(operations.__file__).parent
+    source = "\n".join(f.read_text(encoding="utf-8") for f in sorted(paquet.rglob("*.py")))
+    codes = set(re.findall(r'(?:une_erreur|ErreurOperation)\(\s*"([^"]+)"', source))
     codes |= set(re.findall(r'\{"code": "([^"]+)"', source))
     edition_source = Path(edition.__file__).read_text(encoding="utf-8")
     codes |= set(re.findall(r'ErreurEdition\(\s*"([^"]+)"', edition_source))

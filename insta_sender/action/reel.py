@@ -1,0 +1,196 @@
+"""L'executant reel des Reels : regarder, aimer et passer au suivant sur un vrai telephone.
+
+Premiere tranche reelle (2026-11-11). Trois actions du fichier de regles, jouees sur
+un `Appareil` et verifiees sur l'image par la perception minimale de
+`perception/ecran_reels.py` ; toute autre action est refusee en `ECHOUEE`.
+
+- `visionner_reel` : laisser passer la duree prevue, sans toucher l'ecran.
+- `defiler_reels` : capture, balayage du catalogue, capture ; faite si l'auteur a change.
+- `aimer_contenu` : capture ; pas sur les Reels, la session s'arrete (on ne tape
+  jamais a l'aveugle) ; coeur deja rouge, on ne tape pas, car un tap retirerait le
+  like ; sinon tap sur le coeur, capture, faite si le coeur est rouge.
+
+Les erreurs de la plateforme se traduisent ainsi : quelqu'un a pris la main, le canal
+est perdu ou le telephone hors ligne, la session s'interrompt ; une requete de geste
+partie sans reponse fait relire l'ecran (post-condition vraie : faite, sinon effet
+incertain, jamais un geste rejoue) ; toute autre erreur rend l'action `ECHOUEE`, avec
+le code de l'erreur en raison.
+
+La duree rendue est toujours le temps reellement ecoule, lu sur l'horloge injectee.
+"""
+
+from __future__ import annotations
+
+import time
+from collections.abc import Callable
+
+import structlog
+
+from insta_sender.action.executant import (
+    DemandeAction,
+    IssueAction,
+    ResultatAction,
+    SessionInterrompue,
+)
+from insta_sender.perception.ecran_reels import (
+    CATALOGUE_REELS_750X1334,
+    CatalogueReels,
+    EcranReels,
+    a_change_de_reel,
+    lire_ecran_reels,
+)
+from insta_sender.transport.appareil import Appareil
+from insta_sender.transport.erreurs import (
+    AppareilHorsLigne,
+    CanalPerdu,
+    ControleRepris,
+    ErreurPlateforme,
+    PlateformeInjoignable,
+)
+from insta_sender.transport.modeles import Balayage, Primitive, Tap
+
+_journal = structlog.get_logger(sous_systeme="action.reel")
+
+INTERRUPTIONS = (ControleRepris, CanalPerdu, AppareilHorsLigne)
+"""Les erreurs apres lesquelles continuer la session n'a plus de sens."""
+
+IssueEtRaison = tuple[IssueAction, str]
+"""Ce qu'une action rend, avant que la duree mesuree s'y ajoute."""
+
+
+class ExecutantReel:
+    """Un `Executant` qui joue les Reels sur un appareil et verifie chaque geste a l'image."""
+
+    def __init__(
+        self,
+        appareil: Appareil,
+        catalogue: CatalogueReels = CATALOGUE_REELS_750X1334,
+        attendre: Callable[[float], None] = time.sleep,
+        horloge: Callable[[], float] = time.monotonic,
+        stabilisation_s: float = 0.5,
+    ) -> None:
+        self._appareil = appareil
+        self._catalogue = catalogue
+        self._attendre = attendre
+        self._horloge = horloge
+        self._stabilisation_s = stabilisation_s
+        """Pause entre un geste et la capture qui le verifie : l'animation se termine."""
+        self._actions: dict[str, Callable[[DemandeAction], IssueEtRaison]] = {
+            "visionner_reel": self._visionner,
+            "defiler_reels": self._defiler,
+            "aimer_contenu": self._aimer,
+        }
+
+    def executer(self, demande: DemandeAction) -> ResultatAction:
+        """Joue l'action ; leve `SessionInterrompue` si la session doit s'arreter."""
+        debut = self._horloge()
+        action = self._actions.get(demande.nom)
+        try:
+            if action is None:
+                issue, raison = IssueAction.ECHOUEE, "non supportee"
+            else:
+                issue, raison = action(demande)
+        except SessionInterrompue as interruption:
+            _journal.warning(
+                "reel.action",
+                nom=demande.nom,
+                issue="interrompue",
+                raison=str(interruption),
+                duree_s=round(self._horloge() - debut, 3),
+            )
+            raise
+        except INTERRUPTIONS as erreur:
+            raison = f"{erreur.code} : {erreur.message}"
+            _journal.warning(
+                "reel.action",
+                nom=demande.nom,
+                issue="interrompue",
+                raison=raison,
+                duree_s=round(self._horloge() - debut, 3),
+            )
+            raise SessionInterrompue(raison) from erreur
+        except ErreurPlateforme as erreur:
+            issue, raison = IssueAction.ECHOUEE, erreur.code
+        resultat = ResultatAction(issue, self._horloge() - debut, raison)
+        _journal.info(
+            "reel.action",
+            nom=demande.nom,
+            issue=resultat.issue.value,
+            raison=resultat.raison,
+            duree_s=round(resultat.duree_s, 3),
+        )
+        return resultat
+
+    def attendre(self, secondes: float) -> float:
+        """Laisse passer ce temps ; rend le temps mesure, pas le temps demande."""
+        debut = self._horloge()
+        self._attendre(secondes)
+        return self._horloge() - debut
+
+    # -- les trois actions -------------------------------------------------------
+
+    def _visionner(self, demande: DemandeAction) -> IssueEtRaison:
+        self._attendre(demande.duree_prevue_s)
+        return IssueAction.FAITE, ""
+
+    def _defiler(self, demande: DemandeAction) -> IssueEtRaison:
+        avant = self._lire_sur_les_reels()
+        x, y_depart, y_arrivee = self._catalogue.balayage
+
+        def suivant(ecran: EcranReels) -> bool:
+            return a_change_de_reel(avant, ecran, self._catalogue)
+
+        return self._geste(Balayage(x, y_depart, x, y_arrivee), suivant, "meme reel")
+
+    def _aimer(self, demande: DemandeAction) -> IssueEtRaison:
+        avant = self._lire_sur_les_reels()
+        if avant.coeur_aime:
+            # Taper sur un coeur rouge retirerait le like : on ne touche a rien.
+            return IssueAction.ECHOUEE, "deja aime"
+
+        def aime(ecran: EcranReels) -> bool:
+            return ecran.coeur_aime
+
+        return self._geste(Tap(*self._catalogue.point_coeur), aime, "coeur toujours vide")
+
+    # -- outils ------------------------------------------------------------------
+
+    def _geste(
+        self, primitive: Primitive, verifier: Callable[[EcranReels], bool], raison_echec: str
+    ) -> IssueEtRaison:
+        """Joue la primitive puis verifie la post-condition sur une nouvelle capture."""
+        try:
+            self._appareil.executer(primitive)
+        except PlateformeInjoignable as erreur:
+            if not erreur.effet_incertain:
+                raise
+            return self._trancher_le_doute(verifier)
+        self._attendre(self._stabilisation_s)
+        if verifier(self._lire()):
+            return IssueAction.FAITE, ""
+        return IssueAction.ECHOUEE, raison_echec
+
+    def _trancher_le_doute(self, verifier: Callable[[EcranReels], bool]) -> IssueEtRaison:
+        """Le geste est parti sans reponse : l'ecran dit s'il a agi, sinon c'est incertain."""
+        try:
+            self._attendre(self._stabilisation_s)
+            ecran = lire_ecran_reels(self._appareil.capture(), self._catalogue)
+        except (ErreurPlateforme, ValueError):
+            return IssueAction.INCERTAINE, "geste sans reponse, ecran illisible"
+        if verifier(ecran):
+            return IssueAction.FAITE, "geste sans reponse, effet constate"
+        return IssueAction.INCERTAINE, "geste sans reponse, effet non constate"
+
+    def _lire(self) -> EcranReels:
+        """Capture et lit l'ecran ; une capture que le catalogue ne lit pas arrete tout."""
+        try:
+            return lire_ecran_reels(self._appareil.capture(), self._catalogue)
+        except ValueError as erreur:
+            raise SessionInterrompue(f"capture illisible : {erreur}") from erreur
+
+    def _lire_sur_les_reels(self) -> EcranReels:
+        """L'ecran avant un geste ; s'il n'est pas celui des Reels, la session s'arrete."""
+        ecran = self._lire()
+        if not ecran.est_reels:
+            raise SessionInterrompue("ecran inattendu : pas sur les Reels, aucun geste joue")
+        return ecran

@@ -94,7 +94,13 @@ RACINE = Path(__file__).resolve().parent.parent
 REGLES = RACINE / "regles" / "warmup_client.yaml"
 ACTIVITE_REELS = "parcourir_reels"
 """La seule activite que le mode `--moteur` laisse au plan de journee."""
-PROVOCATIONS = {"profil": "p_visiter_profil", "retour": "p_retour_arriere"}
+PROVOCATIONS = {
+    "profil": "p_visiter_profil",
+    "retour": "p_retour_arriere",
+    "stories": "p_regarder_stories_a_la_une",
+    "posts": "p_regarder_posts_recents",
+    "abonnements": "p_consulter_abonnements",
+}
 """Ce que `--provoquer` peut forcer, et le modele de probabilite qu'il remplace."""
 PROBABILITE_PROVOQUEE = 0.35
 """La probabilite d'un chemin provoque : assez pour le voir en quelques minutes."""

@@ -236,12 +236,6 @@ def test_le_nettoyage_evince_les_absents_et_rend_les_sessions_oisives() -> None:
 # -- securite ----------------------------------------------------------------------
 
 
-def test_le_mode_distant_refuse_les_telephones(contexte: Contexte) -> None:
-    client = _client(contexte, _registre(), ConfigurationApi(mode="distant"))
-    reponse = client.get("/appareils")
-    assert reponse.status_code == 403 and reponse.json()["erreurs"][0]["code"] == "api.interdit"
-
-
 def test_le_site_peut_rendre_la_main_par_delete(contexte: Contexte) -> None:
     reponse = _client(contexte, _registre()).options(
         f"/appareils/{TELEPHONE}/session",

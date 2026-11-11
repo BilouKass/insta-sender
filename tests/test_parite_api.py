@@ -13,13 +13,12 @@ from pathlib import Path
 from typing import Any
 
 import typer.main
-from fastapi.routing import APIRoute
 
 from insta_sender.interface import cli
 from insta_sender.interface.api import (
     ConfigurationApi,
-    CorpsSimulation,
     creer_application,
+    routes_servies,
     schema_openapi,
 )
 from insta_sender.interface.operations import (
@@ -27,6 +26,7 @@ from insta_sender.interface.operations import (
     DemandeSimulation,
     construire_contexte,
 )
+from insta_sender.interface.routes.simulations import CorpsSimulation
 
 DOCUMENTATION = Path(__file__).resolve().parent.parent / "documentation" / "conception"
 
@@ -85,12 +85,7 @@ def _commandes() -> set[str]:
 def _routes() -> set[str]:
     application = creer_application(construire_contexte, ConfigurationApi())
     application.state.registre.fermer()
-    return {
-        f"{methode} {route.path}"
-        for route in application.routes
-        if isinstance(route, APIRoute)
-        for methode in route.methods
-    }
+    return routes_servies(application)
 
 
 def test_chaque_commande_a_sa_route_et_chaque_route_sa_commande() -> None:

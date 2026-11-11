@@ -314,7 +314,7 @@ insta_sender/
   orchestration/    planificateur, budget, incidents        [a venir]
   interface/        cli.py, la ligne de commande `insta` a  [ecrit]
                     sortie JSON ; operations/, le travail commun
-                    a la CLI et a l'API ; api.py, l'API HTTP FastAPI
+                    a la CLI et a l'API ; api.py et routes/, l'API
                     qu'un site web pilote ; travaux.py, la file des
                     simulations lancees par l'API ; appareils.py,
                     les telephones vus par l'API : flux, controle ;

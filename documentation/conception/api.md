@@ -51,8 +51,9 @@ En mode `local`, l'API n'a pas de jeton. Trois protections la remplacent :
   `127.0.0.1` (DNS rebinding) et appeler l'API comme si elle était le site ;
 - **seules les origines de `INSTA_API_ORIGINES` passent le CORS** ; l'en-tête `ETag` leur est exposé.
 
-Le mode `distant` refuse de démarrer tant que le JWT n'est pas écrit (`non_ecrit`). Même lancé,
-`PATCH /parametres` y répondrait `api.interdit`.
+Le mode `distant` refuse de démarrer tant que le JWT n'est pas écrit (`non_ecrit`) : une
+`ConfigurationApi` distante ne se construit même pas, si bien qu'aucune route n'a à vérifier le mode.
+`api.interdit` reste réservé aux refus du futur mode distant.
 
 ## 3. Enveloppe et codes d'erreur
 
@@ -71,7 +72,7 @@ Le code est stable, le message est pour un humain. Le statut HTTP vient du premi
 | `regles.operation` | 400 | opération mal formée ou impossible : `ajouter` sur une clé existante, position hors liste |
 | `parametres.inconnus` | 400 | paramètre qui n'existe pas |
 | `api.hote_refuse` | 400 | en-tête `Host` étranger |
-| `api.interdit` | 403 | action refusée dans ce mode |
+| `api.interdit` | 403 | action refusée dans ce mode (réservé au mode distant, pas encore émis) |
 | `fichier.introuvable` | 404 | fichier absent |
 | `compte.inconnu` | 404 | compte absent du dépôt |
 | `regles.chemin` | 404 | aucun élément à ce chemin |

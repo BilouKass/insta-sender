@@ -291,7 +291,10 @@ insta_sender/
     operations/              le travail commun a la CLI et a l'API, un module par sujet :
                              contexte, erreurs (codes et statuts HTTP), regles,
                              parametres (.env), simulation, comptes
-    api.py                   l'API HTTP FastAPI, voir api.md ; meme operation par route
+    api.py                   l'application FastAPI, voir api.md : configuration, services,
+                             middleware, erreurs HTTP
+    routes/                  un routeur par ressource (etat, regles, comptes, parametres,
+                             simulations, appareils) ; commun.py : services et `repondre`
     travaux.py               la file des simulations lancees par l'API
     appareils.py             les telephones vus par l'API : liste, etat, capture, action ;
                              registre du serveur, flux partage en MJPEG, session de controle

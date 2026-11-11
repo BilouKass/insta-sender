@@ -64,6 +64,13 @@ FRONTIERE = "image"
 
 TYPE_FLUX = f"multipart/x-mixed-replace; boundary={FRONTIERE}"
 
+IPS_FLUX_SERVEUR = 5
+"""Images par seconde demandees a la plateforme pour le flux que le site regarde.
+
+Le registre relaie a 5 images par seconde au plus : en demander davantage a la
+plateforme couterait des credits pour des images que personne ne verrait.
+"""
+
 
 # ---------------------------------------------------------------------------
 # Plateforme et traductions

@@ -325,10 +325,11 @@ def test_une_variable_d_environnement_masque_le_fichier(
     ]
 
 
-def test_hors_du_mode_local_les_parametres_sont_refuses(contexte: Contexte, env: Path) -> None:
-    client = _client(contexte, env, mode="distant")
-    reponse = client.patch("/parametres", json={"valeurs": {"api_port": 8766}})
-    assert reponse.status_code == 403 and reponse.json()["erreurs"][0]["code"] == "api.interdit"
+def test_une_configuration_distante_ne_se_construit_pas(env: Path) -> None:
+    """Sans JWT, aucune route ne peut servir les parametres ni les telephones a distance."""
+    with pytest.raises(ErreurOperation) as capture:
+        ConfigurationApi(mode="distant", origines=(ORIGINE,), fichier_env=env)
+    assert capture.value.code == "non_ecrit"
 
 
 # ---------------------------------------------------------------------------

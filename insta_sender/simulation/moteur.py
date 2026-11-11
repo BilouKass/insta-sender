@@ -114,6 +114,9 @@ class Issue(StrEnum):
     """Partie sans preuve d'effet : comptee comme faite pour les quotas et les effets."""
     INTERROMPUE = "session interrompue"
     """L'executant a arrete la session ; ce qui restait est journalise non emis."""
+    ACTIVITE_COUPEE = "activite coupee"
+    """Une action de l'entree a echoue : on n'est pas sur l'ecran de l'activite, son
+    corps et sa sortie ne sont pas joues. Le detail nomme l'action echouee."""
 
 
 ISSUES_ENVOYEES = frozenset({Issue.FAITE, Issue.ECHOUEE, Issue.INCERTAINE})
@@ -379,6 +382,9 @@ class MoteurSession:
         self.consultations_emises: list[ConsultationEmise] = []
         self.elements_non_emis: list[ElementPlace] = []
         """Ce qui etait prevu et n'est pas parti : a liberer, jamais perdu en silence."""
+        self._derniere_echouee = ""
+        """La derniere action que l'executant a rendue echouee, pour couper une entree."""
+        self._echecs = 0
 
     # -- fonctions exposees au mini-langage des gardes ----------------------
 
@@ -593,8 +599,18 @@ class MoteurSession:
 
     def _executer_activite(self, activite: Activite, nom: str, profondeur: int = 0) -> None:
         precedente, self._activite = self._activite, nom
+        # L'entree amene sur l'ecran de l'activite. Si l'executant dit qu'elle a
+        # echoue, on n'y est pas : le corps et la sortie se joueraient sur le mauvais
+        # ecran (s'abonner depuis un reel, revenir en arriere hors de l'onglet). On
+        # coupe l'activite, la session continue. Une issue incertaine ne coupe pas :
+        # elle compte comme faite. En simulation rien n'echoue, rien ne change.
+        echecs = self._echecs
         for noeud in activite.entree:
             self._executer(noeud, profondeur)
+            if self._echecs > echecs:
+                self._noter(nom, Issue.ACTIVITE_COUPEE, profondeur, self._derniere_echouee)
+                self._activite = precedente
+                return
         if activite.corps is not None:
             self._executer(activite.corps, profondeur)
         for noeud in activite.sortie:
@@ -746,6 +762,8 @@ class MoteurSession:
                 self._minute += duree / 60.0
             if issue is Issue.ECHOUEE:
                 echouee = True
+                self._echecs += 1
+                self._derniere_echouee = noeud.action
                 break
             durees.append(duree)
             for quota in noeud.quotas:

@@ -118,6 +118,45 @@ def test_une_publication_echouee_n_est_pas_emise(regles: ReglesWarmup) -> None:
     assert envoyees and set(envoyees) == {Issue.ECHOUEE}
 
 
+def test_une_entree_ratee_coupe_l_activite_et_sa_sortie(regles: ReglesWarmup) -> None:
+    # Ouvrir le profil a echoue : on est reste sur le reel. Regarder ses stories,
+    # s'abonner ou revenir en arriere se jouerait sur le mauvais ecran.
+    temoin, _ = _journee(regles, 7)
+    assert Issue.FAITE in _issues(temoin, "ouvrir_profil_auteur"), "le jour 7 ouvre un profil"
+    assert Issue.FAITE in _issues(temoin, "revenir_en_arriere")
+    executant = FauxExecutant({"ouvrir_profil_auteur": IssueAction.ECHOUEE})
+    journee, _ = _journee(regles, 7, executant)
+    evenements = list(journee.evenements())
+    assert Issue.ECHOUEE in _issues(journee, "ouvrir_profil_auteur")
+    profil = [e for e in evenements if e.activite == "explorer_profil"]
+    assert not [e for e in profil if e.issue is Issue.FAITE]
+    assert not _issues(journee, "revenir_en_arriere")
+    coupures = [e for e in evenements if e.issue is Issue.ACTIVITE_COUPEE]
+    assert coupures and all(e.libelle == "explorer_profil" for e in coupures)
+    assert all(e.detail == "ouvrir_profil_auteur" for e in coupures)
+
+
+def test_apres_une_entree_ratee_la_session_continue(regles: ReglesWarmup) -> None:
+    executant = FauxExecutant({"aller_onglet_reels": IssueAction.ECHOUEE})
+    journee, _ = _journee(regles, 7, executant)
+    evenements = list(journee.evenements())
+    rangs = [i for i, e in enumerate(evenements) if e.libelle == "aller_onglet_reels"]
+    assert rangs, "le jour 7 passe par l'onglet Reels"
+    for rang in rangs:
+        assert evenements[rang].issue is Issue.ECHOUEE
+        coupure = evenements[rang + 1]
+        assert (coupure.libelle, coupure.issue) == ("parcourir_reels", Issue.ACTIVITE_COUPEE)
+    # Les autres activites de la journee ont lieu.
+    assert any(e.issue is Issue.FAITE and e.activite != "parcourir_reels" for e in evenements)
+
+
+def test_une_entree_incertaine_ne_coupe_pas_l_activite(regles: ReglesWarmup) -> None:
+    executant = FauxExecutant({"ouvrir_profil_auteur": IssueAction.INCERTAINE})
+    journee, _ = _journee(regles, 7, executant)
+    assert not [e for e in journee.evenements() if e.issue is Issue.ACTIVITE_COUPEE]
+    assert Issue.FAITE in _issues(journee, "revenir_en_arriere")
+
+
 def test_une_action_echouee_est_quand_meme_facturee(regles: ReglesWarmup) -> None:
     journee, _ = _journee(regles, 7, FauxExecutant({"aimer_contenu": IssueAction.ECHOUEE}))
     envoyees = sum(e.issue in ISSUES_ENVOYEES for s in journee.sessions for e in s.journal)

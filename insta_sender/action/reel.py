@@ -355,6 +355,38 @@ class ExecutantReel:
             return issue, raison
         raise SessionInterrompue("bloque sur un profil : deux retours n'ont rien donne")
 
+    # -- remise en ordre ---------------------------------------------------------
+
+    def ramener_aux_reels(self, essais: int = 4) -> bool:
+        """Ramene le telephone sur les Reels apres une session : vrai s'il y est.
+
+        Ecran par ecran, ce que la perception reconnait : une story se ferme par un
+        balayage vers le bas, une liste d'abonnements ou un profil se quitte par le
+        chevron. Devant un ecran inconnu (feuille, menu), rien n'est touche : c'est
+        faux, et une personne regarde. Une erreur de la plateforme rend faux aussi.
+        """
+        try:
+            for _ in range(essais):
+                capture = self._appareil.capture()
+                reels = self._reels(capture)
+                if reels.est_reels and reels.barre_presente:
+                    self._pile = PileEcrans(self._navigation, Ecran.REELS_ONGLET)
+                    return True
+                profil = self._profil_lu(capture)
+                if profil.est_visionneuse:
+                    geste: Primitive = Balayage(375, 450, 375, 1000)
+                elif profil.est_profil or profil.est_abonnements:
+                    cible = self._profil.cible_chevron
+                    geste = Tap((cible.x0 + cible.x1) // 2, (cible.y0 + cible.y1) // 2)
+                else:
+                    return False
+                self.dernier_geste = geste
+                self._appareil.executer(geste)
+                self._attendre(self._pause())
+        except (ErreurPlateforme, SessionInterrompue):
+            return False
+        return False
+
     # -- T3 : le profil en lecture -------------------------------------------------
 
     def _regarder_a_la_une(self, demande: DemandeAction) -> IssueEtRaison:

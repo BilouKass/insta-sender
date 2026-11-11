@@ -685,3 +685,39 @@ def test_la_liste_des_abonnements_s_ouvre_defile_a_gauche_et_se_quitte() -> None
     assert isinstance(defilement, Balayage)
     assert max(defilement.x1, defilement.x2) < PROFIL.colonne_boutons.x0
     assert isinstance(retour, Tap) and PROFIL.cible_chevron.contient(retour.x, retour.y)
+
+
+# -- remise en ordre en fin de session -------------------------------------------
+
+
+def test_la_remise_en_ordre_quitte_story_et_profil_jusqu_aux_reels() -> None:
+    appareil = _appareil(visionneuse_synthetique(), profil_synthetique(), _reel(A))
+    assert _executant(appareil).ramener_aux_reels()
+    balayage, tap = appareil.primitives
+    assert isinstance(balayage, Balayage) and balayage.y2 > balayage.y1
+    assert isinstance(tap, Tap) and PROFIL.cible_chevron.contient(tap.x, tap.y)
+
+
+def test_sur_les_reels_la_remise_en_ordre_ne_touche_rien() -> None:
+    appareil = _appareil(_reel(A))
+    assert _executant(appareil).ramener_aux_reels()
+    assert appareil.primitives == []
+
+
+def _ecran_inconnu() -> Capture:
+    """Un ecran ni Reels, ni profil, ni story : barre d'etat bleue, sans barre d'onglets."""
+    import io
+
+    from PIL import Image, ImageDraw
+
+    image = Image.open(io.BytesIO(capture_synthetique(sans_barre=True).donnees)).convert("RGB")
+    ImageDraw.Draw(image).rectangle((0, 0, 750, 40), fill=(20, 110, 235))
+    tampon = io.BytesIO()
+    image.save(tampon, format="JPEG", quality=90)
+    return Capture(tampon.getvalue(), 750, 1334, 0.0)
+
+
+def test_devant_un_ecran_inconnu_la_remise_en_ordre_ne_touche_rien() -> None:
+    appareil = _appareil(_ecran_inconnu())
+    assert not _executant(appareil).ramener_aux_reels()
+    assert appareil.primitives == []

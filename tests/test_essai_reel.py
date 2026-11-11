@@ -53,13 +53,15 @@ def test_l_essai_a_blanc_va_au_bout_et_ecrit_son_journal(
             assert len(etape["captures"]) == 2  # avant et apres le geste
 
     # Une capture initiale, puis deux par geste ; toutes sur le disque, en JPEG.
-    assert len(journal["captures"]) == 1 + 2 * (3 + 2)
+    # Plus une capture en fin de session : la remise en ordre verifie les Reels.
+    assert len(journal["captures"]) == 1 + 2 * (3 + 2) + 1
+    assert journal["remise_en_ordre"] is True
     for nom in journal["captures"]:
         assert (tmp_path / nom).read_bytes().startswith(b"\xff\xd8")
     assert journal["captures"][0].endswith("_initiale.jpg")
 
-    # Le rejeu decompte au bareme : 11 captures a 10, 5 gestes a 2.
-    assert journal["credits"]["consommes"] == pytest.approx(11 * 10 + 5 * 2)
+    # Le rejeu decompte au bareme : 12 captures a 10, 5 gestes a 2.
+    assert journal["credits"]["consommes"] == pytest.approx(12 * 10 + 5 * 2)
     sortie = capsys.readouterr().out
     assert "session allee au bout" in sortie
     assert "likes : 2" in sortie
@@ -89,6 +91,7 @@ def test_sans_like_demande_aucun_coeur_n_est_touche(tmp_path: Path) -> None:
 
 def _moteur(tmp_path: Path, *options: str) -> dict[str, object]:
     arguments = ["--rejeu", "--moteur", "--minutes", "3", "--dossier", str(tmp_path)]
+    arguments += ["--plafond-credits", "5000"]
     code = _outil().principal([*arguments, *options])
     journal: dict[str, object] = json.loads(
         (tmp_path / "journal.json").read_text(encoding="utf-8")
@@ -180,3 +183,14 @@ def test_hors_rejeu_l_appareil_est_obligatoire(tmp_path: Path) -> None:
         _outil().principal(["--dossier", str(tmp_path)])
     assert sortie.value.code == 2
     assert not (tmp_path / "journal.json").exists()
+
+
+def test_au_plafond_le_moteur_garde_une_reserve_pour_la_remise_en_ordre(
+    tmp_path: Path,
+) -> None:
+    journal = _moteur(tmp_path, "--graine", "7", "--plafond-credits", "250")
+    assert isinstance(journal["arret"], str) and "plafond" in journal["arret"]
+    # La reserve a servi : le telephone est revenu sur les Reels, sous le plafond.
+    assert journal["remise_en_ordre"] is True
+    credits = journal["credits"]
+    assert isinstance(credits, dict) and credits["consommes"] <= 250

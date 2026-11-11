@@ -76,7 +76,7 @@ from insta_sender.simulation.moteur import CompteurQuotas, Evenement, Issue, Mot
 from insta_sender.transport.appareil import Appareil, Plateforme, session_appareil
 from insta_sender.transport.capacites import CapacitesAppareil
 from insta_sender.transport.consommation import Consommation
-from insta_sender.transport.erreurs import ErreurPlateforme
+from insta_sender.transport.erreurs import ErreurPlateforme, ForfaitEpuise
 from insta_sender.transport.modeles import (
     Accuse,
     Balayage,
@@ -106,6 +106,12 @@ PROBABILITE_PROVOQUEE = 0.35
 """La probabilite d'un chemin provoque : assez pour le voir en quelques minutes."""
 MINUTE_REJEU = 12 * 60.0
 """L'heure de la session a blanc, fixe pour qu'une graine rejoue la meme session."""
+RESERVE_CREDITS = 80.0
+"""Ce que le moteur laisse sous le plafond : de quoi fermer une story, quitter une liste
+et un profil, et le verifier, quand la session s'arrete."""
+COUT_CAPTURE, COUT_ACTION = 10.0, 2.0
+"""Le bareme d'ALI : une capture, une action (documentation/plateforme_aliremote.md)."""
+
 ETIQUETTE = "essai_reel"
 """Le nom sous lequel la session est declaree, lisible par l'equipe au tableau de bord."""
 VISIONNAGE_S = (4.0, 10.0)
@@ -120,9 +126,12 @@ VISIONNAGE_S = (4.0, 10.0)
 class AppareilEnregistre:
     """Un `Appareil` qui en enveloppe un autre et enregistre chaque capture en JPEG."""
 
-    def __init__(self, appareil: Appareil, dossier: Path) -> None:
+    def __init__(self, appareil: Appareil, dossier: Path, budget: float | None = None) -> None:
         self._appareil = appareil
         self.dossier = dossier
+        self.budget = budget
+        """Credits que la session peut depenser, au bareme d'ALI ; None, sans limite."""
+        self.depense = 0.0
         self.etape = "initiale"
         """Le nom de l'etape en cours, repris dans le nom des fichiers."""
         self.fichiers: list[str] = []
@@ -151,6 +160,7 @@ class AppareilEnregistre:
 
     def capture(self) -> Capture:
         """Une capture, enregistree en JPEG sous `<rang>_<etape>.jpg`."""
+        self._garder(COUT_CAPTURE)
         capture = self._appareil.capture()
         nom = f"{len(self.fichiers) + 1:03d}_{self.etape}.jpg"
         self.dossier.mkdir(parents=True, exist_ok=True)
@@ -160,7 +170,17 @@ class AppareilEnregistre:
 
     def executer(self, primitive: Primitive) -> Accuse:
         """Joue la primitive sur l'appareil enveloppe."""
+        self._garder(COUT_ACTION)
         return self._appareil.executer(primitive)
+
+    def _garder(self, cout: float) -> None:
+        """Refuse ce qui depasserait le budget : la reserve reste pour la remise en ordre."""
+        if self.budget is not None and self.depense + cout > self.budget:
+            raise ForfaitEpuise(
+                f"budget du moteur de {self.budget:g} credits atteint ; la reserve est "
+                "gardee pour ramener le telephone sur les Reels"
+            )
+        self.depense += cout
 
     def envoyer_media(self, chemin: Path) -> MediaEnvoye:
         """Refuse : un essai de Reels n'envoie aucun fichier au telephone."""
@@ -755,7 +775,8 @@ def principal(argv: list[str] | None = None) -> int:
             session.arret = refus
         else:
             credits_avant = _credits(appareil)
-            enregistre = AppareilEnregistre(appareil, dossier)
+            budget = max(0.0, arguments.plafond_credits - RESERVE_CREDITS)
+            enregistre = AppareilEnregistre(appareil, dossier, budget)
             main = main_du_compte(graine)
             journal["geste"] = {"style": _style_lisible(main.style)}
             executant = ExecutantReel(enregistre, attendre=attendre, horloge=horloge, main=main)
@@ -785,6 +806,10 @@ def principal(argv: list[str] | None = None) -> int:
                         arguments.aimer,
                         random.Random(graine),
                     )
+                # La reserve sert ici : le telephone retourne sur les Reels.
+                enregistre.budget = None
+                enregistre.etape = "remise_en_ordre"
+                journal["remise_en_ordre"] = executant.ramener_aux_reels()
             credits_apres = _credits(appareil)
     except ErreurPlateforme as erreur:
         session.arret = f"{erreur.code} : {erreur.message}"

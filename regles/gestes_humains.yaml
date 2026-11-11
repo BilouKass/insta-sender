@@ -77,8 +77,10 @@ balayage:
   # au reel suivant a chaque fois sur le 1953 (essais du 2026-11-11).
   longueur_mm: {min: 19.0, max: 29.0}
   # Bornes dures de tout balayage. En dessous de 150 a 200 px (12 a 16 mm),
-  # Instagram ne lit plus un lancer (sonde du 2026-11-09) : 16 mm au moins.
-  borne_longueur_mm: {min: 16.0, max: 38.0}
+  # Instagram ne lit plus un lancer (sonde du 2026-11-09). Sur les 58 balayages des
+  # essais du 2026-11-11, les 53 qui ont fait defiler mesuraient 230 px ou plus ; le
+  # seul passage au suivant rate mesurait 225 px. 19 mm (~245 px) au moins.
+  borne_longueur_mm: {min: 19.0, max: 38.0}
   # Inclinaison du trait par rapport a la verticale, positive vers le cote de la
   # main : le pouce decrit un arc autour de sa base, pas une droite (Bergstrom-
   # Lehtovirta et Oulasvirta, trajectoire parabolique). HYPOTHESE pour les bornes.

@@ -1,0 +1,121 @@
+# Gestes humains : ou tombent les taps, comment partent les balayages.
+#
+# Lu par insta_sender/geste/configuration_humaine.py, valide a la lecture (cles
+# inconnues refusees, intervalles et probabilites controles). Chaque valeur porte
+# sa source, ou l'etiquette HYPOTHESE quand aucune etude lue ne la donne : celles-la
+# se recalent par l'essai reel, pas a l'intuition.
+#
+# Ce que ce fichier regle, et ce qu'il ne peut pas regler : chez ALI, un tap ne
+# prend que (x, y) et un balayage que ses deux extremites, en 8 pas et 0,33 s
+# (documentation/plateforme_aliremote.md, section 2). On bruite donc la position
+# des taps, le depart, la longueur et l'angle des balayages, et les pauses ; ni le
+# profil de vitesse ni la courbure, que la plateforme fixe.
+#
+# Le style d'un compte est tire UNE FOIS depuis sa graine, puis chaque geste varie
+# autour : la variance entre personnes depasse celle d'une meme personne, et le
+# style change peu dans une session (Frank et al., Touchalytics, IEEE TIFS 2013,
+# tableau 1 et section 6). Un bruit independant a chaque geste serait lui-meme
+# une anomalie.
+#
+# Unites : mm pour les distances (converties par la densite de l'ecran, 12,83 px/mm
+# sur l'iPhone SE a 326 ppi), fraction de l'ecran pour les positions, degres pour
+# les angles, secondes pour les pauses.
+
+version: 1
+
+# Le doigt d'un compte, tire une fois. Hoober, « How Do Users Really Hold Mobile
+# Devices? », UXmatters, fevrier 2013 (1 333 observations) : une main 49 %,
+# berceau 36 %, deux mains 15 % ; deux tiers des prises a une main sont a droite
+# (source secondaire, Smart Insights). Le berceau tape a l'index de l'autre main ;
+# une ou deux mains font defiler au pouce de la main dominante :
+#   pouce_droit  = 0,49 x 0,67 + 0,15 x 0,67 = 0,43
+#   pouce_gauche = 0,49 x 0,33 + 0,15 x 0,33 = 0,21
+#   index        = 0,36
+doigts:
+  pouce_droit: 0.43
+  pouce_gauche: 0.21
+  index: 0.36
+
+tap:
+  # Dispersion d'un tap autour de son point vise : sigma^2 = alpha * d^2 + sigma_a^2,
+  # d le diametre de la cible en mm, sigma en mm, gaussienne a deux dimensions
+  # (Bi et Zhai, « Bayesian Touch », UIST 2013, tableau 2 ; normalite verifiee par
+  # utilisateur et par taille, Shapiro-Wilk p > 0,05).
+  dispersion:
+    pouce: {alpha_x: 0.0073, sigma_a2_x: 1.35, alpha_y: 0.0113, sigma_a2_y: 1.18}
+    index: {alpha_x: 0.0075, sigma_a2_x: 1.24, alpha_y: 0.0104, sigma_a2_y: 1.12}
+  # Le decalage moyen propre a chaque personne : il existe et varie avec l'individu,
+  # le doigt et l'angle (Holz et Baudisch 2010, cites par Bi et Zhai) ; son
+  # amplitude n'est dans aucune etude lue. HYPOTHESE : ecart-type de 0,5 mm par axe.
+  biais_personnel_mm: 0.5
+  # La precision propre a chaque personne, multiplicateur log-normal de sigma.
+  # HYPOTHESE : ecart-type du logarithme 0,2 (un compte sur six est 20 % plus
+  # precis ou moins precis que la moyenne).
+  precision_personnelle_log: 0.2
+  # Un petit deplacement de la prise d'une session a l'autre. HYPOTHESE : 0,3 mm.
+  derive_session_mm: 0.3
+  # Un tirage hors de la cible ou dans une zone interdite est retire ; au-dela de
+  # ce nombre, on vise le point le plus sur, le centre.
+  tirages_max: 30
+
+balayage:
+  # Le passage au contenu suivant, vers le haut. Positions en fraction de l'ecran.
+  # Le x de depart est tres personnel (Touchalytics : « completely up to their
+  # choice », parmi les traits les plus informatifs). Le couloir d'un compte est
+  # tire dans ces intervalles. HYPOTHESE pour les bornes : sous le pouce, du cote
+  # de la main ; au centre pour l'index.
+  depart_x:
+    pouce_droit: {min: 0.52, max: 0.74}
+    pouce_gauche: {min: 0.28, max: 0.48}
+    index: {min: 0.38, max: 0.62}
+  # Le y de depart sert a regler la vitesse voulue (Touchalytics) ; le bas de
+  # l'ecran, ou le pouce est a l'aise (Bergstrom-Lehtovirta et Oulasvirta, CHI
+  # 2014). HYPOTHESE pour les bornes.
+  depart_y: {min: 0.58, max: 0.74}
+  # La longueur moyenne d'un compte, en mm. La marche d'ALI dure 0,33 s : la
+  # longueur fait la vitesse. HYPOTHESE, autour des 250 px (19,5 mm) qui passent
+  # au reel suivant a chaque fois sur le 1953 (essais du 2026-11-11).
+  longueur_mm: {min: 19.0, max: 29.0}
+  # Bornes dures de tout balayage. En dessous de 150 a 200 px (12 a 16 mm),
+  # Instagram ne lit plus un lancer (sonde du 2026-11-09) : 16 mm au moins.
+  borne_longueur_mm: {min: 16.0, max: 38.0}
+  # Inclinaison du trait par rapport a la verticale, positive vers le cote de la
+  # main : le pouce decrit un arc autour de sa base, pas une droite (Bergstrom-
+  # Lehtovirta et Oulasvirta, trajectoire parabolique). HYPOTHESE pour les bornes.
+  angle_degres:
+    pouce_droit: {min: 3.0, max: 14.0}
+    pouce_gauche: {min: 3.0, max: 14.0}
+    index: {min: -4.0, max: 4.0}
+  # Variation d'un geste a l'autre autour du style du compte, ecarts-types.
+  # HYPOTHESE, a recaler sur l'essai.
+  variation:
+    depart_x_mm: 2.5
+    depart_y_mm: 3.0
+    longueur_relative: 0.08
+    angle_degres: 2.5
+  # Deux gestes successifs se ressemblent plus que deux gestes eloignes : la prise
+  # ne change pas d'un coup. Processus AR(1) sur chaque ecart. HYPOTHESE : 0,6.
+  autocorrelation: 0.6
+  # La categorie de vitesse que le moteur tire pour chaque geste (regles,
+  # gestes.categorie_vitesse) : la duree etant fixe, elle devient la longueur.
+  vitesse_longueur:
+    tres_lent: 0.82
+    lent: 0.91
+    moyen: 1.0
+    rapide: 1.1
+    frenetique: 1.2
+
+# La pause entre un geste et la capture qui le verifie, tiree au lieu d'etre fixe :
+# un intervalle regulier entre les actions est un trait d'agent (« Turing Test on
+# Screen », arXiv 2604.09574, section 3.2.2). Log-normale autour de la mediane,
+# bornee. HYPOTHESE pour les valeurs.
+pause_stabilisation:
+  mediane_s: 0.55
+  ecart_type_log: 0.25
+  min_s: 0.35
+  max_s: 1.2
+
+# Jamais deux fois la meme primitive dans les derniers gestes d'un compte.
+# Meme fenetre que gestes.anti_rejeu.fenetre_gestes dans les regles.
+anti_rejeu:
+  fenetre: 40

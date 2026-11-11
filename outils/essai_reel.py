@@ -59,6 +59,8 @@ from insta_sender.action.reel import ExecutantReel
 from insta_sender.comportement.aleatoire import Aleatoire
 from insta_sender.configuration.journalisation import configurer_journal
 from insta_sender.configuration.parametres import charger_parametres
+from insta_sender.geste.configuration_humaine import charger_config_gestes
+from insta_sender.geste.humain import MainHumaine, StyleMoteur, tirer_style
 from insta_sender.interface.appareils import plateforme_depuis
 from insta_sender.perception.ecran_reels import CATALOGUE_REELS_750X1334, lire_ecran_reels
 from insta_sender.scenario.chargeur import charger_regles, regles_depuis_donnees
@@ -185,8 +187,8 @@ def peindre_reels(appareil: AppareilRejeu) -> bytes:
     """Un ecran des Reels dessine d'apres les gestes recus.
 
     Le reel courant est le nombre de balayages joues ; son coeur est rouge si un tap
-    sur le coeur a ete joue depuis le dernier balayage. Un tap sur l'onglet Reels ne
-    change rien : on y est deja. L'auteur, des barres blanches, change d'un reel a
+    dans la cible du coeur a ete joue depuis le dernier balayage. Un tap sur l'onglet
+    Reels ne change rien : on y est deja. L'auteur, des barres blanches, change d'un reel a
     l'autre, comme le pseudo et la legende sur un vrai telephone.
     """
     from PIL import Image, ImageDraw
@@ -196,7 +198,9 @@ def peindre_reels(appareil: AppareilRejeu) -> bytes:
     for primitive in appareil.primitives:
         if isinstance(primitive, Balayage):
             reel, aime = reel + 1, False
-        elif isinstance(primitive, Tap) and (primitive.x, primitive.y) == catalogue.point_coeur:
+        elif isinstance(primitive, Tap) and catalogue.cible_coeur.contient(
+            primitive.x, primitive.y
+        ):
             aime = True
     image = Image.new("RGB", (catalogue.largeur, catalogue.hauteur), (120, 110, 100))
     dessin = ImageDraw.Draw(image)
@@ -256,6 +260,8 @@ class Etape:
     raison: str
     duree_s: float
     captures: list[str] = field(default_factory=list)
+    geste: str = ""
+    """La primitive envoyee au telephone, vide pour une attente ou un refus."""
 
 
 @dataclass
@@ -309,11 +315,24 @@ def derouler(
                 resultat = executant.executer(demande)
             except SessionInterrompue as interruption:
                 session.etapes.append(
-                    _etape(rang, reel, demande, None, str(interruption), appareil, deja)
+                    _etape(
+                        rang,
+                        reel,
+                        demande,
+                        None,
+                        str(interruption),
+                        appareil,
+                        deja,
+                        executant.dernier_geste,
+                    )
                 )
                 session.arret = f"session interrompue : {interruption}"
                 return session
-            session.etapes.append(_etape(rang, reel, demande, resultat, "", appareil, deja))
+            session.etapes.append(
+                _etape(
+                    rang, reel, demande, resultat, "", appareil, deja, executant.dernier_geste
+                )
+            )
             if demande.nom == "aimer_contenu" and resultat.issue is not IssueAction.ECHOUEE:
                 session.likes += 1
             if resultat.raison == "plateforme.forfait_epuise":
@@ -330,6 +349,7 @@ def _etape(
     interruption: str,
     appareil: AppareilEnregistre,
     deja: int,
+    geste: Primitive | None = None,
 ) -> Etape:
     return Etape(
         rang=rang,
@@ -340,7 +360,38 @@ def _etape(
         raison=interruption if resultat is None else resultat.raison,
         duree_s=0.0 if resultat is None else round(resultat.duree_s, 3),
         captures=appareil.fichiers[deja:],
+        geste="" if geste is None else repr(geste),
     )
+
+
+def main_du_compte(graine: int) -> MainHumaine:
+    """La main humaine d'un compte : son style tire depuis la graine, une session ouverte."""
+    config = charger_config_gestes()
+    alea = Aleatoire(graine).derive("geste")
+    catalogue = CATALOGUE_REELS_750X1334
+    main = MainHumaine(
+        config,
+        tirer_style(config, alea),
+        alea,
+        catalogue.largeur,
+        catalogue.hauteur,
+        catalogue.px_par_mm,
+    )
+    main.nouvelle_session()
+    return main
+
+
+def _style_lisible(style: StyleMoteur) -> dict[str, Any]:
+    """Le style du compte pour le journal, arrondi a ce qui se lit."""
+
+    def arrondi(valeur: Any) -> Any:
+        if isinstance(valeur, float):
+            return round(valeur, 3)
+        if isinstance(valeur, tuple):
+            return [arrondi(v) for v in valeur]
+        return valeur
+
+    return {cle: arrondi(valeur) for cle, valeur in asdict(style).items()}
 
 
 # ---------------------------------------------------------------------------
@@ -417,7 +468,7 @@ class ExecutantEssai:
         deja = len(self._appareil.fichiers)
         if demande.nom == "aimer_contenu" and self._session.likes >= self._aimer:
             refus = ResultatAction(IssueAction.ECHOUEE, 0.0, "plafond de l'essai")
-            self._noter(rang, demande, refus, "", deja)
+            self._noter(rang, demande, refus, "", deja, joue=False)
             return refus
         self._appareil.etape = f"r{self._reel + 1:02d}_{demande.nom}"
         try:
@@ -445,8 +496,13 @@ class ExecutantEssai:
         resultat: ResultatAction | None,
         interruption: str,
         deja: int,
+        joue: bool = True,
     ) -> None:
-        etape = _etape(rang, self._reel, demande, resultat, interruption, self._appareil, deja)
+        # Un like refuse par l'essai n'a pas atteint l'executant : aucun geste.
+        geste = self._executant.dernier_geste if joue else None
+        etape = _etape(
+            rang, self._reel, demande, resultat, interruption, self._appareil, deja, geste
+        )
         self._session.etapes.append(etape)
 
 
@@ -665,7 +721,9 @@ def principal(argv: list[str] | None = None) -> int:
         else:
             credits_avant = _credits(appareil)
             enregistre = AppareilEnregistre(appareil, dossier)
-            executant = ExecutantReel(enregistre, attendre=attendre, horloge=horloge)
+            main = main_du_compte(graine)
+            journal["geste"] = {"style": _style_lisible(main.style)}
+            executant = ExecutantReel(enregistre, attendre=attendre, horloge=horloge, main=main)
             with session_appareil(enregistre, ETIQUETTE):
                 if regles is not None and jour is not None:
                     maintenant = datetime.now()

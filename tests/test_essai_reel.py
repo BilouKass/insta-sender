@@ -122,6 +122,21 @@ def test_le_moteur_joue_une_session_de_reels_a_blanc(tmp_path: Path) -> None:
     assert {e["issue"] for e in evenements} - {"faite", "echouee", "effet incertain"}
 
 
+def test_les_gestes_de_l_essai_sont_ceux_de_la_main_du_compte(tmp_path: Path) -> None:
+    journal = _moteur(tmp_path, "--aimer", "2", "--graine", "7")
+    geste = journal["geste"]
+    assert isinstance(geste, dict)
+    assert {"doigt", "biais_mm", "precision", "depart_x"} <= set(geste["style"])
+    etapes = journal["etapes"]
+    assert isinstance(etapes, list)
+    joues = [e["geste"] for e in etapes if e["captures"]]
+    assert joues and all(g.startswith(("Tap(", "Balayage(")) for g in joues)
+    # Aucun geste ne se repete : la main du compte ne rejoue pas un trait.
+    assert len(set(joues)) == len(joues)
+    # Une attente pure ne joue aucun geste.
+    assert all(e["geste"] == "" for e in etapes if e["action"] == "regarder_reel")
+
+
 def test_le_moteur_respecte_le_plafond_de_likes_de_l_essai(tmp_path: Path) -> None:
     journal = _moteur(tmp_path, "--aimer", "0", "--graine", "7")
     etapes = journal["etapes"]

@@ -149,6 +149,16 @@ class CatalogueReels:
     """Luminosite moyenne de la barre en dessous de laquelle on est sur les Reels."""
     seuil_changement: float = 0.012
     """Part de pixels blancs changes dans la zone de l'auteur pour un reel suivant."""
+    fenetre_pseudo: Zone = Zone(20, 880, 400, 1130)
+    """Ou chercher la ligne du pseudo : elle bouge avec les bandeaux, pas avec la colonne."""
+    bord_pseudo: tuple[int, int] = (118, 146)
+    """Le bord gauche du pseudo, juste a droite de l'avatar (122 a 140 releves)."""
+    hauteur_pseudo: tuple[int, int] = (10, 26)
+    """La hauteur de la ligne du pseudo (13 a 22 releves) ; la musique en fait 7."""
+    avatar: tuple[int, int, int] = (70, 33, 44)
+    """L'avatar : x de son centre, rayons interieur et exterieur de son contour."""
+    seuil_avatar: float = 0.6
+    """Part de la circonference ou le contour se voit, pour dire qu'un avatar est la."""
 
     def point_coeur_a(self, decalage: int) -> tuple[int, int]:
         """Ou taper pour aimer quand la colonne est decalee de `decalage` pixels."""
@@ -196,6 +206,9 @@ class EcranReels:
     """La barre d'onglets du bas est la : un onglet est a un tap."""
     texte_auteur: tuple[bool, ...]
     """Les pixels blancs de la zone de l'auteur, un sur deux, pour comparer deux reels."""
+    pseudo: Zone | None = None
+    """Le texte du pseudo de l'auteur, a taper pour ouvrir son profil ; None si on ne le
+    trouve pas sans doute possible (encart, feuille, mise en page inconnue)."""
 
 
 def _rouge_franc(pixel: tuple[int, int, int]) -> bool:
@@ -233,7 +246,8 @@ def lire_ecran_reels(capture: Capture, catalogue: CatalogueReels) -> EcranReels:
 
     barre = lire_zone(catalogue.barre, 5)
     luminosite = sum(sum(p) / 3 for p in barre) / len(barre)
-    decalage = _decalage_colonne(np.asarray(image), catalogue)
+    pixels = np.asarray(image)
+    decalage = _decalage_colonne(pixels, catalogue)
     dy = decalage or 0
     coeur = lire_zone(catalogue.coeur.decaler(dy))
     part_rouge = sum(_rouge_franc(p) for p in coeur) / len(coeur)
@@ -246,7 +260,108 @@ def lire_ecran_reels(capture: Capture, catalogue: CatalogueReels) -> EcranReels:
             [lire_zone(z, 3) for z in catalogue.bandes_barre], catalogue
         ),
         texte_auteur=texte,
+        pseudo=_zone_pseudo(pixels, catalogue),
     )
+
+
+def _zone_pseudo(pixels: np.ndarray, catalogue: CatalogueReels) -> Zone | None:
+    """La ligne du pseudo : la premiere ligne de texte blanc qui commence juste a droite
+    de l'avatar, de la bonne hauteur, avec un avatar a sa gauche.
+
+    Les autres lignes commencent ailleurs, releve du 2026-11-11 sur 45 captures : la
+    legende vers x 34, la banniere vers 92, « Made with Edits » vers 65 a 86. La ligne
+    de musique commence comme le pseudo, mais ne fait que 7 px de haut. Le bord gauche
+    se cherche a partir de x 110, au-dela de l'avatar, dont la photo peut etre blanche.
+    """
+    fenetre = catalogue.fenetre_pseudo
+    blanc = pixels.min(axis=2) > 215
+    actives = blanc[fenetre.y0 : fenetre.y1, fenetre.x0 : fenetre.x1].mean(axis=1) > 0.03
+    contour: tuple[np.ndarray, int] | None = None
+    debut: int | None = None
+    for rang, active in enumerate([*actives, False]):
+        y = fenetre.y0 + rang
+        if active and debut is None:
+            debut = y
+        if active or debut is None:
+            continue
+        haut, debut = debut, None
+        zone = _texte_du_pseudo(blanc, haut, y, catalogue)
+        if zone is None:
+            continue
+        if contour is None:
+            contour = _contour_bande_avatar(pixels, catalogue)
+        if _avatar_a_gauche(contour, (haut + y) // 2, catalogue):
+            return zone
+    return None
+
+
+def _contour_bande_avatar(
+    pixels: np.ndarray, catalogue: CatalogueReels
+) -> tuple[np.ndarray, int]:
+    """La norme du gradient sur la seule bande ou l'avatar peut etre, et son premier y."""
+    x_centre, _, rayon_max = catalogue.avatar
+    marge = rayon_max + 50
+    haut = max(0, catalogue.fenetre_pseudo.y0 - marge)
+    bas = min(pixels.shape[0], catalogue.fenetre_pseudo.y1 + marge)
+    droite = min(pixels.shape[1], x_centre + rayon_max + 4)
+    gris = pixels[haut:bas, :droite].astype(float).mean(axis=2)
+    gy, gx = np.gradient(gris)
+    return np.hypot(gx, gy), haut
+
+
+def _texte_du_pseudo(
+    blanc: np.ndarray, haut: int, bas: int, catalogue: CatalogueReels
+) -> Zone | None:
+    hauteur_min, hauteur_max = catalogue.hauteur_pseudo
+    if not hauteur_min <= bas - haut <= hauteur_max:
+        return None
+    colonnes = blanc[haut:bas, : catalogue.fenetre_pseudo.x1].sum(axis=0) >= 2
+    depart = 110
+    pleines = np.flatnonzero(colonnes[depart:])
+    if not len(pleines):
+        return None
+    gauche = depart + int(pleines[0])
+    if not catalogue.bord_pseudo[0] <= gauche <= catalogue.bord_pseudo[1]:
+        return None
+    # La fin du texte : le premier trou de plus de 20 px, avant le badge ou « Follow ».
+    fin = gauche
+    for x in range(gauche, len(colonnes)):
+        if colonnes[x]:
+            fin = x
+        elif x - fin > 20:
+            break
+    if fin - gauche < 30:
+        return None
+    # On tape dans les sept premiers dixiemes : jamais sur un badge colle au nom.
+    return Zone(gauche, haut, gauche + int(0.7 * (fin + 1 - gauche)), bas)
+
+
+def _avatar_a_gauche(
+    contour: tuple[np.ndarray, int], milieu: int, catalogue: CatalogueReels
+) -> bool:
+    """Vrai si un contour circulaire se voit a gauche de la ligne : l'avatar de l'auteur.
+
+    Le gradient se lit sur la circonference, entre les deux rayons ; le centre de
+    l'avatar est au niveau du pseudo ou jusqu'a 45 px plus bas, sous une ligne de
+    musique. Deux avatars qui se chevauchent (un reel en collaboration, dont le pseudo
+    ouvrirait une feuille de choix) ne font pas un cercle : rien n'est trouve.
+    """
+    norme, decalage_y = contour
+    x_centre, rayon_min, rayon_max = catalogue.avatar
+    angles = np.linspace(0, 2 * np.pi, 48, endpoint=False)
+    rayons = np.arange(rayon_min, rayon_max + 1)
+    hauteur, largeur = norme.shape
+    for y_centre in range(milieu - 8 - decalage_y, milieu + 46 - decalage_y, 2):
+        for x in (x_centre - 2, x_centre, x_centre + 2):
+            xs = np.rint(x + np.outer(np.cos(angles), rayons)).astype(int)
+            ys = np.rint(y_centre + np.outer(np.sin(angles), rayons)).astype(int)
+            if xs.min() < 0 or ys.min() < 0 or xs.max() >= largeur or ys.max() >= hauteur:
+                continue
+            # np.gradient divise par deux : le seuil de 30 sur la difference centree vaut 15.
+            visibles = (norme[ys, xs].max(axis=1) > 15).mean()
+            if visibles >= catalogue.seuil_avatar:
+                return True
+    return False
 
 
 def _decalage_colonne(pixels: np.ndarray, catalogue: CatalogueReels) -> int | None:

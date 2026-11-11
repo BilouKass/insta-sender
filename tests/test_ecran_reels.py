@@ -16,6 +16,7 @@ from PIL import Image, ImageDraw
 from insta_sender.perception.ecran_reels import (
     CATALOGUE_REELS_750X1334,
     EcranReels,
+    Zone,
     a_change_de_reel,
     lire_ecran_reels,
 )
@@ -33,6 +34,7 @@ def capture_synthetique(
     auteur: str = "ba.byfacee",
     sans_barre: bool = False,
     decalage: int | None = 0,
+    pseudo_y: int | None = None,
 ) -> Capture:
     """Un ecran des Reels dessine : barre, colonne de droite, coeur et pseudo de l'auteur.
 
@@ -65,6 +67,8 @@ def capture_synthetique(
             dessin.rectangle((x0, y0, x1, y1), fill=(252, 54, 87))
         else:
             dessin.rectangle((x0, y0, x1, y1), outline=(255, 255, 255), width=3)
+    if pseudo_y is not None:
+        dessiner_pseudo(dessin, pseudo_y)
     # Le pseudo de l'auteur : des barres blanches dont la place depend du nom.
     for rang, lettre in enumerate(auteur):
         x = 40 + rang * 22
@@ -73,6 +77,16 @@ def capture_synthetique(
     tampon = io.BytesIO()
     image.save(tampon, format="JPEG", quality=90)
     return Capture(tampon.getvalue(), 750, 1334, 0.0)
+
+
+def dessiner_pseudo(dessin: ImageDraw.ImageDraw, haut: int) -> None:
+    """Un avatar rond a gauche et une ligne de pseudo de 16 px qui commence en x 124."""
+    centre_y = haut + 12
+    dessin.ellipse((32, centre_y - 38, 108, centre_y + 38), fill=(40, 40, 45))
+    dessin.ellipse((32, centre_y - 38, 108, centre_y + 38), outline=(250, 250, 250), width=4)
+    for rang in range(9):
+        x = 124 + rang * 15
+        dessin.rectangle((x, haut, x + 10, haut + 15), fill=(255, 255, 255))
 
 
 def dessiner_colonne(dessin: ImageDraw.ImageDraw, decalage: int) -> None:
@@ -158,6 +172,21 @@ def test_le_changement_de_reel_suit_la_banniere() -> None:
     avant, meme, suivant = lire("ba.byfacee"), lire("ba.byfacee"), lire("lilbayliie")
     assert not a_change_de_reel(avant, meme, CATALOGUE)
     assert a_change_de_reel(avant, suivant, CATALOGUE)
+
+
+@pytest.mark.parametrize("haut", [930, 990, 1040])
+def test_le_pseudo_se_trouve_a_droite_de_l_avatar(haut: int) -> None:
+    ecran = lire_ecran_reels(capture_synthetique(pseudo_y=haut), CATALOGUE)
+    assert ecran.pseudo is not None
+    assert 120 <= ecran.pseudo.x0 <= 128
+    assert abs(ecran.pseudo.y0 - haut) <= 2 and abs(ecran.pseudo.y1 - (haut + 16)) <= 2
+    # On ne tape que dans le debut du nom.
+    assert ecran.pseudo.x1 < 124 + 9 * 15
+
+
+def test_sans_avatar_ni_pseudo_rien_n_est_trouve() -> None:
+    # La legende synthetique commence en x 40 : ce n'est pas un pseudo.
+    assert lire_ecran_reels(capture_synthetique(), CATALOGUE).pseudo is None
 
 
 def test_le_coeur_rouge_dit_que_le_reel_est_aime() -> None:
@@ -274,6 +303,44 @@ def test_les_captures_avec_banniere_se_lisent_avec_leur_decalage() -> None:
 
 
 ESSAI_PUB = RELEVE.parent / "essai_reel" / "20261111T125951Z"
+
+
+RELEVE_T2 = RELEVE.parent / "releve_1953_t2"
+
+
+@pytest.mark.skipif(not RELEVE_T2.is_dir(), reason="captures du releve T2 absentes")
+def test_le_pseudo_des_reels_releves_est_trouve_a_sa_ligne() -> None:
+    """Releve du 2026-11-11 : la ligne du pseudo bouge independamment de la colonne."""
+
+    def pseudo(chemin: Path) -> Zone | None:
+        capture = Capture(chemin.read_bytes(), 750, 1334, 0.0)
+        return lire_ecran_reels(capture, CATALOGUE).pseudo
+
+    attendus = {
+        RELEVE_T2 / "1_reel_suivi_par.jpg": 1019,  # « Followed by » sous la legende
+        RELEVE_T2 / "3_retour_meme_reel.jpg": 1019,  # avatar a photo claire
+        RELEVE_T2 / "4_reel_precedent.jpg": 978,  # banniere
+        RELEVE / "reels_coeur_vide.jpg": 1082,  # mise en page de reference
+    }
+    for chemin, milieu in attendus.items():
+        zone = pseudo(chemin)
+        assert zone is not None, chemin.name
+        assert abs((zone.y0 + zone.y1) / 2 - milieu) <= 6, chemin.name
+        assert 118 <= zone.x0 <= 146, chemin.name
+    # Ni sur le profil, ni dans les Messages : pas de pseudo de reel a taper.
+    assert pseudo(RELEVE_T2 / "2_profil_autre.jpg") is None
+    assert pseudo(RELEVE_T2 / "6_messages.jpg") is None
+
+
+@pytest.mark.skipif(
+    not (RELEVE.parent / "essai_reel" / "20261111T161225Z").is_dir(),
+    reason="captures de l'essai des gestes humains absentes",
+)
+def test_un_reel_en_collaboration_n_a_pas_de_pseudo_a_taper() -> None:
+    # Deux avatars qui se chevauchent : le pseudo ouvrirait une feuille de choix.
+    chemin = RELEVE.parent / "essai_reel" / "20261111T161225Z" / "001_initiale.jpg"
+    ecran = lire_ecran_reels(Capture(chemin.read_bytes(), 750, 1334, 0.0), CATALOGUE)
+    assert ecran.est_reels and ecran.pseudo is None
 
 
 @pytest.mark.skipif(not ESSAI_PUB.is_dir(), reason="captures du premier essai absentes")

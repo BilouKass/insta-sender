@@ -21,7 +21,9 @@ from insta_sender.simulation.parcours import derouler_journee
 DEBUT = date(2026, 9, 12)
 COMPTES = tuple(f"empreinte_{rang}" for rang in range(4))
 JOURS = range(0, 14)
-EMPREINTE = "8633da945722ceab750bd85153331badb2be2a57190d9d0fc97b0b7c2458bdd6"
+# Refigee le 2026-11-11 (T3) : les actions regarder_stories_a_la_une,
+# parcourir_posts_recents et consulter_abonnements ont recu une loi de duree.
+EMPREINTE = "0198ab2ac9c3d048854d83ad1095bdcab530a461ad1e14a1546a03ad731b8b17"
 """sha256 des journees simulees de reference ; a ne changer que pour un changement de modele."""
 
 

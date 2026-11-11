@@ -326,6 +326,31 @@ distributions:
     sigma: 0.5
     max: 12
 
+  # Le temps passe dans les surfaces ouvertes depuis un profil (T3, 2026-11-11).
+  # Sans loi, une action dure 0,7 a 2,1 s : trop court pour regarder des stories.
+  # HYPOTHESES, a recaler sur les essais reels : quelques stories a la une
+  # (mediane ~9 s), un coup d'oeil a la grille (~7 s), a la liste des abonnements (~6 s).
+  duree_stories_a_la_une_s:
+    type: lognormale
+    mu: 2.2
+    sigma: 0.45
+    min: 3
+    max: 30
+
+  duree_posts_recents_s:
+    type: lognormale
+    mu: 1.95
+    sigma: 0.5
+    min: 2
+    max: 25
+
+  duree_abonnements_s:
+    type: lognormale
+    mu: 1.8
+    sigma: 0.5
+    min: 2
+    max: 20
+
   duree_recherche_s:
     type: lognormale
     mu: 3.1
@@ -825,14 +850,17 @@ activites:
         - action: regarder_stories_a_la_une
           requiert_capacite: regarder_stories_a_la_une
           probabilite: {ref: modeles_probabilite.p_regarder_stories_a_la_une}
+          duree: {ref: distributions.duree_stories_a_la_une_s}
           effets: {stories_a_la_une_vues: true}
         - action: parcourir_posts_recents
           requiert_capacite: regarder_posts_recents
           probabilite: {ref: modeles_probabilite.p_regarder_posts_recents}
+          duree: {ref: distributions.duree_posts_recents_s}
           effets: {posts_recents_vus: true}
         - action: consulter_abonnements
           requiert_capacite: consulter_abonnements
           probabilite: {ref: modeles_probabilite.p_consulter_abonnements}
+          duree: {ref: distributions.duree_abonnements_s}
         - action: reagir_story
           requiert_capacite: reagir_story
           probabilite: {ref: modeles_probabilite.p_reagir_story}

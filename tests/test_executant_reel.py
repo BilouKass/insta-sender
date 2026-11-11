@@ -551,7 +551,7 @@ def test_le_pseudo_ouvre_le_profil_et_la_pile_le_sait() -> None:
     assert resultat.issue is IssueAction.FAITE
     (tap,) = appareil.primitives
     assert isinstance(tap, Tap)
-    assert 120 <= tap.x < 124 + 9 * 15 and 988 <= tap.y <= 1008
+    assert 120 <= tap.x < 124 + 18 * 15 and 988 <= tap.y <= 1008
     assert executant.ecran_cru is Ecran.PROFIL_AUTRE
 
 
@@ -608,5 +608,5 @@ def test_la_main_tape_le_pseudo_et_le_chevron_dans_leurs_cibles() -> None:
         assert executant.executer(REVENIR).issue is IssueAction.FAITE
         pseudo, chevron = appareil.primitives
         assert isinstance(pseudo, Tap) and isinstance(chevron, Tap)
-        assert 120 <= pseudo.x < 124 + 9 * 15 and 988 <= pseudo.y <= 1008
+        assert 120 <= pseudo.x < 124 + 18 * 15 and 988 <= pseudo.y <= 1008
         assert CATALOGUE_PROFIL_750X1334.cible_chevron.contient(chevron.x, chevron.y)

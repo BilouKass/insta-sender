@@ -156,6 +156,10 @@ class CatalogueReels:
     """Luminosite moyenne de la barre en dessous de laquelle on est sur les Reels."""
     seuil_changement: float = 0.012
     """Part de pixels blancs changes dans la zone de l'auteur pour un reel suivant."""
+    seuil_changement_pseudo: float = 0.13
+    """Part de pixels changes dans la signature du pseudo pour un autre auteur. Releve
+    du 2026-11-11 : meme reel 9,4 % au plus (2,8 % quand l'anneau de story a disparu),
+    reel suivant 18 % au moins."""
     fenetre_pseudo: Zone = Zone(20, 880, 400, 1130)
     """Ou chercher la ligne du pseudo : elle bouge avec les bandeaux, pas avec la colonne."""
     bord_pseudo: tuple[int, int] = (118, 146)
@@ -216,6 +220,9 @@ class EcranReels:
     pseudo: Zone | None = None
     """Le texte du pseudo de l'auteur, a taper pour ouvrir son profil ; None si on ne le
     trouve pas sans doute possible (encart, feuille, mise en page inconnue)."""
+    signature_pseudo: tuple[bool, ...] | None = None
+    """Les pixels blancs du pseudo, cales sur sa position, pour reconnaitre l'auteur
+    quand la mise en page a change ; None sans pseudo lu."""
 
 
 def _rouge_franc(pixel: tuple[int, int, int]) -> bool:
@@ -259,6 +266,7 @@ def lire_ecran_reels(capture: Capture, catalogue: CatalogueReels) -> EcranReels:
     coeur = lire_zone(catalogue.coeur.decaler(dy))
     part_rouge = sum(_rouge_franc(p) for p in coeur) / len(coeur)
     texte = tuple(min(p) > 225 for p in lire_zone(catalogue.auteur.decaler(dy), 2))
+    pseudo = _zone_pseudo(pixels, catalogue)
     return EcranReels(
         est_reels=luminosite < catalogue.seuil_barre_sombre,
         coeur_aime=decalage is not None and part_rouge > catalogue.seuil_coeur_rouge,
@@ -268,8 +276,17 @@ def lire_ecran_reels(capture: Capture, catalogue: CatalogueReels) -> EcranReels:
             and _icones_presentes(pixels, catalogue)
         ),
         texte_auteur=texte,
-        pseudo=_zone_pseudo(pixels, catalogue),
+        pseudo=pseudo,
+        signature_pseudo=_signature_pseudo(pixels, pseudo),
     )
+
+
+def _signature_pseudo(pixels: np.ndarray, pseudo: Zone | None) -> tuple[bool, ...] | None:
+    """Les pixels blancs du pseudo, cales sur son coin : une forme fixe de 24 x 140."""
+    if pseudo is None:
+        return None
+    blanc = pixels[pseudo.y0 - 2 : pseudo.y0 + 22, pseudo.x0 - 4 : pseudo.x0 + 276 : 2]
+    return tuple(bool(v) for v in (blanc.min(axis=2) > 215).ravel())
 
 
 def _icones_presentes(pixels: np.ndarray, catalogue: CatalogueReels) -> bool:
@@ -426,7 +443,19 @@ def _barre_presente(
 
 
 def a_change_de_reel(avant: EcranReels, apres: EcranReels, catalogue: CatalogueReels) -> bool:
-    """Vrai si le pseudo et la legende de l'auteur ont change entre les deux ecrans."""
+    """Vrai si l'auteur a change entre les deux ecrans.
+
+    Si le pseudo est lu sur les deux, on compare le pseudo lui-meme, cale sur sa
+    position : la mise en page d'un meme reel change d'un passage a l'autre (la
+    banniere disparait, l'anneau de story aussi, et le pseudo bouge de 8 a 105 px),
+    ce qui trompe une zone fixe. Sinon, la zone de l'auteur calee sur la colonne.
+    """
+    if avant.signature_pseudo is not None and apres.signature_pseudo is not None:
+        differences = sum(
+            a != b for a, b in zip(avant.signature_pseudo, apres.signature_pseudo, strict=True)
+        )
+        part = differences / max(1, len(avant.signature_pseudo))
+        return part > catalogue.seuil_changement_pseudo
     differences = sum(
         a != b for a, b in zip(avant.texte_auteur, apres.texte_auteur, strict=True)
     )

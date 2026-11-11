@@ -68,7 +68,7 @@ def capture_synthetique(
         else:
             dessin.rectangle((x0, y0, x1, y1), outline=(255, 255, 255), width=3)
     if pseudo_y is not None:
-        dessiner_pseudo(dessin, pseudo_y)
+        dessiner_pseudo(dessin, pseudo_y, auteur)
     # Le pseudo de l'auteur : des barres blanches dont la place depend du nom.
     for rang, lettre in enumerate(auteur):
         x = 40 + rang * 22
@@ -79,14 +79,29 @@ def capture_synthetique(
     return Capture(tampon.getvalue(), 750, 1334, 0.0)
 
 
-def dessiner_pseudo(dessin: ImageDraw.ImageDraw, haut: int) -> None:
-    """Un avatar rond a gauche et une ligne de pseudo de 16 px qui commence en x 124."""
+def dessiner_pseudo(dessin: ImageDraw.ImageDraw, haut: int, nom: str = "ba.byfacee") -> None:
+    """Un avatar rond a gauche et une ligne de pseudo de 16 px qui commence en x 124.
+
+    Dix-huit signes, chacun un trait plein et un bloc en haut ou en bas selon la
+    lettre : deux noms differents ne dessinent pas le meme pseudo (plus de 13 % de la
+    signature differe, comme entre deux vrais pseudos).
+    """
     centre_y = haut + 12
     dessin.ellipse((32, centre_y - 38, 108, centre_y + 38), fill=(40, 40, 45))
     dessin.ellipse((32, centre_y - 38, 108, centre_y + 38), outline=(250, 250, 250), width=4)
-    for rang in range(9):
-        x = 124 + rang * 15
-        dessin.rectangle((x, haut, x + 10, haut + 15), fill=(255, 255, 255))
+    for rang, lettre in enumerate((nom * 2)[:SIGNES_PSEUDO].ljust(SIGNES_PSEUDO, "a")):
+        x, code = 124 + rang * 15, ord(lettre)
+        dessin.rectangle((x, haut, x + 1, haut + 15), fill=(255, 255, 255))
+        if code % 2:
+            dessin.rectangle((x + 2, haut, x + 12, haut + 7), fill=(255, 255, 255))
+        else:
+            dessin.rectangle((x + 2, haut + 8, x + 12, haut + 15), fill=(255, 255, 255))
+        if code % 3 == 0:
+            dessin.rectangle((x + 2, haut, x + 12, haut + 15), fill=(255, 255, 255))
+
+
+SIGNES_PSEUDO = 18
+"""La longueur du pseudo synthetique : il s'etend de x 124 a 124 + 18 x 15."""
 
 
 def dessiner_colonne(dessin: ImageDraw.ImageDraw, decalage: int) -> None:
@@ -181,7 +196,19 @@ def test_le_pseudo_se_trouve_a_droite_de_l_avatar(haut: int) -> None:
     assert 120 <= ecran.pseudo.x0 <= 128
     assert abs(ecran.pseudo.y0 - haut) <= 2 and abs(ecran.pseudo.y1 - (haut + 16)) <= 2
     # On ne tape que dans le debut du nom.
-    assert ecran.pseudo.x1 < 124 + 9 * 15
+    assert ecran.pseudo.x1 < 124 + SIGNES_PSEUDO * 15
+
+
+def test_le_meme_pseudo_deplace_par_la_mise_en_page_reste_le_meme_auteur() -> None:
+    # La banniere qui disparait ou l'anneau de story deplacent le pseudo : on le
+    # reconnait cale sur sa position, pas a une place fixe.
+    def lire(auteur: str, haut: int) -> EcranReels:
+        return lire_ecran_reels(capture_synthetique(auteur=auteur, pseudo_y=haut), CATALOGUE)
+
+    avant = lire("ba.byfacee", 930)
+    assert not a_change_de_reel(avant, lire("ba.byfacee", 1040), CATALOGUE)
+    assert a_change_de_reel(avant, lire("lilbayliie", 930), CATALOGUE)
+    assert a_change_de_reel(avant, lire("zoeyiso.xx", 1040), CATALOGUE)
 
 
 def test_sans_avatar_ni_pseudo_rien_n_est_trouve() -> None:
@@ -330,6 +357,23 @@ def test_le_pseudo_des_reels_releves_est_trouve_a_sa_ligne() -> None:
     # Ni sur le profil, ni dans les Messages : pas de pseudo de reel a taper.
     assert pseudo(RELEVE_T2 / "2_profil_autre.jpg") is None
     assert pseudo(RELEVE_T2 / "6_messages.jpg") is None
+
+
+ESSAI_T2 = RELEVE.parent / "essai_reel" / "20261111T184153Z"
+
+
+@pytest.mark.skipif(not ESSAI_T2.is_dir(), reason="captures du second essai T2 absentes")
+def test_l_anneau_de_story_disparu_ne_change_pas_l_auteur() -> None:
+    """Essai T2 du 2026-11-11 : revenu sur linnynova, le pseudo avait bouge de 8 et 16 px."""
+
+    def lire(nom: str) -> EcranReels:
+        return lire_ecran_reels(
+            Capture((ESSAI_T2 / nom).read_bytes(), 750, 1334, 0.0), CATALOGUE
+        )
+
+    quitte = lire("042_r08_scroller_reel_suivant.jpg")
+    revenu = lire("046_r09_scroller_reel_precedent.jpg")
+    assert not a_change_de_reel(quitte, revenu, CATALOGUE)
 
 
 @pytest.mark.skipif(

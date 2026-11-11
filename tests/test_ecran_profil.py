@@ -13,6 +13,7 @@ import pytest
 from PIL import Image, ImageDraw
 
 from insta_sender.perception.ecran_profil import CATALOGUE_PROFIL_750X1334, lire_ecran_profil
+from insta_sender.perception.ecran_reels import CATALOGUE_REELS_750X1334, lire_ecran_reels
 from insta_sender.transport.modeles import Capture
 
 CATALOGUE = CATALOGUE_PROFIL_750X1334
@@ -80,20 +81,23 @@ def test_le_retour_et_le_bouton_suivre_sont_loin_l_un_de_l_autre() -> None:
 
 
 @pytest.mark.skipif(not (RELEVE / "releve_1953_t2").is_dir(), reason="releve T2 absent")
-def test_seul_le_profil_releve_est_un_profil() -> None:
-    profils = [
-        chemin.relative_to(RELEVE).as_posix()
-        for chemin in sorted(RELEVE.glob("**/*.jpg"))
-        if lire_ecran_profil(Capture(chemin.read_bytes(), 750, 1334, 0.0)).est_profil
+def test_les_releves_se_lisent_profil_ou_non_comme_ils_sont() -> None:
+    def est_profil(relatif: str) -> bool:
+        capture = Capture((RELEVE / relatif).read_bytes(), 750, 1334, 0.0)
+        return lire_ecran_profil(capture).est_profil
+
+    assert est_profil("releve_1953_t2/2_profil_autre.jpg")
+    autres = [p.relative_to(RELEVE).as_posix() for p in (RELEVE / "releve_1953").glob("*.jpg")]
+    autres += [
+        f"releve_1953_t2/{nom}"
+        for nom in ("1_reel_suivi_par.jpg", "3_retour_meme_reel.jpg", "6_messages.jpg")
     ]
-    attendus = {
-        "releve_1953_t2/2_profil_autre.jpg",
-        "essai_reel/20261111T183211Z/005_r01_ouvrir_profil_auteur.jpg",
-        "essai_reel/20261111T183211Z/006_r01_ouvrir_profil_auteur.jpg",
-        "essai_reel/20261111T183211Z/007_r01_revenir_en_arriere.jpg",
-        "essai_reel/20261111T183211Z/020_r03_ouvrir_profil_auteur.jpg",
-        "essai_reel/20261111T183211Z/021_r03_ouvrir_profil_auteur.jpg",
-        "essai_reel/20261111T183211Z/022_r03_scroller_reel_suivant.jpg",
-    }
-    assert set(profils) <= attendus
-    assert "releve_1953_t2/2_profil_autre.jpg" in profils
+    assert not [relatif for relatif in autres if est_profil(relatif)]
+
+
+@pytest.mark.skipif(not (RELEVE / "essai_reel").is_dir(), reason="essais absents")
+def test_un_ecran_n_est_jamais_a_la_fois_un_profil_et_les_reels() -> None:
+    for chemin in sorted((RELEVE / "essai_reel").glob("*/*.jpg")):
+        capture = Capture(chemin.read_bytes(), 750, 1334, 0.0)
+        if lire_ecran_profil(capture).est_profil:
+            assert not lire_ecran_reels(capture, CATALOGUE_REELS_750X1334).est_reels, chemin

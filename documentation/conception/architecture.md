@@ -15,9 +15,10 @@ de `plateforme_iremotech.md`. Aucun appel d'API n'est cité qui ne figure en sec
 
 **Mis à jour le 2026-11-10 : plateforme ALI Remote**, décision Q1 de `decisions.md`, faits dans
 `plateforme_aliremote.md`. La section 3 décrit `transport`, `geste`, `perception` et `interface` tels
-qu'ils sont dans le code, et la section 4 la table `telephone` pour ALI. Les sections 5 à 7 et 9
-restent écrites pour iRemotech : le principe tient (pointeur unique, image seule, iPhone loué au
-mois), les chiffres de forfait, de cadence et de délégation sont à reprendre pour ALI, en crédits.
+qu'ils sont dans le code, et la section 4 la table `telephone` pour ALI. La section 6, le coût,
+est réécrite pour ALI en crédits depuis le 2026-11-11. Les sections 5, 7 et 9 restent écrites pour
+iRemotech : le principe tient (pointeur unique, image seule, iPhone loué au mois), les chiffres de
+cadence et de délégation sont à reprendre pour ALI.
 
 ---
 
@@ -513,52 +514,47 @@ canal de contrôle, n'est pas documenté **[à sonder]**.
 
 ## 6. Coût réel du protocole client
 
-Révisé le 2026-10-15. iRemotech loue l'iPhone **au mois, 50 $, allumé en permanence**, réseau Wi-Fi
-hébergé compris. Il n'y a plus de minute facturée : le temps d'activité ne coûte rien de plus, et un
-iPhone inactif coûte autant qu'un iPhone occupé. Avec un compte par iPhone, le protocole J0 à J11 tel
-que décrit donne :
+Réécrit le 2026-11-11 pour ALI Remote (décision Q1). ALI loue l'iPhone **au mois**, à un prix qui
+dépend de la flotte : 49 $ de 1 à 9 iPhones, 45 $ de 10 à 29, 40 $ de 30 à 99, 35 $ dès 100. Le
+réseau ALI Wi-Fi est inclus. Tout ce qu'on demande au téléphone se paie en **crédits** : une action
+2, une capture 10, une minute de flux 20, un fichier envoyé 50, une requête 1. Chaque iPhone inclut
+6 000 crédits par jour et l'agence 2 500 de plus, partagés ; au-delà, 0,45 $ les mille.
+
+Avec un compte par iPhone, le protocole J0 à J11 donne :
 
 | Poste | Calcul | Valeur |
 |---|---|---|
-| Warmup, 12 jours de J0 à J11 | 12/30 de 50 $ | 20 $ |
+| Warmup, 12 jours de J0 à J11 | 12/30 de 49 $ | 19,60 $ |
 | Création du compte | prix annoncé par le client | 2,00 $ |
-| Sous-total par compte livré | | **22 $, réseau hébergé compris** |
-| Maintien d'un compte actif | un iPhone | 50 $/mois |
-| SIM, si l'identité opérateur est voulue | 50 Go ou 150 Go | +15 ou +20 $/mois |
-| Sortie Wi-Fi dédiée par pays, États-Unis par exemple | un forfait pour cinq iPhones | +8 $/mois par iPhone |
+| Sous-total par compte livré | | **21,60 $, réseau ALI Wi-Fi compris** |
+| Maintien d'un compte actif | un iPhone | 49 $/mois, 35 $ dès 100 iPhones |
+| SIM, si l'identité opérateur est voulue | environ 11 $ par période | +11 $/mois |
+| Routeur Proxy Wi-Fi par pays | 90 $ pour vingt iPhones | +4,50 $/mois par iPhone |
 
-Ce qui compte n'est toujours pas le coût du warmup, c'est la **rente mensuelle**, et elle a changé
-d'échelle : vingt comptes actifs coûtent 1 000 $ par mois au tarif de base, 950 $ avec la remise
-accordée dès dix appareils, contre 63 $ sur GeeLark. Le budget de 100 $
-couvre deux iPhones, donc deux comptes en parallèle. Le modèle économique d'iRemotech suppose au
-contraire **plusieurs comptes Instagram sur un même iPhone**, ce qui lie ces comptes par le matériel ;
-c'est la question « un compte par téléphone, ou plusieurs » de la section 9, qui devient la première à
-trancher.
+**Ce que consomme une journée.** Simulation du 2026-11-11, 40 comptes de J0 à J13, perception par
+flux : **1 193 crédits par compte-jour actif**, dont 574 pour les actions, 489 pour les minutes de
+flux, 123 pour les fichiers envoyés et 6 pour les requêtes. Un compte par iPhone n'atteint jamais
+les 8 500 crédits inclus. Le dépassement apparaît à **cinq comptes par iPhone, environ un jour sur
+deux**, et devient systématique au-delà ; c'est la décision « un compte par téléphone, ou plusieurs »
+de la section 9, désormais chiffrée par `outils/rapport_graphique.py`. En perception par capture
+(une capture après chaque action, sans flux), la journée coûte environ trois fois plus.
 
-Le temps d'activité ne coûtant plus rien, ce qui se compte désormais est le **forfait du jour** de
-l'iPhone : 500 actions, 72 000 trames et 100 Mo d'envois par jour, remis à zéro à minuit UTC, puis une
-facturation à l'usage à tarif non publié. Une session de 25 minutes à deux trames par seconde consomme
-3 000 trames : le forfait tient pour une journée du protocole, pas pour une surveillance continue de
-l'écran. La cadence réelle du flux et ce qu'une trame du canal de contrôle coûte en actions sont
-**[à sonder]**.
+**Où vit le barème.** Dans la section `facturation` du fichier de règles, réglable par le client et
+par l'API. Un test vérifie qu'il reste égal à `MODELE_COUT_ALIREMOTE` de `transport/profils.py`,
+celui que l'adaptateur utilise pour son plafond de crédits. Décision du 2026-11-11, dans
+`decisions.md`.
 
-Deux conséquences de conception, pas de simples réglages.
+**Ce que calcule `simulation/cout.py`.** Une journée simulée rend sa part de loyer, due même un jour
+de repos ; son occupation en minutes, gardée par origine ; et ses crédits poste par poste : les
+actions envoyées (faites, échouées ou incertaines), les minutes de flux entamées session par session
+(ou une capture par action), les fichiers envoyés pour publier et deux requêtes par session. Les
+crédits se comparent à la part incluse du compte, `(6 000 + 2 500 / flotte) / comptes par iPhone`.
+Trois estimations restent à recaler par la sonde : un événement envoyé vaut une action, une
+publication sans média connu envoie un fichier, et le flux reste ouvert toute la session.
 
-Le module `budget.py` reste une exigence du jour un, mais il change d'objet. Il ne coupe plus une
-session qui dépasse un plafond de minutes : il refuse d'ouvrir une session dont le forfait du jour ne
-couvrirait pas les trames et les actions attendues, et il coupe une session qui l'épuise, parce que le
-dépassement se facture à un prix qu'on ne connaît pas.
-
-`simulation/cout.py` et la section `facturation` du fichier de règles ont été réécrits le 2026-10-15
-pour ce modèle. Une journée simulée rend trois grandeurs : sa part de loyer, due même un jour de repos
-(prix de l'iPhone remisé par le volume et l'engagement, plus connectivité et part de sortie Wi-Fi,
-divisé par les comptes de l'iPhone et les jours du mois) ; son occupation en minutes, gardée par
-origine parce qu'elle décide combien de comptes un iPhone peut porter ; et sa consommation du forfait,
-actions et trames, comparée aux 500 et 72 000 inclus, le dépassement étant compté sans prix. Première
-lecture sur le démonstrateur : une journée de warmup qui publie envoie environ 360 actions en comptant
-un geste par événement du journal, soit les trois quarts du forfait pour **un seul compte**. Si un
-événement de défilement vaut plusieurs balayages, le forfait est dépassé dès le premier compte ; c'est
-la première chose que la sonde doit mesurer, et un argument de plus contre plusieurs comptes par iPhone.
+Le module `budget.py` reste une exigence du jour un : il refusera d'ouvrir une session dont les
+crédits du jour ne couvriraient pas l'attendu, et coupera une session qui les épuise. L'adaptateur
+ALI tient déjà un plafond de crédits par session (`aliremote_plafond_credits`).
 
 ---
 

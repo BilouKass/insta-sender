@@ -278,8 +278,8 @@ insta_sender/
                     lecture.py, relecture du journal par contenu
                     flotte.py, les comptes d'un modele date par date
                     cout.py, part de loyer du jour, occupation par
-                    origine, actions et trames contre le forfait
-                    du jour, encore au modele de cout iRemotech
+                    origine, credits ALI poste par poste contre
+                    la part incluse du compte
                     variabilite.py, ce qui distingue un compte et
                     relie ses journees
                     rapport_simulation.py, des milliers de comptes
@@ -391,9 +391,9 @@ uv run insta api servir --bac-a-sable   # page de démo sur http://127.0.0.1:876
 ```
 
 `simuler` déroule la flotte en parallèle, un compte par tâche, et écrit le rapport en JSON et en
-texte : moyennes par jour du protocole, histogrammes, contraintes relâchées, coût estimé. Le coût
-suit encore le modèle iRemotech, loyer et forfait d'actions ; le chiffrage en crédits ALI reste à
-écrire. `outils/rapport_graphique.py` trace ce rapport en PNG :
+texte : moyennes par jour du protocole, histogrammes, contraintes relâchées, coût estimé en crédits
+ALI, poste par poste. `outils/rapport_graphique.py` trace ce rapport en PNG, prix de revient de un à
+dix comptes par iPhone compris :
 
 ```bash
 uv sync --extra rapport
@@ -416,10 +416,10 @@ sessions, chaque publication est marquée `>>` avec la source tirée dans la bib
 légende. Les stories du jour 8 sont signalées épinglées à la une, le reel s'ajoute au jour 11, le
 carrousel arrive en maintien. Chaque publication a lieu après 2 à 4 minutes de scroll et en laisse 1 à
 3 après elle ; la visite du profil qui lit les stats de la session précédente est marquée `>>` aussi.
-Chaque jour se termine par son coût, encore au modèle iRemotech : l'occupation de l'iPhone en minutes, les actions et
-les trames consommées sur le forfait du jour, et la part de loyer du compte, due même un jour de repos ;
-le total sépare le budget prévu, les minutes ajoutées aux sessions pour que les publications tiennent
-et le dépassement, puis le forfait et le loyer. Par défaut, les médias viennent d'une bibliothèque fictive en mémoire,
+Chaque jour se termine par son coût : l'occupation de l'iPhone en minutes, les crédits ALI du jour
+(actions, minutes de flux, fichiers envoyés) et le prix de revient, part de loyer comprise, due même
+un jour de repos ; le total sépare le budget prévu, les minutes ajoutées aux sessions pour que les
+publications tiennent et le dépassement, puis les crédits poste par poste et le loyer. Par défaut, les médias viennent d'une bibliothèque fictive en mémoire,
 neuf sources par type ; `--bibliotheque DOSSIER` lit une vraie bibliothèque rangée en
 `<modele>/<type>/<source>/`, et `--sans-medias` ne simule que le temps passé à publier.
 

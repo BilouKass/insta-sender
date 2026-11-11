@@ -22,7 +22,7 @@ Mesuré sur le dépôt, lignes de code Python par paquet.
 | `compte` | 211 | écrit, testé | — |
 | `contenu` | 724 | écrit en JSON, testé | inchangé depuis le 2026-10-20 |
 | `persistance` | 397 | JSON et SQLite derrière `DepotComptes`, testés | — |
-| `simulation` | 2 279 | écrit, testé, simulateur à dix mille comptes | le coût suit encore le modèle iRemotech ; le chiffrage en crédits ALI reste à écrire |
+| `simulation` | 2 279 | écrit, testé, simulateur à dix mille comptes ; coût en crédits ALI depuis le 2026-11-11 | le moteur passe par le port `Executant`, seul l'exécutant simulé existe |
 | `transport` | 2 138 | contrats, rejeu et adaptateur ALI Remote écrits, testés contre une API simulée | adaptateur iRemotech, option non écrite ; mesures réelles de C0 |
 | `geste` | 386 | trajectoire analytique, réduction vers les capacités, pilotes temps réel et REST, testés | branché sur aucun exécuteur |
 | `perception` | 453 | graphe de navigation, pile d'écrans, contrat et perception simulée | capteur image, gabarits, lecture de texte, classificateur |

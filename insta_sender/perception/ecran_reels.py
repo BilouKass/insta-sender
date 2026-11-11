@@ -267,14 +267,16 @@ def lire_ecran_reels(capture: Capture, catalogue: CatalogueReels) -> EcranReels:
     part_rouge = sum(_rouge_franc(p) for p in coeur) / len(coeur)
     texte = tuple(min(p) > 225 for p in lire_zone(catalogue.auteur.decaler(dy), 2))
     pseudo = _zone_pseudo(pixels, catalogue)
+    # Une vraie barre, icones comprises : une grille sombre en bas d'un profil
+    # donnait une bande sombre sans etre les Reels (essai T3 du 2026-11-11).
+    barre_presente = _barre_presente(
+        [lire_zone(z, 3) for z in catalogue.bandes_barre], catalogue
+    ) and _icones_presentes(pixels, catalogue)
     return EcranReels(
-        est_reels=luminosite < catalogue.seuil_barre_sombre,
+        est_reels=barre_presente and luminosite < catalogue.seuil_barre_sombre,
         coeur_aime=decalage is not None and part_rouge > catalogue.seuil_coeur_rouge,
         decalage=decalage,
-        barre_presente=(
-            _barre_presente([lire_zone(z, 3) for z in catalogue.bandes_barre], catalogue)
-            and _icones_presentes(pixels, catalogue)
-        ),
+        barre_presente=barre_presente,
         texte_auteur=texte,
         pseudo=pseudo,
         signature_pseudo=_signature_pseudo(pixels, pseudo),
@@ -308,9 +310,31 @@ def _zone_pseudo(pixels: np.ndarray, catalogue: CatalogueReels) -> Zone | None:
     de musique commence comme le pseudo, mais ne fait que 7 px de haut. Le bord gauche
     se cherche a partir de x 110, au-dela de l'avatar, dont la photo peut etre blanche.
     """
-    fenetre = catalogue.fenetre_pseudo
     blanc = pixels.min(axis=2) > 215
-    actives = blanc[fenetre.y0 : fenetre.y1, fenetre.x0 : fenetre.x1].mean(axis=1) > 0.03
+    zone = _chercher_pseudo(blanc, 0.03, pixels, catalogue)
+    if zone is not None:
+        return zone
+    # Repli : sur un fond tres clair, le blanc du fond se colle a la ligne du pseudo.
+    # Un trait de lettre a un voisin nettement plus sombre a moins de 3 px ; l'interieur
+    # d'une zone claire, non. Releve du 2026-11-11 : en repli, 3 reels de plus et
+    # aucun de perdu sur les 90 captures ; les reels en collaboration restent sans pseudo.
+    fenetre = catalogue.fenetre_pseudo
+    luminosite = pixels[fenetre.y0 : fenetre.y1].astype(int).mean(axis=2)
+    voisins = np.minimum.reduce([np.roll(luminosite, k, axis=1) for k in (-3, -2, -1, 1, 2, 3)])
+    texte = np.zeros_like(blanc)
+    texte[fenetre.y0 : fenetre.y1] = blanc[fenetre.y0 : fenetre.y1] & (
+        luminosite - voisins > 50
+    )
+    return _chercher_pseudo(texte, 0.015, pixels, catalogue)
+
+
+def _chercher_pseudo(
+    masque: np.ndarray, part_ligne: float, pixels: np.ndarray, catalogue: CatalogueReels
+) -> Zone | None:
+    """La premiere ligne du masque qui a la forme d'un pseudo, avec un avatar a gauche."""
+    fenetre = catalogue.fenetre_pseudo
+    zone_masque = masque[fenetre.y0 : fenetre.y1, fenetre.x0 : fenetre.x1]
+    actives = zone_masque.mean(axis=1) > part_ligne
     contour: tuple[np.ndarray, int] | None = None
     debut: int | None = None
     for rang, active in enumerate([*actives, False]):
@@ -320,7 +344,7 @@ def _zone_pseudo(pixels: np.ndarray, catalogue: CatalogueReels) -> Zone | None:
         if active or debut is None:
             continue
         haut, debut = debut, None
-        zone = _texte_du_pseudo(blanc, haut, y, catalogue)
+        zone = _texte_du_pseudo(masque, haut, y, catalogue)
         if zone is None:
             continue
         if contour is None:

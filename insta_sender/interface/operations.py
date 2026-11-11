@@ -23,7 +23,8 @@ from datetime import date
 from pathlib import Path
 from typing import Any
 
-from pydantic import ValidationError
+from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, ValidationError, model_validator
+from pydantic_core import InitErrorDetails, PydanticCustomError
 
 from insta_sender.configuration.fichiers import ErreurPersistance, ecrire_atomiquement
 from insta_sender.configuration.journalisation import configurer_journal, journal
@@ -639,52 +640,108 @@ def lire_jours(texte: str) -> range:
     return range(debut, fin + 1)
 
 
-def verifier_simulation(
-    contexte: Contexte,
-    *,
-    comptes: int = 100,
-    jours: str = "0-11",
-    profil: str | None = None,
-    debut: str = "2026-09-12",
-    processus: int | None = None,
-) -> dict[str, Any]:
+def _champ_fautif(champ: str, valeur: Any, message: str) -> InitErrorDetails:
+    """Une erreur de validation rattachee a son champ, avec un message deja redige."""
+    return InitErrorDetails(
+        type=PydanticCustomError("value_error", "{message}", {"message": message}),
+        loc=(champ,),
+        input=valeur,
+    )
+
+
+class DemandeSimulation(BaseModel):
+    """Une simulation de flotte hors ligne : ses champs, leurs defauts, leurs controles.
+
+    Ecrite une seule fois pour la ligne de commande, qui y lit ses defauts, pour
+    l'API, dont le corps de `POST /simulations` en derive, et pour les
+    operations, qui la recoivent deja controlee. La plage de jours et la date du
+    jour 0 sont lues a la validation, une fois : `plage` et `date_debut`.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    comptes: int = Field(default=100, ge=1, description="nombre de comptes simules")
+    jours: str = Field(default="0-11", description="jours du protocole, ex : 0-11 ou 3")
+    profil: str | None = Field(default=None, description="profil de surcharge des regles")
+    debut: str = Field(default="2026-09-12", description="date du jour 0, AAAA-MM-JJ")
+    processus: int | None = Field(
+        default=None,
+        ge=1,
+        description="processus fils ; 1 = dans le serveur, vide = automatique",
+    )
+
+    _plage: range = PrivateAttr()
+    _date_debut: date = PrivateAttr()
+
+    @model_validator(mode="after")
+    def _lire_jours_et_date(self) -> DemandeSimulation:
+        fautes: list[InitErrorDetails] = []
+        try:
+            self._plage = lire_jours(self.jours)
+        except ValueError as erreur:
+            fautes.append(_champ_fautif("jours", self.jours, str(erreur)))
+        try:
+            self._date_debut = date.fromisoformat(self.debut)
+        except ValueError:
+            message = f"date du jour 0 illisible : {self.debut!r}, attendu AAAA-MM-JJ"
+            fautes.append(_champ_fautif("debut", self.debut, message))
+        if fautes:
+            raise ValidationError.from_exception_data(type(self).__name__, fautes)
+        return self
+
+    @property
+    def plage(self) -> range:
+        """Les jours du protocole a simuler, bornes comprises."""
+        return self._plage
+
+    @property
+    def date_debut(self) -> date:
+        """La date du jour 0."""
+        return self._date_debut
+
+    @classmethod
+    def lire(cls, **valeurs: Any) -> DemandeSimulation:
+        """La demande, ou `argument` qui nomme les champs fautifs sans recopier de valeur.
+
+        Raises:
+            ErreurOperation: `argument` si une valeur est refusee.
+        """
+        try:
+            return cls(**valeurs)
+        except ValidationError as erreur:
+            champs = champs_fautifs(erreur)
+            raise ErreurOperation(
+                "argument",
+                "; ".join(f"{c['champ']} : {c['message']}" for c in champs),
+                {"champs": champs},
+            ) from erreur
+
+
+def verifier_simulation(contexte: Contexte, demande: DemandeSimulation) -> dict[str, Any]:
     """Controle une demande de simulation avant de la mettre en file.
 
-    Le site recoit ainsi tout de suite un `argument` ou un profil inconnu,
+    La demande a deja ses champs controles ; reste le profil, qui depend du
+    fichier de regles. Le site recoit ainsi tout de suite un profil inconnu,
     plutot qu'un travail qui echoue quelques secondes plus tard.
     """
-    if comptes < 1:
-        raise ValueError(f"nombre de comptes invalide : {comptes}, au moins 1")
-    if processus is not None and processus < 1:
-        raise ValueError(f"nombre de processus invalide : {processus}, au moins 1")
-    plage = lire_jours(jours)
-    try:
-        date.fromisoformat(debut)
-    except ValueError as erreur:
-        message = f"date du jour 0 illisible : {debut!r}, attendu AAAA-MM-JJ"
-        raise ValueError(message) from erreur
     chemin = _chemin_regles(contexte, None)
-    if profil:
-        charger_regles(chemin, profil=profil)
+    if demande.profil:
+        charger_regles(chemin, profil=demande.profil)
     return {
-        "comptes": comptes,
-        "jours": jours,
-        "journees": comptes * len(plage),
-        "profil": profil,
-        "debut": debut,
-        "processus": processus,
+        "comptes": demande.comptes,
+        "jours": demande.jours,
+        "journees": demande.comptes * len(demande.plage),
+        "profil": demande.profil,
+        "debut": demande.debut,
+        "processus": demande.processus,
     }
 
 
 def simuler(
     contexte: Contexte,
+    demande: DemandeSimulation,
     *,
-    comptes: int = 100,
-    jours: str = "0-11",
     regles: Path | None = None,
-    profil: str | None = None,
-    debut: str = "2026-09-12",
-    processus: int | None = None,
     rapport: Path | None = None,
 ) -> dict[str, Any]:
     """Simule une flotte hors ligne et agrege : moyennes par jour, histogrammes, cout.
@@ -694,16 +751,14 @@ def simuler(
     """
     from insta_sender.simulation.rapport_simulation import rendre_texte, simuler_rapport
 
-    if comptes < 1:
-        raise ValueError(f"nombre de comptes invalide : {comptes}, au moins 1")
     chemin = _chemin_regles(contexte, regles)
     resultat = simuler_rapport(
         chemin,
-        comptes=comptes,
-        jours=lire_jours(jours),
-        debut=date.fromisoformat(debut),
-        profil=profil,
-        processus=processus,
+        comptes=demande.comptes,
+        jours=demande.plage,
+        debut=demande.date_debut,
+        profil=demande.profil,
+        processus=demande.processus,
     )
     donnees = resultat.vers_dict()
     if rapport is not None:
@@ -718,7 +773,7 @@ def simuler(
         del donnees["histogrammes"]
     _journal.info(
         "operation.simulation",
-        comptes=comptes,
+        comptes=demande.comptes,
         journees=resultat.journees,
         duree_s=round(resultat.duree_s, 1),
     )

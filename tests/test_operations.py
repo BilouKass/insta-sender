@@ -66,11 +66,25 @@ def test_chaque_echec_porte_son_statut_http(contexte: Contexte, tmp_path: Path) 
     assert {e["code"] for e in echec.erreurs} == {"regles.structure"}
     assert echec.statut_http == 422 and "champs" in echec.enveloppe()["donnees"]
 
-    echec = _echec(contexte, lambda c: operations.simuler(c, comptes=0))
+    echec = _echec(
+        contexte, lambda c: operations.simuler(c, operations.DemandeSimulation.lire(comptes=0))
+    )
     assert echec.erreurs[0]["code"] == "argument" and echec.statut_http == 400
 
-    echec = _echec(contexte, lambda c: operations.simuler(c, comptes=1, jours="5-3"))
+    demande = {"comptes": 1, "jours": "5-3", "debut": "hier"}
+    echec = _echec(
+        contexte, lambda c: operations.simuler(c, operations.DemandeSimulation.lire(**demande))
+    )
     assert echec.erreurs[0]["code"] == "argument"
+    champs = [c["champ"] for c in echec.enveloppe()["donnees"]["champs"]]
+    assert champs == ["jours", "debut"]
+
+
+def test_une_demande_de_simulation_lit_ses_jours_et_sa_date_une_fois() -> None:
+    demande = operations.DemandeSimulation(jours="2-4", debut="2026-10-01")
+    assert demande.plage == range(2, 5) and demande.date_debut.isoformat() == "2026-10-01"
+    with pytest.raises(ValidationError):
+        demande.comptes = 3  # type: ignore[misc]
 
 
 def test_l_en_tete_de_la_validation_semantique_est_retire() -> None:

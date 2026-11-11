@@ -62,6 +62,7 @@ from insta_sender.interface.appareils import (
 )
 from insta_sender.interface.operations import (
     Contexte,
+    DemandeSimulation,
     Echec,
     EchecOperation,
     ErreurOperation,
@@ -241,16 +242,8 @@ class CorpsRestaurer(_Corps):
     version: str
 
 
-class CorpsSimulation(_Corps):
+class CorpsSimulation(DemandeSimulation):
     """Une simulation de flotte hors ligne, sur le fichier de regles courant."""
-
-    comptes: int = Field(100, ge=1, description="nombre de comptes simules")
-    jours: str = Field("0-11", description="jours du protocole, ex : 0-11 ou 3")
-    profil: str | None = Field(None, description="profil de surcharge des regles")
-    debut: str = Field("2026-09-12", description="date du jour 0, AAAA-MM-JJ")
-    processus: int | None = Field(
-        None, ge=1, description="processus fils ; 1 = dans le serveur, vide = automatique"
-    )
 
 
 class CorpsParametres(_Corps):
@@ -647,18 +640,17 @@ def creer_application(
     @application.post("/simulations", status_code=202)
     def lancer_simulation(corps: CorpsSimulation) -> JSONResponse:
         """Controle la demande, la met en file, repond 202 avec l'identifiant du travail."""
-        demande = corps.model_dump()
         try:
             operations.executer(
-                fabrique, lambda contexte: operations.verifier_simulation(contexte, **demande)
+                fabrique, lambda contexte: operations.verifier_simulation(contexte, corps)
             )
         except EchecOperation as echec:
             return _enveloppe_echec(echec.echec)
         travail = travaux.soumettre(
             "simulation",
-            demande,
+            corps.model_dump(),
             lambda: operations.executer(
-                fabrique, lambda contexte: operations.simuler(contexte, **demande)
+                fabrique, lambda contexte: operations.simuler(contexte, corps)
             ),
         )
         return JSONResponse(

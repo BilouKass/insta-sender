@@ -31,6 +31,7 @@ import typer
 from insta_sender.interface import appareils, operations
 from insta_sender.interface.operations import (
     Contexte,
+    DemandeSimulation,
     EchecOperation,
     construire_contexte,
     ouvrir_depot,
@@ -224,19 +225,28 @@ def regles_restaurer(
 # simuler
 # ---------------------------------------------------------------------------
 
+_SIMULATION = DemandeSimulation()
+"""La demande par defaut : les options de `insta simuler` y lisent leurs defauts."""
+
 
 @application.command("simuler")
 def simuler(
-    comptes: Annotated[int, typer.Option(help="nombre de comptes simules", min=1)] = 100,
-    jours: Annotated[str, typer.Option(help="jours du protocole, ex : 0-11")] = "0-11",
+    comptes: Annotated[
+        int, typer.Option(help="nombre de comptes simules", min=1)
+    ] = _SIMULATION.comptes,
+    jours: Annotated[
+        str, typer.Option(help="jours du protocole, ex : 0-11")
+    ] = _SIMULATION.jours,
     regles: Annotated[
         Path | None, typer.Option(help="fichier de regles ; par defaut celui des parametres")
     ] = None,
-    profil: Annotated[str | None, typer.Option(help="profil de surcharge des regles")] = None,
-    debut: Annotated[str, typer.Option(help="date du jour 0, AAAA-MM-JJ")] = "2026-09-12",
+    profil: Annotated[
+        str | None, typer.Option(help="profil de surcharge des regles")
+    ] = _SIMULATION.profil,
+    debut: Annotated[str, typer.Option(help="date du jour 0, AAAA-MM-JJ")] = _SIMULATION.debut,
     processus: Annotated[
         int | None, typer.Option(help="comptes simules en parallele ; 1 = dans ce processus")
-    ] = None,
+    ] = _SIMULATION.processus,
     rapport: Annotated[
         Path | None, typer.Option(help="ecrit le rapport JSON ici, et sa version texte en .txt")
     ] = None,
@@ -245,12 +255,10 @@ def simuler(
     _executer(
         lambda contexte: operations.simuler(
             contexte,
-            comptes=comptes,
-            jours=jours,
+            DemandeSimulation.lire(
+                comptes=comptes, jours=jours, profil=profil, debut=debut, processus=processus
+            ),
             regles=regles,
-            profil=profil,
-            debut=debut,
-            processus=processus,
             rapport=rapport,
         )
     )

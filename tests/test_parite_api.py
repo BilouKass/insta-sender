@@ -16,8 +16,17 @@ import typer.main
 from fastapi.routing import APIRoute
 
 from insta_sender.interface import cli
-from insta_sender.interface.api import ConfigurationApi, creer_application, schema_openapi
-from insta_sender.interface.operations import STATUT_HTTP, construire_contexte
+from insta_sender.interface.api import (
+    ConfigurationApi,
+    CorpsSimulation,
+    creer_application,
+    schema_openapi,
+)
+from insta_sender.interface.operations import (
+    STATUT_HTTP,
+    DemandeSimulation,
+    construire_contexte,
+)
 
 DOCUMENTATION = Path(__file__).resolve().parent.parent / "documentation" / "conception"
 
@@ -96,6 +105,16 @@ def test_les_correspondances_ne_nomment_rien_qui_n_existe_plus() -> None:
     commandes, routes = _commandes(), _routes()
     assert set(CORRESPONDANCES) | set(COMMANDES_SANS_ROUTE) <= commandes
     assert set(CORRESPONDANCES.values()) | set(ROUTES_SANS_COMMANDE) <= routes
+
+
+def test_la_commande_et_la_route_simulent_avec_les_memes_defauts() -> None:
+    """`insta simuler` et `POST /simulations` lisent leurs defauts dans le meme modele."""
+    modele = {nom: champ.default for nom, champ in DemandeSimulation.model_fields.items()}
+    route = {nom: champ.default for nom, champ in CorpsSimulation.model_fields.items()}
+    commande = typer.main.get_command(cli.application).commands["simuler"]  # type: ignore[attr-defined]
+    options = {p.name: p.default for p in commande.params if p.name in modele}
+    assert modele == route == options
+    assert modele["jours"] == "0-11" and modele["debut"] == "2026-09-12"
 
 
 def test_la_documentation_nomme_chaque_route_et_chaque_code() -> None:

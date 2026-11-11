@@ -38,7 +38,7 @@ from insta_sender.interface.operations import (
     ouvrir_depot,
 )
 
-__all__ = ["FABRIQUE_CONTEXTE", "Contexte", "application", "ouvrir_depot"]
+__all__ = ["Contexte", "application", "ouvrir_depot"]
 
 application = typer.Typer(
     no_args_is_help=True,
@@ -65,14 +65,17 @@ application.add_typer(api_app, name="api")
 application.add_typer(appareil_app, name="appareil")
 
 
-FABRIQUE_CONTEXTE: Callable[[], Contexte] = construire_contexte
-"""Remplacee par les tests pour injecter un depot temporaire."""
+def _executer(ctx: typer.Context, commande: Callable[[Contexte], Any]) -> None:
+    """Execute l'operation et ecrit l'enveloppe JSON ; code 1 en cas d'echec.
 
-
-def _executer(commande: Callable[[Contexte], Any]) -> None:
-    """Execute l'operation et ecrit l'enveloppe JSON ; code 1 en cas d'echec."""
+    Le contexte vient de la fabrique posee dans l'objet de contexte de typer,
+    `ctx.obj`, sinon de `construire_contexte`, qui lit l'environnement. Un test la
+    passe par `CliRunner().invoke(application, args, obj=fabrique)`, sans variable
+    globale a remplacer.
+    """
+    fabrique: Callable[[], Contexte] = ctx.obj if ctx.obj is not None else construire_contexte
     try:
-        donnees = operations.executer(FABRIQUE_CONTEXTE, commande)
+        donnees = operations.executer(fabrique, commande)
     except EchecOperation as echec:
         typer.echo(json.dumps(echec.echec.enveloppe(), ensure_ascii=False))
         raise typer.Exit(code=1) from None
@@ -86,6 +89,7 @@ def _executer(commande: Callable[[Contexte], Any]) -> None:
 
 @regles_app.command("valider")
 def regles_valider(
+    ctx: typer.Context,
     fichier: Annotated[
         Path | None,
         typer.Argument(help="le fichier de regles ; par defaut celui des parametres"),
@@ -95,20 +99,22 @@ def regles_valider(
 ) -> None:
     """Valide structure, semantique et expressions ; resume ce qui a ete charge."""
     _executer(
+        ctx,
         lambda contexte: operations.valider_regles(
             contexte, fichier=fichier, profil=profil, variante=variante
-        )
+        ),
     )
 
 
 @regles_app.command("schema")
 def regles_schema(
+    ctx: typer.Context,
     sortie: Annotated[
         Path | None, typer.Option(help="ecrit le schema JSON dans ce fichier")
     ] = None,
 ) -> None:
     """Emet le schema JSON du fichier de regles, pour l'editeur."""
-    _executer(lambda _contexte: operations.schema_regles(sortie=sortie))
+    _executer(ctx, lambda _contexte: operations.schema_regles(sortie=sortie))
 
 
 def _lire_source(source: str) -> str:
@@ -145,6 +151,7 @@ OptionABlanc = Annotated[
 
 @regles_app.command("lire")
 def regles_lire(
+    ctx: typer.Context,
     chemin: Annotated[
         str | None, typer.Option(help="un seul element, ex : creneaux_horaires.soir.poids")
     ] = None,
@@ -155,14 +162,16 @@ def regles_lire(
 ) -> None:
     """Le fichier de regles et sa version : en JSON, un element, ou le texte brut."""
     _executer(
+        ctx,
         lambda contexte: operations.lire_regles(
             contexte, fichier=fichier, chemin=chemin, texte=texte
-        )
+        ),
     )
 
 
 @regles_app.command("modifier")
 def regles_modifier(
+    ctx: typer.Context,
     source: Annotated[str, typer.Argument(help="fichier JSON des operations, ou - pour stdin")],
     si_version: OptionSiVersion = None,
     a_blanc: OptionABlanc = False,
@@ -170,18 +179,20 @@ def regles_modifier(
 ) -> None:
     """Applique un lot d'operations (definir, ajouter, supprimer), valide d'un bloc."""
     _executer(
+        ctx,
         lambda contexte: operations.modifier_regles(
             contexte,
             operations=_lire_operations(source),
             si_version=si_version,
             a_blanc=a_blanc,
             fichier=fichier,
-        )
+        ),
     )
 
 
 @regles_app.command("remplacer")
 def regles_remplacer(
+    ctx: typer.Context,
     source: Annotated[str, typer.Argument(help="fichier YAML complet, ou - pour stdin")],
     si_version: OptionSiVersion = None,
     a_blanc: OptionABlanc = False,
@@ -189,24 +200,26 @@ def regles_remplacer(
 ) -> None:
     """Remplace tout le fichier de regles par un texte YAML, apres validation."""
     _executer(
+        ctx,
         lambda contexte: operations.remplacer_texte_regles(
             contexte,
             texte=_lire_source(source),
             si_version=si_version,
             a_blanc=a_blanc,
             fichier=fichier,
-        )
+        ),
     )
 
 
 @regles_app.command("historique")
-def regles_historique() -> None:
+def regles_historique(ctx: typer.Context) -> None:
     """Les ecritures du fichier de regles, la plus recente d'abord."""
-    _executer(operations.historique_regles)
+    _executer(ctx, operations.historique_regles)
 
 
 @regles_app.command("restaurer")
 def regles_restaurer(
+    ctx: typer.Context,
     version: Annotated[
         str, typer.Argument(help="la version a remettre, lue dans l'historique")
     ],
@@ -216,9 +229,10 @@ def regles_restaurer(
 ) -> None:
     """Remet le fichier de regles dans une version de l'historique."""
     _executer(
+        ctx,
         lambda contexte: operations.restaurer_regles(
             contexte, version=version, si_version=si_version, a_blanc=a_blanc, fichier=fichier
-        )
+        ),
     )
 
 
@@ -232,6 +246,7 @@ _SIMULATION = DemandeSimulation()
 
 @application.command("simuler")
 def simuler(
+    ctx: typer.Context,
     comptes: Annotated[
         int, typer.Option(help="nombre de comptes simules", min=1)
     ] = _SIMULATION.comptes,
@@ -254,6 +269,7 @@ def simuler(
 ) -> None:
     """Simule une flotte hors ligne et agrege : moyennes par jour, histogrammes, cout."""
     _executer(
+        ctx,
         lambda contexte: operations.simuler(
             contexte,
             DemandeSimulation.lire(
@@ -261,7 +277,7 @@ def simuler(
             ),
             regles=regles,
             rapport=rapport,
-        )
+        ),
     )
 
 
@@ -271,17 +287,18 @@ def simuler(
 
 
 @compte_app.command("lister")
-def compte_lister() -> None:
+def compte_lister(ctx: typer.Context) -> None:
     """Les comptes du depot, avec leur dernier jour vecu."""
-    _executer(operations.lister_comptes)
+    _executer(ctx, operations.lister_comptes)
 
 
 @compte_app.command("etat")
 def compte_etat(
+    ctx: typer.Context,
     identifiant: Annotated[str, typer.Argument(help="identifiant du compte")],
 ) -> None:
     """L'etat complet d'un compte, tel que le depot l'enregistre."""
-    _executer(lambda contexte: operations.etat_compte(contexte, identifiant))
+    _executer(ctx, lambda contexte: operations.etat_compte(contexte, identifiant))
 
 
 # ---------------------------------------------------------------------------
@@ -290,13 +307,14 @@ def compte_etat(
 
 
 @parametres_app.command("lire")
-def parametres_lire() -> None:
+def parametres_lire(ctx: typer.Context) -> None:
     """Les parametres en vigueur et leur variable ; un secret ne dit que s'il est defini."""
-    _executer(operations.lire_parametres)
+    _executer(ctx, operations.lire_parametres)
 
 
 @parametres_app.command("modifier")
 def parametres_modifier(
+    ctx: typer.Context,
     source: Annotated[
         str, typer.Argument(help='JSON {"valeurs": {...}} ou {...}, fichier ou - pour stdin')
     ],
@@ -311,7 +329,7 @@ def parametres_modifier(
             raise ValueError('attendu {"valeurs": {"nom": valeur}} ou {"nom": valeur}')
         return operations.modifier_parametres(contexte, valeurs=valeurs, a_blanc=a_blanc)
 
-    _executer(commande)
+    _executer(ctx, commande)
 
 
 # ---------------------------------------------------------------------------
@@ -320,21 +338,23 @@ def parametres_modifier(
 
 
 @appareil_app.command("lister")
-def appareil_lister() -> None:
+def appareil_lister(ctx: typer.Context) -> None:
     """Les telephones de la plateforme : en ligne, diffuse, version d'iOS."""
-    _executer(appareils.lister_appareils)
+    _executer(ctx, appareils.lister_appareils)
 
 
 @appareil_app.command("etat")
 def appareil_etat(
+    ctx: typer.Context,
     identifiant: Annotated[str, typer.Argument(help="identifiant du telephone")],
 ) -> None:
     """Etat, qui le tient, capacites et credits du jour (2 lectures chez ALI)."""
-    _executer(lambda contexte: appareils.etat_appareil(contexte, identifiant))
+    _executer(ctx, lambda contexte: appareils.etat_appareil(contexte, identifiant))
 
 
 @appareil_app.command("capture")
 def appareil_capture(
+    ctx: typer.Context,
     identifiant: Annotated[str, typer.Argument(help="identifiant du telephone")],
     sortie: Annotated[
         Path | None,
@@ -349,11 +369,12 @@ def appareil_capture(
         )
         return appareils.capturer_appareil(contexte, identifiant, fichier)
 
-    _executer(commande)
+    _executer(ctx, commande)
 
 
 @appareil_app.command("action")
 def appareil_action(
+    ctx: typer.Context,
     identifiant: Annotated[str, typer.Argument(help="identifiant du telephone")],
     action: Annotated[
         str,
@@ -379,7 +400,7 @@ def appareil_action(
             return {"a_blanc": True, "primitive": repr(primitive)}
         return appareils.agir_appareil(contexte, identifiant, donnees)
 
-    _executer(commande)
+    _executer(ctx, commande)
 
 
 # ---------------------------------------------------------------------------
@@ -389,6 +410,7 @@ def appareil_action(
 
 @api_app.command("servir")
 def api_servir(
+    ctx: typer.Context,
     hote: Annotated[
         str | None, typer.Option(help="adresse d'ecoute ; par defaut INSTA_API_HOTE")
     ] = None,
@@ -413,11 +435,12 @@ def api_servir(
         servir(contexte.parametres, hote=hote, port=port, bac_a_sable=bac_a_sable)
         return {"arrete": True}
 
-    _executer(commande)
+    _executer(ctx, commande)
 
 
 @api_app.command("schema")
 def api_schema(
+    ctx: typer.Context,
     sortie: Annotated[
         Path | None, typer.Option(help="ecrit le schema OpenAPI dans ce fichier")
     ] = None,
@@ -440,7 +463,7 @@ def api_schema(
         sortie.write_text(texte, encoding="utf-8", newline="\n")
         return {"sortie": str(sortie), "octets": len(texte.encode("utf-8"))}
 
-    _executer(commande)
+    _executer(ctx, commande)
 
 
 if __name__ == "__main__":

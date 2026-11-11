@@ -362,12 +362,9 @@ def test_version_exigee() -> None:
         version_exigee(None, a_blanc=False)
 
 
-def test_la_commande_servir_refuse_le_mode_distant(
-    monkeypatch: pytest.MonkeyPatch, contexte: Contexte
-) -> None:
+def test_la_commande_servir_refuse_le_mode_distant(contexte: Contexte) -> None:
     contexte.parametres.api_mode = "distant"
-    monkeypatch.setattr(cli, "FABRIQUE_CONTEXTE", lambda: contexte)
-    resultat = CliRunner().invoke(cli.application, ["api", "servir"])
+    resultat = CliRunner().invoke(cli.application, ["api", "servir"], obj=lambda: contexte)
     reponse = json.loads(resultat.stdout.strip().splitlines()[-1])
     assert resultat.exit_code == 1 and reponse["erreurs"][0]["code"] == "non_ecrit"
 

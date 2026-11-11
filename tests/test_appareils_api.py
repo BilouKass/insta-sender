@@ -15,7 +15,7 @@ from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
-from typer.testing import CliRunner
+from typer.testing import CliRunner, Result
 
 from insta_sender.configuration.parametres import Parametres
 from insta_sender.interface import cli
@@ -279,48 +279,45 @@ def test_le_bac_a_sable_impose_le_rejeu(contexte: Contexte) -> None:
 # -- ligne de commande --------------------------------------------------------------
 
 
+Lanceur = Callable[[list[str]], Result]
+
+
 @pytest.fixture
-def lanceur(monkeypatch: pytest.MonkeyPatch, contexte: Contexte) -> CliRunner:
-    monkeypatch.setattr(cli, "FABRIQUE_CONTEXTE", lambda: contexte)
-    return CliRunner()
+def lanceur(contexte: Contexte) -> Lanceur:
+    """Lance la CLI avec la fabrique du test, passee par `obj`."""
+    return lambda arguments: CliRunner().invoke(
+        cli.application, arguments, obj=lambda: contexte
+    )
 
 
 def _sortie(resultat: Any) -> dict[str, Any]:
     return json.loads(resultat.stdout)  # type: ignore[no-any-return]
 
 
-def test_la_cli_liste_lit_capture_et_agit(lanceur: CliRunner, tmp_path: Path) -> None:
-    liste = _sortie(lanceur.invoke(cli.application, ["appareil", "lister"]))
+def test_la_cli_liste_lit_capture_et_agit(lanceur: Lanceur, tmp_path: Path) -> None:
+    liste = _sortie(lanceur(["appareil", "lister"]))
     assert liste["ok"] and len(liste["donnees"]) == 2
-    etat = _sortie(lanceur.invoke(cli.application, ["appareil", "etat", TELEPHONE]))
+    etat = _sortie(lanceur(["appareil", "etat", TELEPHONE]))
     assert etat["donnees"]["controle"] == "libre"
     fichier = tmp_path / "ecran.jpg"
-    capture = _sortie(
-        lanceur.invoke(
-            cli.application, ["appareil", "capture", TELEPHONE, "--sortie", str(fichier)]
-        )
-    )
+    capture = _sortie(lanceur(["appareil", "capture", TELEPHONE, "--sortie", str(fichier)]))
     assert capture["ok"] and fichier.read_bytes()[:2] == b"\xff\xd8"
     action = '{"type": "touche", "nom": "accueil"}'
-    a_blanc = _sortie(
-        lanceur.invoke(cli.application, ["appareil", "action", TELEPHONE, action, "--a-blanc"])
-    )
+    a_blanc = _sortie(lanceur(["appareil", "action", TELEPHONE, action, "--a-blanc"]))
     assert a_blanc["donnees"]["a_blanc"] is True
-    joue = _sortie(lanceur.invoke(cli.application, ["appareil", "action", TELEPHONE, action]))
+    joue = _sortie(lanceur(["appareil", "action", TELEPHONE, action]))
     assert joue["ok"] and joue["donnees"]["primitive"] == "Touche"
 
 
-def test_la_cli_refuse_une_action_illisible(lanceur: CliRunner) -> None:
-    resultat = lanceur.invoke(
-        cli.application, ["appareil", "action", TELEPHONE, "{pas du json"]
-    )
+def test_la_cli_refuse_une_action_illisible(lanceur: Lanceur) -> None:
+    resultat = lanceur(["appareil", "action", TELEPHONE, "{pas du json"])
     assert resultat.exit_code == 1 and _sortie(resultat)["erreurs"][0]["code"] == "argument"
 
 
-def test_la_cli_valide_une_action_comme_l_api(lanceur: CliRunner) -> None:
+def test_la_cli_valide_une_action_comme_l_api(lanceur: Lanceur) -> None:
     """Le meme modele lit l'action des deux cotes : meme refus, memes champs nommes."""
     action = '{"type": "touche", "nom": "volume"}'
-    resultat = lanceur.invoke(cli.application, ["appareil", "action", TELEPHONE, action])
+    resultat = lanceur(["appareil", "action", TELEPHONE, action])
     sortie = _sortie(resultat)
     assert resultat.exit_code == 1 and sortie["erreurs"][0]["code"] == "argument"
     assert [c["champ"] for c in sortie["donnees"]["champs"]] == ["touche.nom"]

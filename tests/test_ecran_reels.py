@@ -31,13 +31,26 @@ def capture_synthetique(
     coeur_rouge: bool = False,
     fond_coeur: tuple[int, int, int] = (90, 70, 60),
     auteur: str = "ba.byfacee",
+    sans_barre: bool = False,
 ) -> Capture:
-    """Un ecran des Reels dessine : barre, coeur et pseudo de l'auteur."""
+    """Un ecran des Reels dessine : barre, coeur et pseudo de l'auteur.
+
+    `sans_barre` peint le bas de l'ecran en bandes, comme une grille de profil ou une
+    video : la barre d'onglets n'y est pas.
+    """
     image = Image.new("RGB", (750, 1334), (120, 110, 100))
     dessin = ImageDraw.Draw(image)
     dessin.rectangle(
         (0, 1240, 750, 1334), fill=(20, 20, 22) if barre_sombre else (250, 250, 250)
     )
+    # Les icones des onglets, au milieu de la barre, comme sur le 1953.
+    icone = (250, 250, 250) if barre_sombre else (20, 20, 22)
+    for x in (75, 225, 375, 525, 675):
+        dessin.rectangle((x - 18, 1268, x + 18, 1304), fill=icone)
+    if sans_barre:
+        for x in range(0, 750, 50):
+            teinte = (x * 3) % 256
+            dessin.rectangle((x, 1180, x + 49, 1334), fill=(teinte, teinte, 90))
     zone = CATALOGUE.coeur
     dessin.rectangle((zone.x0 - 6, zone.y0 - 6, zone.x1 + 6, zone.y1 + 6), fill=fond_coeur)
     if coeur_rouge:
@@ -60,6 +73,16 @@ def capture_synthetique(
 def test_la_barre_sombre_dit_qu_on_est_sur_les_reels() -> None:
     assert lire_ecran_reels(capture_synthetique(barre_sombre=True), CATALOGUE).est_reels
     assert not lire_ecran_reels(capture_synthetique(barre_sombre=False), CATALOGUE).est_reels
+
+
+def test_la_barre_d_onglets_se_voit_claire_ou_sombre() -> None:
+    assert lire_ecran_reels(capture_synthetique(barre_sombre=True), CATALOGUE).barre_presente
+    assert lire_ecran_reels(capture_synthetique(barre_sombre=False), CATALOGUE).barre_presente
+
+
+def test_sans_barre_d_onglets_on_le_sait() -> None:
+    ecran = lire_ecran_reels(capture_synthetique(sans_barre=True), CATALOGUE)
+    assert not ecran.barre_presente
 
 
 def test_le_coeur_rouge_dit_que_le_reel_est_aime() -> None:
@@ -121,3 +144,5 @@ def test_les_captures_du_1953_se_lisent_comme_relevees() -> None:
     assert rose.est_reels and not rose.coeur_aime
     assert not a_change_de_reel(vide, rouge, CATALOGUE)
     assert a_change_de_reel(rouge, rose, CATALOGUE)
+    # La barre d'onglets, claire sur le fil, sombre sur les Reels.
+    assert all(e.barre_presente for e in (accueil, vide, rouge, rose, rose_aime))

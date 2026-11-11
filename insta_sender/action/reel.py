@@ -11,6 +11,10 @@ tient la liste de celles qui manquent encore.
   laisser passer la duree prevue, sans toucher l'ecran.
 - `scroller_reel_suivant` : capture, balayage du catalogue, capture ; faite si
   l'auteur a change.
+- `aller_onglet_reels` : capture ; sans barre d'onglets (profil, reel plein ecran),
+  echec sans geste, et le moteur coupe l'activite ; sinon tap sur l'onglet, meme
+  s'il est deja actif, comme un humain ; faite si l'ecran est celui des Reels, relu
+  une fois si l'onglet tarde, jamais retape.
 - `aimer_contenu` : capture ; pas sur les Reels, la session s'arrete (on ne tape
   jamais a l'aveugle) ; coeur deja rouge, on ne tape pas, car un tap retirerait le
   like ; sinon tap sur le coeur, capture, faite si le coeur est rouge.
@@ -87,6 +91,7 @@ class ExecutantReel:
             "depasser_reprise_boucle": self._regarder,
             "scroller_reel_suivant": self._defiler,
             "aimer_contenu": self._aimer,
+            "aller_onglet_reels": self._aller_onglet_reels,
         }
 
     @property
@@ -166,12 +171,35 @@ class ExecutantReel:
 
         return self._geste(Tap(*self._catalogue.point_coeur), aime, "coeur toujours vide")
 
+    def _aller_onglet_reels(self, demande: DemandeAction) -> IssueEtRaison:
+        if not self._lire().barre_presente:
+            # Taper ici toucherait une vignette ou la video : on ne touche a rien.
+            return IssueAction.ECHOUEE, "pas de barre d'onglets"
+
+        def sur_les_reels(ecran: EcranReels) -> bool:
+            return ecran.est_reels and ecran.barre_presente
+
+        return self._geste(
+            Tap(*self._catalogue.point_onglet_reels),
+            sur_les_reels,
+            "pas arrive sur les Reels",
+            relire=True,
+        )
+
     # -- outils ------------------------------------------------------------------
 
     def _geste(
-        self, primitive: Primitive, verifier: Callable[[EcranReels], bool], raison_echec: str
+        self,
+        primitive: Primitive,
+        verifier: Callable[[EcranReels], bool],
+        raison_echec: str,
+        relire: bool = False,
     ) -> IssueEtRaison:
-        """Joue la primitive puis verifie la post-condition sur une nouvelle capture."""
+        """Joue la primitive puis verifie la post-condition sur une nouvelle capture.
+
+        `relire` laisse une seconde chance a un ecran lent a s'afficher : une autre
+        pause, une autre capture, jamais un autre geste.
+        """
         try:
             self._appareil.executer(primitive)
         except PlateformeInjoignable as erreur:
@@ -181,6 +209,10 @@ class ExecutantReel:
         self._attendre(self._stabilisation_s)
         if verifier(self._lire()):
             return IssueAction.FAITE, ""
+        if relire:
+            self._attendre(self._stabilisation_s)
+            if verifier(self._lire()):
+                return IssueAction.FAITE, ""
         return IssueAction.ECHOUEE, raison_echec
 
     def _trancher_le_doute(self, verifier: Callable[[EcranReels], bool]) -> IssueEtRaison:

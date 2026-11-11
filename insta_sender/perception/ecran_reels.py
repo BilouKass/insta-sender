@@ -6,6 +6,10 @@ de texte : des zones et des couleurs relevees sur l'iPhone SE du telephone 1953
 
 - **Sur les Reels** : la barre d'onglets du bas est sombre (luminosite d'environ 50),
   elle est claire ailleurs (environ 226 sur le fil d'accueil).
+- **Barre d'onglets presente** : elle occupe le bas de l'ecran (y 1236 a 1334) ; au-dessus
+  et au-dessous des icones, son fond est uni (ecart-type sous 2, a 254 sur le fil et
+  16 sur les Reels) et de meme teinte. Une grille de profil ou une video n'a pas ces
+  deux bandes unies et egales : sans barre, on ne tape pas d'onglet.
 - **Aime** : le coeur, plein, est rouge vif ou rose-magenta en degrade (les deux vus sur
   le 1953) ; vide, c'est un contour blanc sur la video. On compte les pixels vifs de
   teinte magenta a rouge (300 a 20 degres, saturation et valeur fortes) : 97 % de la
@@ -54,6 +58,13 @@ class CatalogueReels:
     """Le pseudo et la legende de l'auteur du reel."""
     balayage: tuple[int, int, int]
     """`x`, `y` de depart et `y` d'arrivee d'un passage au reel suivant (250 px)."""
+    bandes_barre: tuple[Zone, Zone]
+    """Le fond de la barre d'onglets au-dessus et au-dessous des icones."""
+    point_onglet_reels: tuple[int, int]
+    """Ou taper pour aller sur l'onglet Reels."""
+    ecart_max_barre: float = 6.0
+    """Ecart-type de luminosite au-dela duquel une bande n'est pas le fond de la barre,
+    et ecart maximal entre les moyennes des deux bandes."""
     seuil_coeur_rouge: float = 0.5
     """Part de pixels rouges francs au-dela de laquelle le coeur est aime."""
     seuil_barre_sombre: float = 100.0
@@ -70,6 +81,8 @@ CATALOGUE_REELS_750X1334 = CatalogueReels(
     barre=Zone(0, 1290, 750, 1310),
     auteur=Zone(20, 1060, 460, 1200),
     balayage=(320, 800, 550),
+    bandes_barre=(Zone(0, 1240, 750, 1250), Zone(0, 1316, 750, 1334)),
+    point_onglet_reels=(225, 1285),
 )
 """Releve sur le telephone 1953 le 2026-11-11 : iPhone SE, Instagram sous iOS 26.1."""
 
@@ -80,6 +93,8 @@ class EcranReels:
 
     est_reels: bool
     coeur_aime: bool
+    barre_presente: bool
+    """La barre d'onglets du bas est la : un onglet est a un tap."""
     texte_auteur: tuple[bool, ...]
     """Les pixels blancs de la zone de l'auteur, un sur deux, pour comparer deux reels."""
 
@@ -119,8 +134,26 @@ def lire_ecran_reels(capture: Capture, catalogue: CatalogueReels) -> EcranReels:
     return EcranReels(
         est_reels=luminosite < catalogue.seuil_barre_sombre,
         coeur_aime=part_rouge > catalogue.seuil_coeur_rouge,
+        barre_presente=_barre_presente(
+            [lire_zone(z, 3) for z in catalogue.bandes_barre], catalogue
+        ),
         texte_auteur=texte,
     )
+
+
+def _barre_presente(
+    bandes: list[list[tuple[int, int, int]]], catalogue: CatalogueReels
+) -> bool:
+    """Vrai si chaque bande est unie et si toutes ont la meme teinte : le fond de la barre."""
+    moyennes = []
+    for pixels in bandes:
+        luminosites = [sum(p) / 3 for p in pixels]
+        moyenne = sum(luminosites) / len(luminosites)
+        variance = sum((v - moyenne) ** 2 for v in luminosites) / len(luminosites)
+        if variance**0.5 > catalogue.ecart_max_barre:
+            return False
+        moyennes.append(moyenne)
+    return max(moyennes) - min(moyennes) <= catalogue.ecart_max_barre
 
 
 def a_change_de_reel(avant: EcranReels, apres: EcranReels, catalogue: CatalogueReels) -> bool:

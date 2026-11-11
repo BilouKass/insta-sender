@@ -18,8 +18,6 @@ from insta_sender.transport.profils import CAPACITES_ALIREMOTE, MODELE_COUT_ALIR
 from insta_sender.transport.rejeu import AppareilRejeu
 
 NON_SUPPORTEES: dict[str, str] = {
-    # T1 : l'entree de l'onglet Reels.
-    "aller_onglet_reels": "T1",
     # T2 : les Reels complets et la pile d'ecrans.
     "scroller_reel_precedent": "T2",
     "repasser_reel_deja_vu": "T2",

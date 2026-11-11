@@ -137,6 +137,62 @@ def test_hors_des_reels_on_ne_balaie_pas() -> None:
     assert appareil.primitives == []
 
 
+# -- aller sur l'onglet Reels ------------------------------------------------------
+
+ALLER = DemandeAction("aller_onglet_reels", 1.0)
+FIL = {"barre_sombre": False}
+
+
+def test_depuis_le_fil_on_tape_l_onglet_et_on_arrive_sur_les_reels() -> None:
+    appareil = _appareil(capture_synthetique(**FIL), capture_synthetique())
+    resultat = _executant(appareil).executer(ALLER)
+    assert resultat.issue is IssueAction.FAITE
+    assert appareil.primitives == [Tap(*CATALOGUE.point_onglet_reels)]
+
+
+def test_sur_les_reels_on_retape_l_onglet_comme_un_humain() -> None:
+    appareil = _appareil(capture_synthetique(), capture_synthetique())
+    resultat = _executant(appareil).executer(ALLER)
+    assert resultat.issue is IssueAction.FAITE
+    assert appareil.primitives == [Tap(*CATALOGUE.point_onglet_reels)]
+
+
+def test_sans_barre_d_onglets_on_ne_tape_rien() -> None:
+    # Un profil ou un reel plein ecran : l'onglet n'est pas la, taper toucherait
+    # une vignette ou la video. Echec simple : le moteur coupe l'activite.
+    appareil = _appareil(capture_synthetique(sans_barre=True))
+    resultat = _executant(appareil).executer(ALLER)
+    assert resultat.issue is IssueAction.ECHOUEE
+    assert resultat.raison == "pas de barre d'onglets"
+    assert appareil.primitives == []
+
+
+def test_un_onglet_lent_a_s_afficher_est_relu_une_fois() -> None:
+    horloge = Horloge()
+    appareil = _appareil(
+        capture_synthetique(**FIL), capture_synthetique(**FIL), capture_synthetique()
+    )
+    resultat = _executant(appareil, horloge).executer(ALLER)
+    assert resultat.issue is IssueAction.FAITE
+    assert len(appareil.primitives) == 1  # relu, jamais retape
+    assert len(horloge.attentes) == 2
+
+
+def test_un_onglet_qui_n_arrive_pas_est_un_echec() -> None:
+    appareil = _appareil(*(capture_synthetique(**FIL) for _ in range(3)))
+    resultat = _executant(appareil).executer(ALLER)
+    assert resultat.issue is IssueAction.ECHOUEE
+    assert resultat.raison == "pas arrive sur les Reels"
+    assert len(appareil.primitives) == 1
+
+
+def test_un_tap_d_onglet_sans_reponse_se_tranche_a_l_ecran() -> None:
+    appareil = FauxAppareil([capture_synthetique(**FIL), capture_synthetique()], _injoignable())
+    resultat = _executant(appareil).executer(ALLER)
+    assert resultat.issue is IssueAction.FAITE
+    assert len(appareil.primitives) == 1
+
+
 # -- visionner, attendre, le reste -------------------------------------------------
 
 
@@ -172,6 +228,7 @@ def test_l_executant_dit_quelles_actions_il_joue() -> None:
             "depasser_reprise_boucle",
             "scroller_reel_suivant",
             "aimer_contenu",
+            "aller_onglet_reels",
         }
     )
 

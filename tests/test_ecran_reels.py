@@ -67,9 +67,21 @@ def test_le_coeur_rouge_dit_que_le_reel_est_aime() -> None:
     assert not lire_ecran_reels(capture_synthetique(coeur_rouge=False), CATALOGUE).coeur_aime
 
 
-def test_un_fond_rose_autour_du_coeur_n_est_pas_un_like() -> None:
-    capture = capture_synthetique(coeur_rouge=False, fond_coeur=(230, 70, 150))
+def test_un_fond_terne_autour_du_coeur_vide_n_est_pas_un_like() -> None:
+    capture = capture_synthetique(coeur_rouge=False, fond_coeur=(219, 193, 218))
     assert not lire_ecran_reels(capture, CATALOGUE).coeur_aime
+
+
+def test_un_coeur_rose_magenta_est_aime() -> None:
+    """Le 2026-11-11, le like reel a pris en rose-magenta (242, 55, 146), pas en rouge."""
+    capture = capture_synthetique(coeur_rouge=False, fond_coeur=(242, 55, 146))
+    assert lire_ecran_reels(capture, CATALOGUE).coeur_aime
+
+
+def test_une_video_rose_vif_derriere_un_coeur_vide_fait_sauter_le_like() -> None:
+    """L'erreur va du cote sur : on saute un like plutot que d'en retirer un."""
+    capture = capture_synthetique(coeur_rouge=False, fond_coeur=(230, 70, 150))
+    assert lire_ecran_reels(capture, CATALOGUE).coeur_aime
 
 
 def test_un_autre_auteur_dit_qu_on_a_change_de_reel() -> None:
@@ -101,6 +113,8 @@ def test_les_captures_du_1953_se_lisent_comme_relevees() -> None:
     vide = lire("reels_coeur_vide.jpg")
     rouge = lire("reels_coeur_rouge.jpg")
     rose = lire("reels_suivant_fond_rose.jpg")
+    rose_aime = lire("reels_coeur_rose_aime.jpg")
+    assert rose_aime.est_reels and rose_aime.coeur_aime
     assert not accueil.est_reels
     assert vide.est_reels and not vide.coeur_aime
     assert rouge.est_reels and rouge.coeur_aime

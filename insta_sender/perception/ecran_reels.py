@@ -6,9 +6,12 @@ de texte : des zones et des couleurs relevees sur l'iPhone SE du telephone 1953
 
 - **Sur les Reels** : la barre d'onglets du bas est sombre (luminosite d'environ 50),
   elle est claire ailleurs (environ 226 sur le fil d'accueil).
-- **Aime** : le coeur, plein, est rouge vif ; vide, c'est un contour blanc sur la video.
-  On compte les pixels rouges francs (rouge fort, vert et bleu faibles) : un fond rose
-  a trop de bleu pour passer. 97 % de la zone une fois aime, 0 % sinon, releve.
+- **Aime** : le coeur, plein, est rouge vif ou rose-magenta en degrade (les deux vus sur
+  le 1953) ; vide, c'est un contour blanc sur la video. On compte les pixels vifs de
+  teinte magenta a rouge (300 a 20 degres, saturation et valeur fortes) : 97 % de la
+  zone une fois aime, 0 % sinon, releve. L'erreur va du cote sur : une video rose vif
+  derriere un coeur vide le fait prendre pour aime et l'on saute un like, alors qu'un
+  coeur aime pris pour vide ferait taper, donc retirer le like.
 - **Reel suivant** : le pseudo et la legende de l'auteur, du texte blanc, ne bougent pas
   tant qu'on reste sur le meme reel (0,6 % de pixels changes) alors que la video bouge ;
   ils changent au reel suivant (5,1 %). Seuil a 2,5 %, a recaler par l'essai reel.
@@ -18,6 +21,7 @@ Une fonction pure : une capture et un catalogue en entree, aucun acces a l'appar
 
 from __future__ import annotations
 
+import colorsys
 import io
 from dataclasses import dataclass
 
@@ -81,8 +85,10 @@ class EcranReels:
 
 
 def _rouge_franc(pixel: tuple[int, int, int]) -> bool:
-    rouge, vert, bleu = pixel
-    return rouge > 200 and vert < 90 and bleu < 110
+    """Un pixel du coeur aime : vif, de teinte magenta a rouge."""
+    teinte, saturation, valeur = colorsys.rgb_to_hsv(*(c / 255 for c in pixel))
+    degres = teinte * 360
+    return saturation >= 0.5 and valeur >= 0.75 and (degres >= 300 or degres <= 20)
 
 
 def lire_ecran_reels(capture: Capture, catalogue: CatalogueReels) -> EcranReels:

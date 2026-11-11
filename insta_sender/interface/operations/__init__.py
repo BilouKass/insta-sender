@@ -24,7 +24,7 @@ comme avant.
 
 from __future__ import annotations
 
-from insta_sender.interface.operations.comptes import etat_compte, lister_comptes
+from insta_sender.interface.operations.comptes import LigneCompte, etat_compte, lister_comptes
 from insta_sender.interface.operations.contexte import (
     Contexte,
     construire_contexte,
@@ -44,10 +44,17 @@ from insta_sender.interface.operations.erreurs import (
 )
 from insta_sender.interface.operations.parametres import (
     PARAMETRES_AU_DEMARRAGE,
+    LigneParametre,
+    ParametresEcrits,
+    ParametresLus,
     lire_parametres,
     modifier_parametres,
 )
 from insta_sender.interface.operations.regles import (
+    EditionRendue,
+    ReglesValidees,
+    ResumeRegles,
+    TexteValide,
     dossier_historique,
     historique_regles,
     lire_regles,
@@ -61,6 +68,7 @@ from insta_sender.interface.operations.regles import (
 )
 from insta_sender.interface.operations.simulation import (
     DemandeSimulation,
+    SimulationVerifiee,
     lire_jours,
     simuler,
     verifier_simulation,
@@ -73,7 +81,16 @@ __all__ = [
     "DemandeSimulation",
     "Echec",
     "EchecOperation",
+    "EditionRendue",
     "ErreurOperation",
+    "LigneCompte",
+    "LigneParametre",
+    "ParametresEcrits",
+    "ParametresLus",
+    "ReglesValidees",
+    "ResumeRegles",
+    "SimulationVerifiee",
+    "TexteValide",
     "champs_fautifs",
     "construire_contexte",
     "dossier_historique",

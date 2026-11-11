@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from datetime import date
 from pathlib import Path
-from typing import Any
+from typing import Any, TypedDict
 
 from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, ValidationError, model_validator
 from pydantic_core import InitErrorDetails, PydanticCustomError
@@ -109,7 +109,18 @@ class DemandeSimulation(BaseModel):
             ) from erreur
 
 
-def verifier_simulation(contexte: Contexte, demande: DemandeSimulation) -> dict[str, Any]:
+class SimulationVerifiee(TypedDict):
+    """Une demande de simulation acceptee, et le nombre de journees qu'elle simulera."""
+
+    comptes: int
+    jours: str
+    journees: int
+    profil: str | None
+    debut: str
+    processus: int | None
+
+
+def verifier_simulation(contexte: Contexte, demande: DemandeSimulation) -> SimulationVerifiee:
     """Controle une demande de simulation avant de la mettre en file.
 
     La demande a deja ses champs controles ; reste le profil, qui depend du

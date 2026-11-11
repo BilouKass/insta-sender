@@ -303,7 +303,7 @@ def parametres_modifier(
 ) -> None:
     """Ecrit des parametres dans `.env` ; `null` retire la ligne."""
 
-    def commande(contexte: Contexte) -> dict[str, Any]:
+    def commande(contexte: Contexte) -> operations.ParametresEcrits:
         lot = json.loads(_lire_source(source))
         valeurs = lot.get("valeurs", lot) if isinstance(lot, dict) else None
         if not isinstance(valeurs, dict):

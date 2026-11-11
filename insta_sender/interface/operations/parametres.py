@@ -6,7 +6,7 @@ import json
 import os
 import re
 from pathlib import Path
-from typing import Any
+from typing import Any, NotRequired, TypedDict
 
 from pydantic import ValidationError
 
@@ -37,6 +37,36 @@ PARAMETRES_AU_DEMARRAGE = frozenset(
 """Parametres lus une fois, au lancement du serveur : les changer demande un redemarrage."""
 
 
+class LigneParametre(TypedDict):
+    """Un parametre : sa variable, d'ou il vient, et sa valeur sauf si c'est un secret."""
+
+    variable: str
+    description: str | None
+    secret: bool
+    masque_par_environnement: bool
+    au_demarrage: bool
+    valeur: NotRequired[Any]
+    """Absente pour un secret, qui ne dit que s'il est `defini`."""
+    defini: NotRequired[bool]
+
+
+class ParametresLus(TypedDict):
+    """Les parametres en vigueur, par nom, et le `.env` d'ou ils se lisent."""
+
+    fichier_env: str
+    parametres: dict[str, LigneParametre]
+
+
+class ParametresEcrits(TypedDict):
+    """Ce qu'une ecriture de parametres a change, et ce qui ne vaudra qu'au redemarrage."""
+
+    fichier_env: str
+    ecrit: bool
+    modifies: list[str]
+    au_demarrage: list[str]
+    masques_par_environnement: list[str]
+
+
 def _variable(nom: str) -> str:
     return f"INSTA_{nom.upper()}"
 
@@ -54,17 +84,17 @@ def _en_json(valeur: Any) -> Any:
     return json.loads(json.dumps(valeur, ensure_ascii=False, default=str))
 
 
-def lire_parametres(contexte: Contexte, *, fichier: Path | None = None) -> dict[str, Any]:
+def lire_parametres(contexte: Contexte, *, fichier: Path | None = None) -> ParametresLus:
     """Les parametres en vigueur, leur variable, et d'ou ils viennent ; jamais un secret.
 
     Un secret ne dit que s'il est defini. `masque_par_environnement` signale une
     variable posee dans l'environnement du processus : l'ecrire dans `.env` ne
     changerait rien tant qu'elle y est.
     """
-    lignes: dict[str, Any] = {}
+    lignes: dict[str, LigneParametre] = {}
     for nom, champ in Parametres.model_fields.items():
         valeur = getattr(contexte.parametres, nom)
-        ligne: dict[str, Any] = {
+        ligne: LigneParametre = {
             "variable": _variable(nom),
             "description": champ.description,
             "secret": _est_secret(nom),
@@ -135,7 +165,7 @@ def modifier_parametres(
     valeurs: dict[str, Any],
     a_blanc: bool = False,
     fichier: Path | None = None,
-) -> dict[str, Any]:
+) -> ParametresEcrits:
     """Valide puis ecrit des parametres dans `.env` ; `None` retire la ligne.
 
     La validation porte sur l'ensemble des parametres apres changement, et ne

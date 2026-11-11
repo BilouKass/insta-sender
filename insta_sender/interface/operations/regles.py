@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal, TypedDict
 
 from insta_sender.configuration.journalisation import journal
 from insta_sender.interface.operations.contexte import Contexte
@@ -16,6 +16,45 @@ from insta_sender.scenario.schema import ReglesWarmup
 _journal = journal("interface.operations")
 
 
+class ResumeRegles(TypedDict):
+    """Ce qu'un fichier de regles charge contient, en une ligne par section."""
+
+    version_schema: Literal["2.0"]
+    jours: list[int]
+    maintien: bool
+    activites: list[str]
+    plans_journee: list[str]
+    profils: list[str]
+    publication: bool
+    facturation: bool
+
+
+class ReglesValidees(ResumeRegles):
+    """Un fichier de regles valide, avec le profil et la variante appliques."""
+
+    fichier: str
+    profil: str | None
+    variante: str | None
+
+
+class TexteValide(ResumeRegles):
+    """Un texte de regles valide sans etre ecrit, et la version qu'il aurait."""
+
+    version: str
+    profil: str | None
+    variante: str | None
+
+
+class EditionRendue(ResumeRegles):
+    """Une edition du fichier de regles, ecrite ou a blanc, et son diff."""
+
+    fichier: str
+    version_avant: str
+    version: str
+    ecrit: bool
+    diff: str
+
+
 def _chemin_regles(contexte: Contexte, fichier: Path | None) -> Path:
     chemin = fichier if fichier is not None else contexte.parametres.regles
     if not chemin.exists():
@@ -23,7 +62,7 @@ def _chemin_regles(contexte: Contexte, fichier: Path | None) -> Path:
     return chemin
 
 
-def resumer_regles(regles: ReglesWarmup) -> dict[str, Any]:
+def resumer_regles(regles: ReglesWarmup) -> ResumeRegles:
     """Ce qu'un fichier de regles charge contient, en une ligne par section."""
     return {
         "version_schema": regles.version_schema,
@@ -43,16 +82,19 @@ def valider_regles(
     fichier: Path | None = None,
     profil: str | None = None,
     variante: str | None = None,
-) -> dict[str, Any]:
+) -> ReglesValidees:
     """Valide structure, semantique et expressions ; resume ce qui a ete charge."""
     chemin = _chemin_regles(contexte, fichier)
     regles = charger_regles(chemin, profil=profil, variante=variante)
     _journal.info(
         "operation.regles_validees", fichier=str(chemin), profil=profil, variante=variante
     )
-    return {"fichier": str(chemin), "profil": profil, "variante": variante} | resumer_regles(
-        regles
-    )
+    return {
+        "fichier": str(chemin),
+        "profil": profil,
+        "variante": variante,
+        **resumer_regles(regles),
+    }
 
 
 def schema_regles(*, sortie: Path | None = None) -> dict[str, Any]:
@@ -76,14 +118,15 @@ def dossier_historique(contexte: Contexte) -> Path:
     return contexte.parametres.dossier_donnees / "regles_historique"
 
 
-def _rendre_edition(chemin: Path, resultat: ResultatEdition) -> dict[str, Any]:
+def _rendre_edition(chemin: Path, resultat: ResultatEdition) -> EditionRendue:
     return {
         "fichier": str(chemin),
         "version_avant": resultat.version_avant,
         "version": resultat.version,
         "ecrit": resultat.ecrit,
         "diff": resultat.diff,
-    } | resumer_regles(resultat.regles)
+        **resumer_regles(resultat.regles),
+    }
 
 
 def lire_regles(
@@ -120,7 +163,7 @@ def modifier_regles(
     si_version: str | None = None,
     a_blanc: bool = False,
     fichier: Path | None = None,
-) -> dict[str, Any]:
+) -> EditionRendue:
     """Applique un lot d'operations au fichier de regles, valide d'un bloc, puis ecrit.
 
     `si_version` refuse l'ecriture si le fichier a change depuis cette version ;
@@ -144,7 +187,7 @@ def remplacer_texte_regles(
     si_version: str | None = None,
     a_blanc: bool = False,
     fichier: Path | None = None,
-) -> dict[str, Any]:
+) -> EditionRendue:
     """Remplace tout le fichier de regles par un texte YAML, apres validation."""
     source = _chemin_regles(contexte, fichier)
     resultat = edition.remplacer_texte(
@@ -169,7 +212,7 @@ def restaurer_regles(
     si_version: str | None = None,
     a_blanc: bool = False,
     fichier: Path | None = None,
-) -> dict[str, Any]:
+) -> EditionRendue:
     """Remet le fichier de regles dans une version de l'historique."""
     source = _chemin_regles(contexte, fichier)
     resultat = edition.restaurer(
@@ -188,7 +231,7 @@ def valider_texte_regles(
     texte: str | None = None,
     profil: str | None = None,
     variante: str | None = None,
-) -> dict[str, Any]:
+) -> ReglesValidees | TexteValide:
     """Valide un texte de regles sans l'ecrire, ou le fichier courant si `texte` manque.
 
     Le texte passe la meme validation qu'une ecriture : sans profil, puis avec
@@ -203,4 +246,5 @@ def valider_texte_regles(
         "version": edition.version_de(texte),
         "profil": profil,
         "variante": variante,
-    } | resumer_regles(regles)
+        **resumer_regles(regles),
+    }

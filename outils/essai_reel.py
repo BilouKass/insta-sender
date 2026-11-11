@@ -255,11 +255,11 @@ def derouler(
 
     a_aimer = set(hasard.sample(range(reels), min(aimer, reels)))
     for reel in range(reels):
-        demandes = [DemandeAction("visionner_reel", round(hasard.uniform(*VISIONNAGE_S), 2))]
+        demandes = [DemandeAction("regarder_reel", round(hasard.uniform(*VISIONNAGE_S), 2))]
         if reel in a_aimer:
             demandes.append(DemandeAction("aimer_contenu", 0.0, "tap"))
         if reel < reels - 1:
-            demandes.append(DemandeAction("defiler_reels", 0.0, "balayage"))
+            demandes.append(DemandeAction("scroller_reel_suivant", 0.0, "swipe_vertical_haut"))
         for demande in demandes:
             if demande.nom == "aimer_contenu" and session.likes >= aimer:
                 continue

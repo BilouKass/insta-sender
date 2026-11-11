@@ -57,7 +57,7 @@ def _executant(appareil: object, horloge: Horloge | None = None) -> ExecutantRee
 
 
 AIMER = DemandeAction("aimer_contenu", 1.0, "tap")
-DEFILER = DemandeAction("defiler_reels", 1.0, "balayage")
+DEFILER = DemandeAction("scroller_reel_suivant", 1.0, "swipe_vertical_haut / normal")
 
 
 # -- aimer -----------------------------------------------------------------------
@@ -140,14 +140,40 @@ def test_hors_des_reels_on_ne_balaie_pas() -> None:
 # -- visionner, attendre, le reste -------------------------------------------------
 
 
-def test_visionner_attend_la_duree_prevue_et_rend_le_temps_mesure() -> None:
+@pytest.mark.parametrize(
+    "nom", ["regarder_reel", "revisionner_reel", "depasser_reprise_boucle", "charger_reel"]
+)
+def test_regarder_attend_la_duree_prevue_et_rend_le_temps_mesure(nom: str) -> None:
     horloge = Horloge()
     appareil = _appareil()
-    resultat = _executant(appareil, horloge).executer(DemandeAction("visionner_reel", 7.5))
+    resultat = _executant(appareil, horloge).executer(DemandeAction(nom, 7.5))
     assert resultat.issue is IssueAction.FAITE
     assert resultat.duree_s == pytest.approx(7.5)
     assert horloge.attentes == [7.5]
     assert appareil.primitives == []
+
+
+@pytest.mark.parametrize("nom", ["visionner_reel", "defiler_reels", "parcourir_reels"])
+def test_un_nom_d_activite_n_est_pas_une_action(nom: str) -> None:
+    # Le moteur n'emet que des actions ; une activite n'arrive jamais a l'executant.
+    appareil = _appareil(capture_synthetique())
+    resultat = _executant(appareil).executer(DemandeAction(nom, 2.0))
+    assert resultat.issue is IssueAction.ECHOUEE
+    assert resultat.raison == "non supportee"
+    assert appareil.primitives == []
+
+
+def test_l_executant_dit_quelles_actions_il_joue() -> None:
+    assert _executant(_appareil()).actions_supportees == frozenset(
+        {
+            "charger_reel",
+            "regarder_reel",
+            "revisionner_reel",
+            "depasser_reprise_boucle",
+            "scroller_reel_suivant",
+            "aimer_contenu",
+        }
+    )
 
 
 def test_la_duree_rendue_est_le_temps_ecoule_pas_la_duree_prevue() -> None:

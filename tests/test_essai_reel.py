@@ -40,13 +40,13 @@ def test_l_essai_a_blanc_va_au_bout_et_ecrit_son_journal(
 
     etapes = journal["etapes"]
     actions = [etape["action"] for etape in etapes]
-    assert actions.count("visionner_reel") == 4
-    assert actions.count("defiler_reels") == 3
+    assert actions.count("regarder_reel") == 4
+    assert actions.count("scroller_reel_suivant") == 3
     assert actions.count("aimer_contenu") == 2
     assert all(etape["issue"] == "faite" for etape in etapes)
     assert journal["likes"] == 2
     for etape in etapes:
-        if etape["action"] == "visionner_reel":
+        if etape["action"] == "regarder_reel":
             assert 4.0 <= etape["duree_s"] <= 10.0
             assert etape["captures"] == []
         else:

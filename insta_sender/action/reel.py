@@ -1,11 +1,16 @@
 """L'executant reel des Reels : regarder, aimer et passer au suivant sur un vrai telephone.
 
-Premiere tranche reelle (2026-11-11). Trois actions du fichier de regles, jouees sur
-un `Appareil` et verifiees sur l'image par la perception minimale de
-`perception/ecran_reels.py` ; toute autre action est refusee en `ECHOUEE`.
+Premiere tranche reelle (2026-11-11). Les actions du fichier de regles, sous le nom
+meme que le moteur emet, jouees sur un `Appareil` et verifiees sur l'image par la
+perception minimale de `perception/ecran_reels.py` ; toute autre action est refusee
+en `ECHOUEE`. Un nom d'activite (`visionner_reel`, `defiler_reels`) n'arrive jamais
+ici : le moteur n'emet que les actions de ses arbres. `tests/test_couverture_executant.py`
+tient la liste de celles qui manquent encore.
 
-- `visionner_reel` : laisser passer la duree prevue, sans toucher l'ecran.
-- `defiler_reels` : capture, balayage du catalogue, capture ; faite si l'auteur a change.
+- `charger_reel`, `regarder_reel`, `revisionner_reel`, `depasser_reprise_boucle` :
+  laisser passer la duree prevue, sans toucher l'ecran.
+- `scroller_reel_suivant` : capture, balayage du catalogue, capture ; faite si
+  l'auteur a change.
 - `aimer_contenu` : capture ; pas sur les Reels, la session s'arrete (on ne tape
   jamais a l'aveugle) ; coeur deja rouge, on ne tape pas, car un tap retirerait le
   like ; sinon tap sur le coeur, capture, faite si le coeur est rouge.
@@ -76,10 +81,18 @@ class ExecutantReel:
         self._stabilisation_s = stabilisation_s
         """Pause entre un geste et la capture qui le verifie : l'animation se termine."""
         self._actions: dict[str, Callable[[DemandeAction], IssueEtRaison]] = {
-            "visionner_reel": self._visionner,
-            "defiler_reels": self._defiler,
+            "charger_reel": self._regarder,
+            "regarder_reel": self._regarder,
+            "revisionner_reel": self._regarder,
+            "depasser_reprise_boucle": self._regarder,
+            "scroller_reel_suivant": self._defiler,
             "aimer_contenu": self._aimer,
         }
+
+    @property
+    def actions_supportees(self) -> frozenset[str]:
+        """Les actions du moteur que cet executant joue ; les autres rendent `ECHOUEE`."""
+        return frozenset(self._actions)
 
     def executer(self, demande: DemandeAction) -> ResultatAction:
         """Joue l'action ; leve `SessionInterrompue` si la session doit s'arreter."""
@@ -127,9 +140,9 @@ class ExecutantReel:
         self._attendre(secondes)
         return self._horloge() - debut
 
-    # -- les trois actions -------------------------------------------------------
+    # -- les actions -------------------------------------------------------------
 
-    def _visionner(self, demande: DemandeAction) -> IssueEtRaison:
+    def _regarder(self, demande: DemandeAction) -> IssueEtRaison:
         self._attendre(demande.duree_prevue_s)
         return IssueAction.FAITE, ""
 

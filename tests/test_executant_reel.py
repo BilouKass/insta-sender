@@ -16,7 +16,9 @@ from insta_sender.action.reel import ExecutantReel, vitesse_du_detail
 from insta_sender.comportement.aleatoire import Aleatoire
 from insta_sender.geste.configuration_humaine import charger_config_gestes
 from insta_sender.geste.humain import MainHumaine, tirer_style
+from insta_sender.perception.ecran_profil import CATALOGUE_PROFIL_750X1334
 from insta_sender.perception.ecran_reels import CatalogueReels, Zone
+from insta_sender.perception.ecrans import Ecran
 from insta_sender.transport.erreurs import (
     ControleRepris,
     ForfaitEpuise,
@@ -25,6 +27,7 @@ from insta_sender.transport.erreurs import (
 from insta_sender.transport.modeles import Accuse, Balayage, Capture, Primitive, Tap
 from insta_sender.transport.profils import CAPACITES_ALIREMOTE, MODELE_COUT_ALIREMOTE
 from insta_sender.transport.rejeu import AppareilRejeu
+from tests.test_ecran_profil import profil_synthetique
 from tests.test_ecran_reels import CATALOGUE, capture_synthetique
 
 
@@ -277,6 +280,10 @@ def test_l_executant_dit_quelles_actions_il_joue() -> None:
             "scroller_reel_suivant",
             "aimer_contenu",
             "aller_onglet_reels",
+            "scroller_reel_precedent",
+            "repasser_reel_deja_vu",
+            "ouvrir_profil_auteur",
+            "revenir_en_arriere",
         }
     )
 
@@ -476,3 +483,130 @@ def test_la_main_tire_la_pause_de_stabilisation() -> None:
 )
 def test_la_vitesse_se_lit_dans_le_detail(detail: str, vitesse: str | None) -> None:
     assert vitesse_du_detail(detail) == vitesse
+
+
+# -- T2 : le reel precedent, le profil de l'auteur, le retour -------------------
+
+PRECEDENT = DemandeAction("scroller_reel_precedent", 1.0, "swipe_vertical_bas / rapide")
+REPASSER = DemandeAction("repasser_reel_deja_vu", 1.0, "swipe_vertical_haut / rapide")
+OUVRIR = DemandeAction("ouvrir_profil_auteur", 1.0)
+REVENIR = DemandeAction("revenir_en_arriere", 1.0)
+A, B, C = "ba.byfacee", "lilbayliie", "zoeyiso.xx"
+
+
+def _reel(auteur: str = A, pseudo: bool = True) -> Capture:
+    return capture_synthetique(auteur=auteur, pseudo_y=990 if pseudo else None)
+
+
+def test_le_reel_precedent_est_celui_qu_on_vient_de_quitter() -> None:
+    appareil = _appareil(_reel(A), _reel(B), _reel(B), _reel(A))
+    executant = _executant(appareil)
+    assert executant.executer(DEFILER).issue is IssueAction.FAITE
+    resultat = executant.executer(PRECEDENT)
+    assert resultat.issue is IssueAction.FAITE
+    descente = appareil.primitives[-1]
+    assert isinstance(descente, Balayage) and descente.y2 > descente.y1
+
+
+def test_sans_reel_quitte_on_ne_remonte_pas() -> None:
+    appareil = _appareil(_reel(A))
+    resultat = _executant(appareil).executer(PRECEDENT)
+    assert resultat.issue is IssueAction.ECHOUEE
+    assert resultat.raison == "aucun reel quitte"
+    assert appareil.primitives == []
+
+
+def test_une_remontee_qui_tombe_ailleurs_est_un_echec() -> None:
+    appareil = _appareil(_reel(A), _reel(B), _reel(B), _reel(C))
+    executant = _executant(appareil)
+    executant.executer(DEFILER)
+    resultat = executant.executer(PRECEDENT)
+    assert resultat.issue is IssueAction.ECHOUEE
+    assert resultat.raison == "pas sur le reel quitte"
+
+
+def test_repasser_ramene_sur_le_reel_qu_on_avait_quitte_pour_remonter() -> None:
+    appareil = _appareil(_reel(A), _reel(B), _reel(B), _reel(A), _reel(A), _reel(B))
+    executant = _executant(appareil)
+    executant.executer(DEFILER)
+    executant.executer(PRECEDENT)
+    resultat = executant.executer(REPASSER)
+    assert resultat.issue is IssueAction.FAITE
+    montee = appareil.primitives[-1]
+    assert isinstance(montee, Balayage) and montee.y2 < montee.y1
+
+
+def test_sans_remontee_on_ne_repasse_pas() -> None:
+    appareil = _appareil(_reel(A))
+    resultat = _executant(appareil).executer(REPASSER)
+    assert resultat.issue is IssueAction.ECHOUEE
+    assert resultat.raison == "aucun reel a repasser"
+    assert appareil.primitives == []
+
+
+def test_le_pseudo_ouvre_le_profil_et_la_pile_le_sait() -> None:
+    appareil = _appareil(_reel(A), profil_synthetique())
+    executant = _executant(appareil)
+    resultat = executant.executer(OUVRIR)
+    assert resultat.issue is IssueAction.FAITE
+    (tap,) = appareil.primitives
+    assert isinstance(tap, Tap)
+    assert 120 <= tap.x < 124 + 9 * 15 and 988 <= tap.y <= 1008
+    assert executant.ecran_cru is Ecran.PROFIL_AUTRE
+
+
+def test_sans_pseudo_lisible_on_n_ouvre_rien() -> None:
+    # Un reel en collaboration, un encart : le pseudo ouvrirait autre chose.
+    appareil = _appareil(_reel(A, pseudo=False))
+    resultat = _executant(appareil).executer(OUVRIR)
+    assert resultat.issue is IssueAction.ECHOUEE
+    assert resultat.raison == "pseudo introuvable"
+    assert appareil.primitives == []
+
+
+def test_un_profil_qui_ne_s_ouvre_pas_est_un_echec() -> None:
+    appareil = _appareil(_reel(A), _reel(A), _reel(A))
+    resultat = _executant(appareil).executer(OUVRIR)
+    assert resultat.issue is IssueAction.ECHOUEE
+    assert resultat.raison == "pas arrive sur le profil"
+    assert len(appareil.primitives) == 1
+
+
+def test_le_retour_ramene_sur_le_meme_reel() -> None:
+    appareil = _appareil(_reel(A), profil_synthetique(), profil_synthetique(), _reel(A))
+    executant = _executant(appareil)
+    executant.executer(OUVRIR)
+    resultat = executant.executer(REVENIR)
+    assert resultat.issue is IssueAction.FAITE
+    tap = appareil.primitives[-1]
+    assert isinstance(tap, Tap)
+    cible = CATALOGUE_PROFIL_750X1334.cible_chevron
+    assert cible.contient(tap.x, tap.y)
+    assert executant.ecran_cru is Ecran.REELS_ONGLET
+
+
+def test_hors_d_un_profil_on_ne_revient_pas() -> None:
+    appareil = _appareil(_reel(A))
+    resultat = _executant(appareil).executer(REVENIR)
+    assert resultat.issue is IssueAction.ECHOUEE
+    assert resultat.raison == "pas sur un profil"
+    assert appareil.primitives == []
+
+
+def test_bloque_sur_un_profil_la_session_s_arrete_apres_deux_retours() -> None:
+    appareil = _appareil(*(profil_synthetique() for _ in range(8)))
+    with pytest.raises(SessionInterrompue, match="profil"):
+        _executant(appareil).executer(REVENIR)
+    assert len(appareil.primitives) == 2
+
+
+def test_la_main_tape_le_pseudo_et_le_chevron_dans_leurs_cibles() -> None:
+    for graine in range(6):
+        appareil = _appareil(_reel(A), profil_synthetique(), profil_synthetique(), _reel(A))
+        executant, _ = _humain(appareil, graine=graine)
+        assert executant.executer(OUVRIR).issue is IssueAction.FAITE
+        assert executant.executer(REVENIR).issue is IssueAction.FAITE
+        pseudo, chevron = appareil.primitives
+        assert isinstance(pseudo, Tap) and isinstance(chevron, Tap)
+        assert 120 <= pseudo.x < 124 + 9 * 15 and 988 <= pseudo.y <= 1008
+        assert CATALOGUE_PROFIL_750X1334.cible_chevron.contient(chevron.x, chevron.y)

@@ -21,8 +21,21 @@ tient la liste de celles qui manquent encore.
   like ; sinon tap sur le coeur, a la place ou la colonne l'a mis (une banniere le
   remonte de 96 px), capture, faite si le coeur est rouge.
 
-Aucun geste ne part dans une zone interdite du catalogue, le bouton AssistiveTouch :
-l'action echoue sans rien toucher.
+- `scroller_reel_precedent` : balayage vers le bas ; faite seulement si l'on retombe
+  sur le reel quitte au dernier passage au suivant, retenu par l'executant.
+- `repasser_reel_deja_vu` : apres une remontee, balayage vers le haut ; faite si l'on
+  retombe sur le reel d'ou l'on etait remonte.
+- `ouvrir_profil_auteur` : tap sur le debut du pseudo, lu sur l'image ; pas de pseudo
+  lisible (encart, reel en collaboration), echec sans geste ; faite si le profil
+  s'affiche, relu une fois.
+- `revenir_en_arriere` : depuis un profil seulement, tap sur le chevron ; faite si
+  les Reels reviennent. Un retour rate est retente une fois ; deux echecs arretent
+  la session plutot que de jouer des gestes sur un ecran ou l'on reste bloque.
+
+La pile d'ecrans (`PileEcrans`) est une croyance : elle suit les ouvertures et les
+retours, et la perception la confirme ou la remplace. Aucun geste ne part dans une
+zone interdite du catalogue, le bouton AssistiveTouch : l'action echoue sans rien
+toucher.
 
 Les erreurs de la plateforme se traduisent ainsi : quelqu'un a pris la main, le canal
 est perdu ou le telephone hors ligne, la session s'interrompt ; une requete de geste
@@ -47,6 +60,11 @@ from insta_sender.action.executant import (
     SessionInterrompue,
 )
 from insta_sender.geste.humain import Cadre, MainHumaine
+from insta_sender.perception.ecran_profil import (
+    CATALOGUE_PROFIL_750X1334,
+    CatalogueProfil,
+    lire_ecran_profil,
+)
 from insta_sender.perception.ecran_reels import (
     CATALOGUE_REELS_750X1334,
     CatalogueReels,
@@ -55,6 +73,7 @@ from insta_sender.perception.ecran_reels import (
     a_change_de_reel,
     lire_ecran_reels,
 )
+from insta_sender.perception.ecrans import Ecran, PileEcrans, charger_catalogue
 from insta_sender.transport.appareil import Appareil
 from insta_sender.transport.erreurs import (
     AppareilHorsLigne,
@@ -63,7 +82,7 @@ from insta_sender.transport.erreurs import (
     ErreurPlateforme,
     PlateformeInjoignable,
 )
-from insta_sender.transport.modeles import Balayage, Primitive, Tap
+from insta_sender.transport.modeles import Balayage, Capture, Primitive, Tap
 
 _journal = structlog.get_logger(sous_systeme="action.reel")
 
@@ -101,9 +120,20 @@ class ExecutantReel:
         horloge: Callable[[], float] = time.monotonic,
         stabilisation_s: float = 0.5,
         main: MainHumaine | None = None,
+        profil: CatalogueProfil = CATALOGUE_PROFIL_750X1334,
     ) -> None:
         self._appareil = appareil
         self._catalogue = catalogue
+        self._profil = profil
+        self._navigation = charger_catalogue()
+        self._pile = PileEcrans(self._navigation, Ecran.REELS_ONGLET)
+        """Ou l'executant croit etre : une croyance, que la perception confirme."""
+        self._reel_quitte: EcranReels | None = None
+        """Le reel d'avant le dernier passage au suivant : celui d'une remontee."""
+        self._reel_a_repasser: EcranReels | None = None
+        """Le reel d'ou l'on est remonte : celui d'un repassage."""
+        self._reel_du_profil: EcranReels | None = None
+        """Le reel d'ou l'on a ouvert un profil : celui ou le retour doit ramener."""
         self._attendre = attendre
         self._horloge = horloge
         self._stabilisation_s = stabilisation_s
@@ -121,12 +151,21 @@ class ExecutantReel:
             "scroller_reel_suivant": self._defiler,
             "aimer_contenu": self._aimer,
             "aller_onglet_reels": self._aller_onglet_reels,
+            "scroller_reel_precedent": self._remonter,
+            "repasser_reel_deja_vu": self._repasser,
+            "ouvrir_profil_auteur": self._ouvrir_profil,
+            "revenir_en_arriere": self._revenir,
         }
 
     @property
     def actions_supportees(self) -> frozenset[str]:
         """Les actions du moteur que cet executant joue ; les autres rendent `ECHOUEE`."""
         return frozenset(self._actions)
+
+    @property
+    def ecran_cru(self) -> Ecran:
+        """L'ecran ou la pile croit etre, confirme par la perception a chaque retour."""
+        return self._pile.courant
 
     def executer(self, demande: DemandeAction) -> ResultatAction:
         """Joue l'action ; leve `SessionInterrompue` si la session doit s'arreter."""
@@ -197,7 +236,120 @@ class ExecutantReel:
         def suivant(ecran: EcranReels) -> bool:
             return a_change_de_reel(avant, ecran, self._catalogue)
 
-        return self._geste(balayage, suivant, "meme reel")
+        issue, raison = self._geste(balayage, self._sur_reels(suivant), "meme reel")
+        if issue is not IssueAction.ECHOUEE:
+            self._reel_quitte, self._reel_a_repasser = avant, None
+        return issue, raison
+
+    def _remonter(self, demande: DemandeAction) -> IssueEtRaison:
+        """Le reel qu'on vient de quitter : balayage vers le bas, et on doit y retomber."""
+        avant = self._lire_sur_les_reels()
+        quitte = self._reel_quitte
+        if quitte is None:
+            return IssueAction.ECHOUEE, "aucun reel quitte"
+        if self._main is None:
+            x, y_depart, y_arrivee = self._catalogue.balayage
+            balayage = Balayage(x, y_arrivee, x, y_depart)
+        else:
+            balayage = self._main.balayer_vers_le_bas(
+                vitesse_du_detail(demande.detail),
+                _cadre(self._catalogue.zone_balayage),
+                self._interdites(),
+            )
+
+        def revenu(ecran: EcranReels) -> bool:
+            return ecran.est_reels and not a_change_de_reel(quitte, ecran, self._catalogue)
+
+        issue, raison = self._geste(balayage, self._sur_reels(revenu), "pas sur le reel quitte")
+        if issue is not IssueAction.ECHOUEE:
+            self._reel_a_repasser, self._reel_quitte = avant, None
+        return issue, raison
+
+    def _repasser(self, demande: DemandeAction) -> IssueEtRaison:
+        """Apres une remontee, le reel d'ou l'on venait : balayage vers le haut."""
+        avant = self._lire_sur_les_reels()
+        cible = self._reel_a_repasser
+        if cible is None:
+            return IssueAction.ECHOUEE, "aucun reel a repasser"
+        if self._main is None:
+            x, y_depart, y_arrivee = self._catalogue.balayage
+            balayage = Balayage(x, y_depart, x, y_arrivee)
+        else:
+            balayage = self._main.balayer_vers_le_haut(
+                vitesse_du_detail(demande.detail),
+                _cadre(self._catalogue.zone_balayage),
+                self._interdites(),
+            )
+
+        def repasse(ecran: EcranReels) -> bool:
+            return ecran.est_reels and not a_change_de_reel(cible, ecran, self._catalogue)
+
+        issue, raison = self._geste(
+            balayage, self._sur_reels(repasse), "pas sur le reel repasse"
+        )
+        if issue is not IssueAction.ECHOUEE:
+            self._reel_quitte, self._reel_a_repasser = avant, None
+        return issue, raison
+
+    def _ouvrir_profil(self, demande: DemandeAction) -> IssueEtRaison:
+        """Le profil de l'auteur : un tap sur le debut de son pseudo, lu sur l'image."""
+        avant = self._lire_sur_les_reels()
+        if avant.pseudo is None:
+            # Encart, feuille, reel en collaboration : le pseudo ouvrirait autre chose.
+            return IssueAction.ECHOUEE, "pseudo introuvable"
+        if self._main is None:
+            zone = avant.pseudo
+            tap = Tap((zone.x0 + zone.x1) // 2, (zone.y0 + zone.y1) // 2)
+        else:
+            tap = self._main.taper(_cadre(avant.pseudo), self._interdites())
+        issue, raison = self._geste(
+            tap, self._sur_profil, "pas arrive sur le profil", relire=True
+        )
+        if issue is not IssueAction.ECHOUEE:
+            self._reel_du_profil = avant
+            self._empiler("ouvrir_profil_auteur", Ecran.PROFIL_AUTRE)
+        return issue, raison
+
+    def _revenir(self, demande: DemandeAction) -> IssueEtRaison:
+        """Du profil au reel d'ou on l'a ouvert : un tap sur le chevron, deux fois au plus.
+
+        Hors d'un profil, rien n'est touche. Un retour qui ne prend pas est retente
+        une fois, parce qu'un profil se quitte toujours par le meme chevron ; apres
+        deux echecs, la session s'arrete plutot que de jouer des gestes sur un ecran
+        ou l'on reste bloque.
+        """
+        lus: list[EcranReels] = []
+
+        def revenu(ecran: EcranReels) -> bool:
+            lus.append(ecran)
+            return ecran.est_reels
+
+        for tentative in range(2):
+            if not self._sur_profil(self._appareil.capture()):
+                if tentative == 0:
+                    return IssueAction.ECHOUEE, "pas sur un profil"
+                break
+            if self._main is None:
+                cible = self._profil.cible_chevron
+                tap = Tap((cible.x0 + cible.x1) // 2, (cible.y0 + cible.y1) // 2)
+            else:
+                tap = self._main.taper(_cadre(self._profil.cible_chevron), self._interdites())
+            issue, raison = self._geste(
+                tap, self._sur_reels(revenu), "toujours sur le profil", relire=True
+            )
+            if issue is IssueAction.ECHOUEE:
+                continue
+            self._depiler(Ecran.REELS_ONGLET)
+            quitte = self._reel_du_profil
+            self._reel_du_profil = None
+            if (
+                quitte is not None
+                and lus
+                and a_change_de_reel(quitte, lus[-1], self._catalogue)
+            ):
+                raison = raison or "revenu sur un autre reel"
+            return issue, raison
+        raise SessionInterrompue("bloque sur un profil : deux retours n'ont rien donne")
 
     def _aimer(self, demande: DemandeAction) -> IssueEtRaison:
         avant = self._lire_sur_les_reels()
@@ -216,7 +368,7 @@ class ExecutantReel:
         else:
             cible = self._catalogue.cible_coeur.decaler(avant.decalage)
             tap = self._main.taper(_cadre(cible), self._interdites())
-        return self._geste(tap, aime, "coeur toujours vide")
+        return self._geste(tap, self._sur_reels(aime), "coeur toujours vide")
 
     def _aller_onglet_reels(self, demande: DemandeAction) -> IssueEtRaison:
         if not self._lire().barre_presente:
@@ -231,14 +383,54 @@ class ExecutantReel:
         else:
             cible = _cadre(self._catalogue.cible_onglet_reels)
             tap = self._main.taper(cible, self._interdites())
-        return self._geste(tap, sur_les_reels, "pas arrive sur les Reels", relire=True)
+        issue, raison = self._geste(
+            tap, self._sur_reels(sur_les_reels), "pas arrive sur les Reels", relire=True
+        )
+        if issue is not IssueAction.ECHOUEE:
+            # Taper l'onglet repart de lui : la pile se vide, les reels memorises aussi,
+            # car l'onglet retape peut avoir recharge la file.
+            self._pile = PileEcrans(self._navigation, Ecran.REELS_ONGLET)
+            self._reel_quitte = self._reel_a_repasser = self._reel_du_profil = None
+        return issue, raison
 
     # -- outils ------------------------------------------------------------------
+
+    def _sur_reels(self, verifier: Callable[[EcranReels], bool]) -> Callable[[Capture], bool]:
+        """Une post-condition sur l'ecran des Reels, appliquee a une capture brute."""
+
+        def sur_capture(capture: Capture) -> bool:
+            return verifier(self._reels(capture))
+
+        return sur_capture
+
+    def _sur_profil(self, capture: Capture) -> bool:
+        """Vrai si la capture montre le profil d'un autre compte."""
+        try:
+            return lire_ecran_profil(capture, self._profil, self._catalogue).est_profil
+        except ValueError as erreur:
+            raise SessionInterrompue(f"capture illisible : {erreur}") from erreur
+
+    def _empiler(self, action: str, vers: Ecran) -> None:
+        """La pile croit avoir suivi l'arete ; si elle est perdue, elle repart de l'ecran vu."""
+        arete = next(
+            (t for t in self._navigation.aretes(self._pile.courant) if t.action == action),
+            None,
+        )
+        if arete is None or arete.vers is not vers:
+            self._pile.confirmer(vers)
+        else:
+            self._pile.appliquer(arete)
+
+    def _depiler(self, observe: Ecran) -> None:
+        """Un retour : la pile depile, puis la perception confirme ou la remplace."""
+        if self._pile.profondeur > 0:
+            self._pile.retour()
+        self._pile.confirmer(observe)
 
     def _geste(
         self,
         primitive: Primitive,
-        verifier: Callable[[EcranReels], bool],
+        verifier: Callable[[Capture], bool],
         raison_echec: str,
         relire: bool = False,
     ) -> IssueEtRaison:
@@ -258,11 +450,11 @@ class ExecutantReel:
                 raise
             return self._trancher_le_doute(verifier)
         self._attendre(self._pause())
-        if verifier(self._lire()):
+        if verifier(self._appareil.capture()):
             return IssueAction.FAITE, ""
         if relire:
             self._attendre(self._pause())
-            if verifier(self._lire()):
+            if verifier(self._appareil.capture()):
                 return IssueAction.FAITE, ""
         return IssueAction.ECHOUEE, raison_echec
 
@@ -285,23 +477,27 @@ class ExecutantReel:
             points = []
         return any(self._catalogue.interdit(x, y) for x, y in points)
 
-    def _trancher_le_doute(self, verifier: Callable[[EcranReels], bool]) -> IssueEtRaison:
+    def _trancher_le_doute(self, verifier: Callable[[Capture], bool]) -> IssueEtRaison:
         """Le geste est parti sans reponse : l'ecran dit s'il a agi, sinon c'est incertain."""
         try:
             self._attendre(self._pause())
-            ecran = lire_ecran_reels(self._appareil.capture(), self._catalogue)
-        except (ErreurPlateforme, ValueError):
+            constate = verifier(self._appareil.capture())
+        except (ErreurPlateforme, SessionInterrompue):
             return IssueAction.INCERTAINE, "geste sans reponse, ecran illisible"
-        if verifier(ecran):
+        if constate:
             return IssueAction.FAITE, "geste sans reponse, effet constate"
         return IssueAction.INCERTAINE, "geste sans reponse, effet non constate"
 
-    def _lire(self) -> EcranReels:
-        """Capture et lit l'ecran ; une capture que le catalogue ne lit pas arrete tout."""
+    def _reels(self, capture: Capture) -> EcranReels:
+        """Lit une capture ; une capture que le catalogue ne lit pas arrete tout."""
         try:
-            return lire_ecran_reels(self._appareil.capture(), self._catalogue)
+            return lire_ecran_reels(capture, self._catalogue)
         except ValueError as erreur:
             raise SessionInterrompue(f"capture illisible : {erreur}") from erreur
+
+    def _lire(self) -> EcranReels:
+        """Capture et lit l'ecran des Reels."""
+        return self._reels(self._appareil.capture())
 
     def _lire_sur_les_reels(self) -> EcranReels:
         """L'ecran avant un geste ; s'il n'est pas celui des Reels, la session s'arrete."""

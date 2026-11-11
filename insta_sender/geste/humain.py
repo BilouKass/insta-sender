@@ -157,6 +157,27 @@ class MainHumaine:
         balayage etant fixe chez ALI, elle en regle la longueur. Une categorie
         inconnue vaut `moyen`.
         """
+        return self._balayer(vitesse, zone, interdites, inverse=False)
+
+    def balayer_vers_le_bas(
+        self,
+        vitesse: str | None = None,
+        zone: Cadre | None = None,
+        interdites: Sequence[Cadre] = (),
+    ) -> Balayage:
+        """Le retour au contenu precedent : le trait du compte, parcouru a l'envers.
+
+        Le pouce repasse sur son propre arc, du haut vers son couloir de depart.
+        """
+        return self._balayer(vitesse, zone, interdites, inverse=True)
+
+    def _balayer(
+        self,
+        vitesse: str | None,
+        zone: Cadre | None,
+        interdites: Sequence[Cadre],
+        inverse: bool,
+    ) -> Balayage:
         zone = zone or (0, 0, self._largeur, self._hauteur)
         reglage = self.config.balayage
         ecarts_types = np.array(
@@ -179,16 +200,16 @@ class MainHumaine:
                 etat = innovation
             else:
                 etat = rho * precedent + math.sqrt(1 - rho**2) * innovation
-            balayage = self._tracer(etat, multiplicateur)
+            balayage = self._tracer(etat, multiplicateur, inverse)
             if self._admissible(balayage, zone, interdites):
                 self._etat_balayage = etat
                 self._recents.append(balayage)
                 return balayage
-        repli = self._tracer(np.zeros(4), multiplicateur)
+        repli = self._tracer(np.zeros(4), multiplicateur, inverse)
         self._recents.append(repli)
         return repli
 
-    def _tracer(self, etat: np.ndarray, multiplicateur: float) -> Balayage:
+    def _tracer(self, etat: np.ndarray, multiplicateur: float, inverse: bool) -> Balayage:
         px = self._px_par_mm
         bornes = self.config.balayage.borne_longueur_mm
         x1 = self.style.depart_x * self._largeur + etat[0] * px
@@ -199,6 +220,8 @@ class MainHumaine:
         cote = -1.0 if self.style.doigt == "pouce_gauche" else 1.0
         x2 = x1 + cote * longueur * math.sin(angle)
         y2 = y1 - longueur * math.cos(angle)
+        if inverse:
+            return Balayage(round(x2), round(y2), round(x1), round(y1))
         return Balayage(round(x1), round(y1), round(x2), round(y2))
 
     def _admissible(self, balayage: Balayage, zone: Cadre, interdites: Sequence[Cadre]) -> bool:

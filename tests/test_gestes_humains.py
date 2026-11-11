@@ -259,6 +259,26 @@ def test_un_balayage_reste_dans_sa_zone_et_hors_des_zones_interdites(
                 assert not (0 <= x < 130 and 735 <= y < 865)
 
 
+def test_un_balayage_vers_le_bas_repasse_le_trait_du_compte_a_l_envers(
+    config: ConfigGestesHumains,
+) -> None:
+    zone: Cadre = (60, 300, 640, 1120)
+    interdite: Cadre = (0, 735, 130, 865)
+    main = _main(config, 23, _style(depart_x=0.6))
+    descentes = [main.balayer_vers_le_bas("rapide", zone, (interdite,)) for _ in range(500)]
+    assert all(b.y2 > b.y1 for b in descentes)
+    # Le pouce droit revient sur son arc : le trait descend vers la gauche.
+    assert np.mean([b.x2 - b.x1 for b in descentes]) < 0
+    # Il part du haut et arrive dans le couloir du compte.
+    assert np.mean([b.x2 for b in descentes]) == pytest.approx(0.6 * LARGEUR, abs=6)
+    assert np.mean([b.y2 for b in descentes]) == pytest.approx(0.66 * HAUTEUR, abs=6)
+    for b in descentes:
+        for x, y in ((b.x1, b.y1), (b.x2, b.y2)):
+            assert 60 <= x < 640 and 300 <= y < 1120
+            assert not (0 <= x < 130 and 735 <= y < 865)
+    assert len(set(descentes)) == len(descentes)
+
+
 def test_la_pause_de_stabilisation_est_tiree_et_bornee(config: ConfigGestesHumains) -> None:
     main = _main(config, 17)
     pauses = [main.pause_stabilisation() for _ in range(3000)]

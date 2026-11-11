@@ -70,7 +70,9 @@ def lire_ecran_profil(
     ecran_reels = lire_ecran_reels(capture, reels)
     pixels = np.asarray(Image.open(io.BytesIO(capture.donnees)).convert("RGB")).astype(int)
     entete = catalogue.entete
-    blanc = (pixels[entete.y0 : entete.y1, entete.x0 : entete.x1].min(axis=2) > 235).mean()
+    blanc = float(
+        (pixels[entete.y0 : entete.y1, entete.x0 : entete.x1].min(axis=2) > 235).mean()
+    )
     chevron = catalogue.chevron
     sombres = int(
         (pixels[chevron.y0 : chevron.y1, chevron.x0 : chevron.x1].max(axis=2) < 90).sum()

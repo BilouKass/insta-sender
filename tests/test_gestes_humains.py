@@ -14,6 +14,7 @@ import pytest
 from pydantic import ValidationError
 from ruamel.yaml import YAML
 
+from insta_sender.comportement.aleatoire import Aleatoire
 from insta_sender.geste.configuration_humaine import (
     FICHIER_GESTES_HUMAINS,
     ConfigGestesHumains,
@@ -104,8 +105,8 @@ GRANDE: Cadre = (175, 467, 575, 867)
 """Une grande cible centree en (375, 667), pour ne pas tronquer la gaussienne."""
 
 
-def _generateur(graine: int) -> np.random.Generator:
-    return np.random.default_rng(graine)
+def _generateur(graine: int) -> Aleatoire:
+    return Aleatoire(graine).derive("geste")
 
 
 def _main(

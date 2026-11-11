@@ -135,7 +135,9 @@ DEPENDANCES: dict[str, frozenset[str]] = {
     "configuration": frozenset(),
     "comportement": frozenset({"configuration"}),
     "transport": frozenset(),
-    "geste": frozenset({"transport", "configuration"}),
+    # `comportement` pour `Aleatoire`, la seule source d'aleatoire permise : la main
+    # humaine tire ses gestes depuis la graine du compte (2026-11-11).
+    "geste": frozenset({"comportement", "transport", "configuration"}),
     "perception": frozenset({"transport", "configuration"}),
     "action": frozenset({"geste", "perception", "transport", "configuration"}),
     "scenario": frozenset({"comportement", "configuration"}),

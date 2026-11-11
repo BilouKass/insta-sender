@@ -9,10 +9,9 @@ Deux etages, comme le prevoit `conception/gestes.md` (section 3) :
   un processus AR(1) pour un balayage, parce que deux gestes successifs se
   ressemblent plus que deux gestes eloignes.
 
-Les valeurs viennent de `regles/gestes_humains.yaml`, avec leurs sources. Ce module
-ne prend qu'un `numpy.random.Generator` : l'appelant le derive de la graine du
-compte (`Aleatoire(graine).derive("geste").generateur`), si bien que la meme graine
-rejoue les memes gestes.
+Les valeurs viennent de `regles/gestes_humains.yaml`, avec leurs sources. Le hasard
+passe par `Aleatoire`, derive de la graine du compte (`derive("geste")`), si bien
+que la meme graine rejoue les memes gestes.
 
 Ce qu'un tirage ne fait jamais : sortir de sa cible, toucher une zone interdite
 (le bouton AssistiveTouch), repeter une primitive des derniers gestes. Un tirage
@@ -28,6 +27,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from insta_sender.comportement.aleatoire import Aleatoire
 from insta_sender.geste.configuration_humaine import ConfigGestesHumains, Doigt
 from insta_sender.transport.modeles import Balayage, Tap
 
@@ -53,25 +53,22 @@ class StyleMoteur:
     """L'inclinaison de ses balayages, vers le cote de sa main."""
 
 
-def tirer_style(config: ConfigGestesHumains, generateur: np.random.Generator) -> StyleMoteur:
+def tirer_style(config: ConfigGestesHumains, alea: Aleatoire) -> StyleMoteur:
     """Le style d'un compte, dans les intervalles du fichier."""
     doigts = list(config.doigts)
-    poids = np.array([config.doigts[d] for d in doigts])
-    doigt = doigts[int(generateur.choice(len(doigts), p=poids / poids.sum()))]
+    doigt = alea.choisir(doigts, [config.doigts[d] for d in doigts])
     balayage = config.balayage
-    biais = generateur.normal(0.0, config.tap.biais_personnel_mm, size=2)
-    precision = math.exp(generateur.normal(0.0, config.tap.precision_personnelle_log))
+    biais = alea.generateur.normal(0.0, config.tap.biais_personnel_mm, size=2)
+    precision = math.exp(alea.generateur.normal(0.0, config.tap.precision_personnelle_log))
     couloir, angle = balayage.depart_x[doigt], balayage.angle_degres[doigt]
     return StyleMoteur(
         doigt=doigt,
         biais_mm=(float(biais[0]), float(biais[1])),
         precision=float(precision),
-        depart_x=float(generateur.uniform(couloir.min, couloir.max)),
-        depart_y=float(generateur.uniform(balayage.depart_y.min, balayage.depart_y.max)),
-        longueur_mm=float(
-            generateur.uniform(balayage.longueur_mm.min, balayage.longueur_mm.max)
-        ),
-        angle_degres=float(generateur.uniform(angle.min, angle.max)),
+        depart_x=alea.uniforme(couloir.min, couloir.max),
+        depart_y=alea.uniforme(balayage.depart_y.min, balayage.depart_y.max),
+        longueur_mm=alea.uniforme(balayage.longueur_mm.min, balayage.longueur_mm.max),
+        angle_degres=alea.uniforme(angle.min, angle.max),
     )
 
 
@@ -87,14 +84,14 @@ class MainHumaine:
         self,
         config: ConfigGestesHumains,
         style: StyleMoteur,
-        generateur: np.random.Generator,
+        alea: Aleatoire,
         largeur: int,
         hauteur: int,
         px_par_mm: float,
     ) -> None:
         self.config = config
         self.style = style
-        self._generateur = generateur
+        self._generateur = alea.generateur
         self._largeur = largeur
         self._hauteur = hauteur
         self._px_par_mm = px_par_mm

@@ -176,6 +176,28 @@ def test_un_coeur_rose_magenta_est_aime() -> None:
     assert lire_ecran_reels(capture, CATALOGUE).coeur_aime
 
 
+def test_un_coeur_orange_rouge_est_aime() -> None:
+    """Le 2026-11-11 a 16 h 15, le like reel a pris en orange-rouge (254, 89, 0)."""
+    capture = capture_synthetique(coeur_rouge=False, fond_coeur=(254, 89, 0))
+    assert lire_ecran_reels(capture, CATALOGUE).coeur_aime
+
+
+@pytest.mark.skipif(
+    not (RELEVE.parent / "essai_reel" / "20261111T161225Z").is_dir(),
+    reason="captures de l'essai des gestes humains absentes",
+)
+def test_le_like_orange_de_l_essai_des_gestes_humains_est_lu_aime() -> None:
+    dossier = RELEVE.parent / "essai_reel" / "20261111T161225Z"
+
+    def lire(nom: str) -> EcranReels:
+        return lire_ecran_reels(
+            Capture((dossier / nom).read_bytes(), 750, 1334, 0.0), CATALOGUE
+        )
+
+    assert not lire("018_r08_aimer_contenu.jpg").coeur_aime
+    assert lire("019_r08_aimer_contenu.jpg").coeur_aime
+
+
 def test_une_video_rose_vif_derriere_un_coeur_vide_fait_sauter_le_like() -> None:
     """L'erreur va du cote sur : on saute un like plutot que d'en retirer un."""
     capture = capture_synthetique(coeur_rouge=False, fond_coeur=(230, 70, 150))

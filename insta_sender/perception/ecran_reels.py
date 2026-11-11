@@ -10,9 +10,10 @@ de texte : des zones et des couleurs relevees sur l'iPhone SE du telephone 1953
   et au-dessous des icones, son fond est uni (ecart-type sous 2, a 254 sur le fil et
   16 sur les Reels) et de meme teinte. Une grille de profil ou une video n'a pas ces
   deux bandes unies et egales : sans barre, on ne tape pas d'onglet.
-- **Aime** : le coeur, plein, est rouge vif ou rose-magenta en degrade (les deux vus sur
-  le 1953) ; vide, c'est un contour blanc sur la video. On compte les pixels vifs de
-  teinte magenta a rouge (300 a 20 degres, saturation et valeur fortes) : 97 % de la
+- **Aime** : le coeur, plein, est rouge vif, rose-magenta ou orange-rouge en degrade (les
+  trois vus sur le 1953) ; vide, c'est un contour blanc sur la video. On compte les
+  pixels vifs de teinte magenta a orange (300 a 40 degres, saturation et valeur
+  fortes) : 97 % de la
   zone une fois aime, 0 % sinon, releve. L'erreur va du cote sur : une video rose vif
   derriere un coeur vide le fait prendre pour aime et l'on saute un like, alors qu'un
   coeur aime pris pour vide ferait taper, donc retirer le like.
@@ -198,10 +199,16 @@ class EcranReels:
 
 
 def _rouge_franc(pixel: tuple[int, int, int]) -> bool:
-    """Un pixel du coeur aime : vif, de teinte magenta a rouge."""
+    """Un pixel du coeur aime : vif, de teinte magenta a orange.
+
+    Instagram remplit le coeur d'un degrade qui varie : rouge vif, rose-magenta
+    (242, 55, 146) et orange-rouge (254, 89, 0), vus sur le 1953 le 2026-11-11, ce
+    dernier en teintes de 5 a 25 degres. Elargir la plage fait sauter un like devant
+    une video orange, jamais en retirer un.
+    """
     teinte, saturation, valeur = colorsys.rgb_to_hsv(*(c / 255 for c in pixel))
     degres = teinte * 360
-    return saturation >= 0.5 and valeur >= 0.75 and (degres >= 300 or degres <= 20)
+    return saturation >= 0.5 and valeur >= 0.75 and (degres >= 300 or degres <= 40)
 
 
 def lire_ecran_reels(capture: Capture, catalogue: CatalogueReels) -> EcranReels:

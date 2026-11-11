@@ -137,6 +137,23 @@ def test_les_gestes_de_l_essai_sont_ceux_de_la_main_du_compte(tmp_path: Path) ->
     assert all(e["geste"] == "" for e in etapes if e["action"] == "regarder_reel")
 
 
+def test_provoquer_exerce_la_remontee_et_le_profil(tmp_path: Path) -> None:
+    journal = _moteur(
+        tmp_path, "--minutes", "5", "--graine", "4", "--provoquer", "profil", "retour"
+    )
+    assert journal["provoquer"] == ["profil", "retour"]
+    etapes = journal["etapes"]
+    assert isinstance(etapes, list)
+    issues = {(e["action"], e["issue"]) for e in etapes}
+    # Le peintre de rejeu revient au reel quitte : remonter puis repasser marchent.
+    assert ("scroller_reel_precedent", "faite") in issues
+    assert ("repasser_reel_deja_vu", "faite") in issues
+    # Il ne dessine pas de pseudo : le profil ne s'ouvre pas, et rien n'est tape.
+    profils = [e for e in etapes if e["action"] == "ouvrir_profil_auteur"]
+    assert profils and all(e["raison"] == "pseudo introuvable" for e in profils)
+    assert all(e["geste"] == "" for e in profils)
+
+
 def test_le_moteur_respecte_le_plafond_de_likes_de_l_essai(tmp_path: Path) -> None:
     journal = _moteur(tmp_path, "--aimer", "0", "--graine", "7")
     etapes = journal["etapes"]

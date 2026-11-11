@@ -41,7 +41,7 @@ import json
 import random
 import sys
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -94,6 +94,10 @@ RACINE = Path(__file__).resolve().parent.parent
 REGLES = RACINE / "regles" / "warmup_client.yaml"
 ACTIVITE_REELS = "parcourir_reels"
 """La seule activite que le mode `--moteur` laisse au plan de journee."""
+PROVOCATIONS = {"profil": "p_visiter_profil", "retour": "p_retour_arriere"}
+"""Ce que `--provoquer` peut forcer, et le modele de probabilite qu'il remplace."""
+PROBABILITE_PROVOQUEE = 0.35
+"""La probabilite d'un chemin provoque : assez pour le voir en quelques minutes."""
 MINUTE_REJEU = 12 * 60.0
 """L'heure de la session a blanc, fixe pour qu'une graine rejoue la meme session."""
 ETIQUETTE = "essai_reel"
@@ -194,14 +198,16 @@ def peindre_reels(appareil: AppareilRejeu) -> bytes:
     from PIL import Image, ImageDraw
 
     catalogue = CATALOGUE_REELS_750X1334
-    reel, aime = 0, False
+    reel, aimes = 0, set()
     for primitive in appareil.primitives:
         if isinstance(primitive, Balayage):
-            reel, aime = reel + 1, False
+            # Vers le haut, le reel suivant ; vers le bas, celui d'avant, meme auteur.
+            reel += 1 if primitive.y2 < primitive.y1 else -1
         elif isinstance(primitive, Tap) and catalogue.cible_coeur.contient(
             primitive.x, primitive.y
         ):
-            aime = True
+            aimes.add(reel)
+    aime = reel in aimes
     image = Image.new("RGB", (catalogue.largeur, catalogue.hauteur), (120, 110, 100))
     dessin = ImageDraw.Draw(image)
     dessin.rectangle((0, 1240, catalogue.largeur, catalogue.hauteur), fill=(20, 20, 22))
@@ -399,12 +405,18 @@ def _style_lisible(style: StyleMoteur) -> dict[str, Any]:
 # ---------------------------------------------------------------------------
 
 
-def regles_reels_seuls(chemin: Path, numero: int) -> tuple[ReglesWarmup, JourEffectif]:
+def regles_reels_seuls(
+    chemin: Path, numero: int, provoquer: Sequence[str] = ()
+) -> tuple[ReglesWarmup, JourEffectif]:
     """Les regles du fichier au jour `numero`, l'enchainement du plan reduit aux Reels.
 
     Seul l'enchainement change : les arbres, les quotas, les capacites et les lois
     sont ceux du fichier. Une session y enchaine `parcourir_reels`, qui retape
-    l'onglet a chaque tour, comme le fait un humain.
+    l'onglet a chaque tour, comme le fait un humain. `provoquer` remplace, pour
+    l'essai seulement, la probabilite de visiter un profil (`profil`) ou de remonter
+    au reel precedent (`retour`) par une constante, pour que quelques minutes
+    suffisent a exercer ces chemins ; leurs gardes et capacites restent celles du
+    fichier.
 
     Raises:
         ValueError: si le jour demande est un jour de repos.
@@ -420,6 +432,12 @@ def regles_reels_seuls(chemin: Path, numero: int) -> tuple[ReglesWarmup, JourEff
     sensibilites = enchainement.get("sensibilites") or {}
     for nom in [nom for nom in sensibilites if nom != ACTIVITE_REELS]:
         del sensibilites[nom]
+    for chemin_provoque in provoquer:
+        modele = PROVOCATIONS[chemin_provoque]
+        donnees["modeles_probabilite"][modele] = {
+            "type": "constante",
+            "valeur": PROBABILITE_PROVOQUEE,
+        }
     reduites = regles_depuis_donnees(donnees)
     return reduites, _jour(reduites, numero)
 
@@ -615,6 +633,13 @@ def analyser(argv: list[str] | None) -> argparse.Namespace:
     analyseur.add_argument(
         "--regles", type=Path, default=REGLES, help="fichier de regles du moteur"
     )
+    analyseur.add_argument(
+        "--provoquer",
+        nargs="*",
+        default=[],
+        choices=sorted(PROVOCATIONS),
+        help="chemins a provoquer a l'essai : profil (visite), retour (reel precedent)",
+    )
     arguments = analyseur.parse_args(argv)
     if not arguments.rejeu and not arguments.appareil:
         analyseur.error("--appareil est obligatoire, sauf avec --rejeu")
@@ -703,7 +728,8 @@ def principal(argv: list[str] | None = None) -> int:
     jour: JourEffectif | None = None
     if arguments.moteur:
         # Lues avant toute prise de main : des regles fautives ne coutent aucun credit.
-        regles, jour = regles_reels_seuls(arguments.regles, arguments.jour)
+        regles, jour = regles_reels_seuls(arguments.regles, arguments.jour, arguments.provoquer)
+        journal["provoquer"] = list(arguments.provoquer)
         journal["moteur"] = {
             "jour": jour.jour,
             "plan": jour.plan_journee,

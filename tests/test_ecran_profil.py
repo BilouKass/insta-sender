@@ -75,6 +75,54 @@ def test_le_profil_en_chargement_de_l_essai_t2_est_reconnu() -> None:
         assert lire_ecran_profil(capture).est_profil, nom
 
 
+RELEVE_T3 = RELEVE / "releve_1953_t3"
+
+
+@pytest.mark.skipif(not RELEVE_T3.is_dir(), reason="releve T3 absent")
+@pytest.mark.parametrize(
+    ("nom", "attendu"),
+    [
+        ("1_profil_avec_a_la_une.jpg", ("profil", 4)),
+        ("2_profil_une_pastille.jpg", ("profil", 1)),
+        ("3_visionneuse_story.jpg", ("visionneuse", 0)),
+        ("4_menu_profil_DANGER.jpg", ("rien", 0)),
+        ("5_abonnements.jpg", ("abonnements", 0)),
+        ("6_abonnements_defiles.jpg", ("abonnements", 0)),
+        ("8_profil_grille_defilee.jpg", ("profil", 0)),
+        ("9_profil_remonte.jpg", ("profil", 1)),
+    ],
+)
+def test_les_ecrans_du_profil_se_lisent_comme_releves(
+    nom: str, attendu: tuple[str, int]
+) -> None:
+    """Releve du 2026-11-11 : profil, pastilles a la une, visionneuse, abonnements."""
+    ecran = lire_ecran_profil(Capture((RELEVE_T3 / nom).read_bytes(), 750, 1334, 0.0))
+    lu = (
+        "profil"
+        if ecran.est_profil
+        else "abonnements"
+        if ecran.est_abonnements
+        else "visionneuse"
+        if ecran.est_visionneuse
+        else "rien"
+    )
+    assert (lu, len(ecran.pastilles)) == attendu
+    assert sum((ecran.est_profil, ecran.est_abonnements, ecran.est_visionneuse)) <= 1
+
+
+def test_aucune_cible_du_profil_ne_touche_un_bouton_suivre() -> None:
+    cibles = (CATALOGUE.cible_chevron, CATALOGUE.cible_abonnements)
+    for cible in cibles:
+        for bouton in (CATALOGUE.bouton_suivre, CATALOGUE.suivre_entete):
+            disjoints = (
+                cible.x1 <= bouton.x0
+                or bouton.x1 <= cible.x0
+                or cible.y1 <= bouton.y0
+                or bouton.y1 <= cible.y0
+            )
+            assert disjoints, (cible, bouton)
+
+
 def test_le_retour_et_le_bouton_suivre_sont_loin_l_un_de_l_autre() -> None:
     cible, suivre = CATALOGUE.cible_chevron, CATALOGUE.bouton_suivre
     assert cible.y1 + 400 < suivre.y0

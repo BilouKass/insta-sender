@@ -51,6 +51,29 @@ def test_sans_chevron_ce_n_est_pas_un_profil() -> None:
     assert not lire_ecran_profil(profil_synthetique(chevron=False)).est_profil
 
 
+def test_un_profil_qui_charge_encore_est_un_profil() -> None:
+    # Essai du 2026-11-11 : la grille grise d'un profil en chargement, unie en bas,
+    # passait pour le fond d'une barre d'onglets. Une barre a ses cinq icones.
+    image = Image.new("RGB", (750, 1334), (250, 250, 252))
+    dessin = ImageDraw.Draw(image)
+    dessin.line((66, 66, 44, 85), fill=(15, 15, 15), width=6)
+    dessin.line((44, 85, 66, 104), fill=(15, 15, 15), width=6)
+    dessin.rectangle((0, 920, 750, 1334), fill=(238, 240, 244))
+    tampon = io.BytesIO()
+    image.save(tampon, format="JPEG", quality=90)
+    assert lire_ecran_profil(Capture(tampon.getvalue(), 750, 1334, 0.0)).est_profil
+
+
+ESSAI_T2 = RELEVE / "essai_reel" / "20261111T183211Z"
+
+
+@pytest.mark.skipif(not ESSAI_T2.is_dir(), reason="captures de l'essai T2 absentes")
+def test_le_profil_en_chargement_de_l_essai_t2_est_reconnu() -> None:
+    for nom in ("020_r03_ouvrir_profil_auteur.jpg", "021_r03_ouvrir_profil_auteur.jpg"):
+        capture = Capture((ESSAI_T2 / nom).read_bytes(), 750, 1334, 0.0)
+        assert lire_ecran_profil(capture).est_profil, nom
+
+
 def test_le_retour_et_le_bouton_suivre_sont_loin_l_un_de_l_autre() -> None:
     cible, suivre = CATALOGUE.cible_chevron, CATALOGUE.bouton_suivre
     assert cible.y1 + 400 < suivre.y0
@@ -63,4 +86,14 @@ def test_seul_le_profil_releve_est_un_profil() -> None:
         for chemin in sorted(RELEVE.glob("**/*.jpg"))
         if lire_ecran_profil(Capture(chemin.read_bytes(), 750, 1334, 0.0)).est_profil
     ]
-    assert profils == ["releve_1953_t2/2_profil_autre.jpg"]
+    attendus = {
+        "releve_1953_t2/2_profil_autre.jpg",
+        "essai_reel/20261111T183211Z/005_r01_ouvrir_profil_auteur.jpg",
+        "essai_reel/20261111T183211Z/006_r01_ouvrir_profil_auteur.jpg",
+        "essai_reel/20261111T183211Z/007_r01_revenir_en_arriere.jpg",
+        "essai_reel/20261111T183211Z/020_r03_ouvrir_profil_auteur.jpg",
+        "essai_reel/20261111T183211Z/021_r03_ouvrir_profil_auteur.jpg",
+        "essai_reel/20261111T183211Z/022_r03_scroller_reel_suivant.jpg",
+    }
+    assert set(profils) <= attendus
+    assert "releve_1953_t2/2_profil_autre.jpg" in profils

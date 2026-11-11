@@ -211,6 +211,9 @@ def peindre_reels(appareil: AppareilRejeu) -> bytes:
     image = Image.new("RGB", (catalogue.largeur, catalogue.hauteur), (120, 110, 100))
     dessin = ImageDraw.Draw(image)
     dessin.rectangle((0, 1240, catalogue.largeur, catalogue.hauteur), fill=(20, 20, 22))
+    # Les cinq icones d'onglet : une barre sans icones n'est pas une barre.
+    for x in catalogue.icones_barre:
+        dessin.rectangle((x - 18, 1268, x + 18, 1304), fill=(250, 250, 250))
     # La colonne de droite, a sa place de reference : la perception y retrouve le coeur.
     colonne = catalogue.colonne
     milieu = (colonne.x0 + colonne.x1) // 2

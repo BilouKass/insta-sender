@@ -143,6 +143,13 @@ class CatalogueReels:
     ecart_max_barre: float = 6.0
     """Ecart-type de luminosite au-dela duquel une bande n'est pas le fond de la barre,
     et ecart maximal entre les moyennes des deux bandes."""
+    icones_barre: tuple[int, ...] = (75, 225, 375, 525, 675)
+    """Le centre des cinq icones d'onglet : une vraie barre les porte toutes."""
+    bande_icones: tuple[int, int] = (1266, 1306)
+    contraste_min_icones: float = 40.0
+    """Ecart-type de luminosite minimal autour de chaque icone. Releve du 2026-11-11 :
+    74 au moins sur une vraie barre, 0 sur la grille grise d'un profil qui charge, dont
+    le bas uni passait pour le fond d'une barre."""
     seuil_coeur_rouge: float = 0.5
     """Part de pixels rouges francs au-dela de laquelle le coeur est aime."""
     seuil_barre_sombre: float = 100.0
@@ -256,11 +263,22 @@ def lire_ecran_reels(capture: Capture, catalogue: CatalogueReels) -> EcranReels:
         est_reels=luminosite < catalogue.seuil_barre_sombre,
         coeur_aime=decalage is not None and part_rouge > catalogue.seuil_coeur_rouge,
         decalage=decalage,
-        barre_presente=_barre_presente(
-            [lire_zone(z, 3) for z in catalogue.bandes_barre], catalogue
+        barre_presente=(
+            _barre_presente([lire_zone(z, 3) for z in catalogue.bandes_barre], catalogue)
+            and _icones_presentes(pixels, catalogue)
         ),
         texte_auteur=texte,
         pseudo=_zone_pseudo(pixels, catalogue),
+    )
+
+
+def _icones_presentes(pixels: np.ndarray, catalogue: CatalogueReels) -> bool:
+    """Vrai si les cinq icones d'onglet se detachent de leur fond."""
+    haut, bas = catalogue.bande_icones
+    luminosite = pixels[haut:bas].astype(float).mean(axis=2)
+    return all(
+        float(luminosite[:, max(0, x - 22) : x + 22].std()) >= catalogue.contraste_min_icones
+        for x in catalogue.icones_barre
     )
 
 

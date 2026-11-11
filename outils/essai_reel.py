@@ -201,6 +201,13 @@ def peindre_reels(appareil: AppareilRejeu) -> bytes:
     image = Image.new("RGB", (catalogue.largeur, catalogue.hauteur), (120, 110, 100))
     dessin = ImageDraw.Draw(image)
     dessin.rectangle((0, 1240, catalogue.largeur, catalogue.hauteur), fill=(20, 20, 22))
+    # La colonne de droite, a sa place de reference : la perception y retrouve le coeur.
+    colonne = catalogue.colonne
+    milieu = (colonne.x0 + colonne.x1) // 2
+    for rang, blancs in enumerate(colonne.profil):
+        if blancs:
+            gauche, y = milieu - blancs // 2, colonne.y0 + rang
+            dessin.rectangle((gauche, y, gauche + blancs - 1, y), fill=(255, 255, 255))
     zone = catalogue.coeur
     if aime:
         dessin.rectangle((zone.x0, zone.y0, zone.x1, zone.y1), fill=(252, 54, 87))

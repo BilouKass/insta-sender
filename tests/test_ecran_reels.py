@@ -32,14 +32,20 @@ def capture_synthetique(
     fond_coeur: tuple[int, int, int] = (90, 70, 60),
     auteur: str = "ba.byfacee",
     sans_barre: bool = False,
+    decalage: int | None = 0,
 ) -> Capture:
-    """Un ecran des Reels dessine : barre, coeur et pseudo de l'auteur.
+    """Un ecran des Reels dessine : barre, colonne de droite, coeur et pseudo de l'auteur.
 
     `sans_barre` peint le bas de l'ecran en bandes, comme une grille de profil ou une
-    video : la barre d'onglets n'y est pas.
+    video : la barre d'onglets n'y est pas. `decalage` deplace la colonne, le coeur et
+    l'auteur, comme le fait une banniere (-96 sur le 1953) ; None retire la colonne et
+    le coeur, comme un encart publicitaire glisse dans le flux.
     """
     image = Image.new("RGB", (750, 1334), (120, 110, 100))
     dessin = ImageDraw.Draw(image)
+    if decalage is not None:
+        dessiner_colonne(dessin, decalage)
+    dy = decalage or 0
     dessin.rectangle(
         (0, 1240, 750, 1334), fill=(20, 20, 22) if barre_sombre else (250, 250, 250)
     )
@@ -51,20 +57,33 @@ def capture_synthetique(
         for x in range(0, 750, 50):
             teinte = (x * 3) % 256
             dessin.rectangle((x, 1180, x + 49, 1334), fill=(teinte, teinte, 90))
-    zone = CATALOGUE.coeur
-    dessin.rectangle((zone.x0 - 6, zone.y0 - 6, zone.x1 + 6, zone.y1 + 6), fill=fond_coeur)
-    if coeur_rouge:
-        dessin.rectangle((zone.x0, zone.y0, zone.x1, zone.y1), fill=(252, 54, 87))
-    else:
-        dessin.rectangle((zone.x0, zone.y0, zone.x1, zone.y1), outline=(255, 255, 255), width=3)
+    if decalage is not None:
+        zone = CATALOGUE.coeur
+        x0, y0, x1, y1 = zone.x0, zone.y0 + dy, zone.x1, zone.y1 + dy
+        dessin.rectangle((x0 - 6, y0 - 6, x1 + 6, y1 + 6), fill=fond_coeur)
+        if coeur_rouge:
+            dessin.rectangle((x0, y0, x1, y1), fill=(252, 54, 87))
+        else:
+            dessin.rectangle((x0, y0, x1, y1), outline=(255, 255, 255), width=3)
     # Le pseudo de l'auteur : des barres blanches dont la place depend du nom.
     for rang, lettre in enumerate(auteur):
         x = 40 + rang * 22
         hauteur = 20 + (ord(lettre) % 7) * 6
-        dessin.rectangle((x, 1080, x + 14, 1080 + hauteur), fill=(255, 255, 255))
+        dessin.rectangle((x, 1080 + dy, x + 14, 1080 + dy + hauteur), fill=(255, 255, 255))
     tampon = io.BytesIO()
     image.save(tampon, format="JPEG", quality=90)
     return Capture(tampon.getvalue(), 750, 1334, 0.0)
+
+
+def dessiner_colonne(dessin: ImageDraw.ImageDraw, decalage: int) -> None:
+    """La colonne de droite d'apres le profil de reference, deplacee de `decalage`."""
+    colonne = CATALOGUE.colonne
+    milieu = (colonne.x0 + colonne.x1) // 2
+    for rang, blancs in enumerate(colonne.profil):
+        if blancs:
+            y = colonne.y0 + rang + decalage
+            gauche = milieu - blancs // 2
+            dessin.rectangle((gauche, y, gauche + blancs - 1, y), fill=(255, 255, 255))
 
 
 # -- regles sur images synthetiques ----------------------------------------------
@@ -83,6 +102,41 @@ def test_la_barre_d_onglets_se_voit_claire_ou_sombre() -> None:
 def test_sans_barre_d_onglets_on_le_sait() -> None:
     ecran = lire_ecran_reels(capture_synthetique(sans_barre=True), CATALOGUE)
     assert not ecran.barre_presente
+
+
+def test_la_colonne_de_droite_est_retrouvee_a_sa_place() -> None:
+    assert lire_ecran_reels(capture_synthetique(), CATALOGUE).decalage == 0
+
+
+@pytest.mark.parametrize("decalage", [-96, -40, 25])
+def test_une_banniere_deplace_la_colonne_et_on_la_suit(decalage: int) -> None:
+    ecran = lire_ecran_reels(capture_synthetique(decalage=decalage), CATALOGUE)
+    assert ecran.decalage == decalage
+    aime = lire_ecran_reels(capture_synthetique(decalage=decalage, coeur_rouge=True), CATALOGUE)
+    assert aime.coeur_aime and not ecran.coeur_aime
+
+
+def test_le_coeur_se_cherche_la_ou_la_colonne_l_a_mis() -> None:
+    assert CATALOGUE.point_coeur_a(0) == CATALOGUE.point_coeur
+    x, y = CATALOGUE.point_coeur
+    assert CATALOGUE.point_coeur_a(-96) == (x, y - 96)
+
+
+def test_sans_colonne_le_coeur_est_introuvable() -> None:
+    # Un encart glisse dans le flux des Reels : barre sombre, mais aucun coeur.
+    ecran = lire_ecran_reels(capture_synthetique(decalage=None), CATALOGUE)
+    assert ecran.est_reels
+    assert ecran.decalage is None
+    assert not ecran.coeur_aime
+
+
+def test_le_changement_de_reel_suit_la_banniere() -> None:
+    def lire(auteur: str) -> EcranReels:
+        return lire_ecran_reels(capture_synthetique(auteur=auteur, decalage=-96), CATALOGUE)
+
+    avant, meme, suivant = lire("ba.byfacee"), lire("ba.byfacee"), lire("lilbayliie")
+    assert not a_change_de_reel(avant, meme, CATALOGUE)
+    assert a_change_de_reel(avant, suivant, CATALOGUE)
 
 
 def test_le_coeur_rouge_dit_que_le_reel_est_aime() -> None:
@@ -146,3 +200,41 @@ def test_les_captures_du_1953_se_lisent_comme_relevees() -> None:
     assert a_change_de_reel(rouge, rose, CATALOGUE)
     # La barre d'onglets, claire sur le fil, sombre sur les Reels.
     assert all(e.barre_presente for e in (accueil, vide, rouge, rose, rose_aime))
+    # Sans banniere, la colonne est a sa place de reference.
+    assert all(e.decalage == 0 for e in (vide, rouge, rose, rose_aime))
+
+
+ESSAI_MOTEUR = RELEVE.parent / "essai_reel" / "20261111T141756Z"
+
+
+@pytest.mark.skipif(not ESSAI_MOTEUR.is_dir(), reason="captures de l'essai moteur absentes")
+def test_les_captures_avec_banniere_se_lisent_avec_leur_decalage() -> None:
+    """Essai du 2026-11-11 : la banniere « Not interested » remonte tout de 96 px."""
+
+    def lire(numero: int) -> EcranReels:
+        (chemin,) = ESSAI_MOTEUR.glob(f"{numero:03d}_*.jpg")
+        return lire_ecran_reels(Capture(chemin.read_bytes(), 750, 1334, 0.0), CATALOGUE)
+
+    sans_banniere, avec = lire(3), [lire(n) for n in range(4, 13)]
+    assert sans_banniere.decalage is not None and abs(sans_banniere.decalage) <= 6
+    assert all(e.decalage is not None and abs(e.decalage + 96) <= 2 for e in avec)
+    assert not any(e.coeur_aime for e in avec)
+    # Les trois defilements avaient bien change de reel ; lus « meme reel » a l'essai.
+    for avant, apres in ((4, 5), (6, 7), (8, 9)):
+        assert a_change_de_reel(lire(avant), lire(apres), CATALOGUE)
+    # Entre deux defilements, on regarde le meme reel.
+    for avant, apres in ((5, 6), (7, 8), (9, 10)):
+        assert not a_change_de_reel(lire(avant), lire(apres), CATALOGUE)
+    # La feuille « Likes and views » ouverte par erreur : pas de colonne, pas de coeur.
+    feuille = lire(13)
+    assert feuille.decalage is None and not feuille.coeur_aime
+
+
+ESSAI_PUB = RELEVE.parent / "essai_reel" / "20261111T125951Z"
+
+
+@pytest.mark.skipif(not ESSAI_PUB.is_dir(), reason="captures du premier essai absentes")
+def test_un_encart_boost_reel_n_a_pas_de_colonne() -> None:
+    (chemin,) = ESSAI_PUB.glob("007_*.jpg")
+    ecran = lire_ecran_reels(Capture(chemin.read_bytes(), 750, 1334, 0.0), CATALOGUE)
+    assert ecran.est_reels and ecran.decalage is None

@@ -16,8 +16,13 @@ tient la liste de celles qui manquent encore.
   s'il est deja actif, comme un humain ; faite si l'ecran est celui des Reels, relu
   une fois si l'onglet tarde, jamais retape.
 - `aimer_contenu` : capture ; pas sur les Reels, la session s'arrete (on ne tape
-  jamais a l'aveugle) ; coeur deja rouge, on ne tape pas, car un tap retirerait le
-  like ; sinon tap sur le coeur, capture, faite si le coeur est rouge.
+  jamais a l'aveugle) ; colonne de droite introuvable (encart, feuille ouverte),
+  echec sans geste ; coeur deja rouge, on ne tape pas, car un tap retirerait le
+  like ; sinon tap sur le coeur, a la place ou la colonne l'a mis (une banniere le
+  remonte de 96 px), capture, faite si le coeur est rouge.
+
+Aucun geste ne part dans une zone interdite du catalogue, le bouton AssistiveTouch :
+l'action echoue sans rien toucher.
 
 Les erreurs de la plateforme se traduisent ainsi : quelqu'un a pris la main, le canal
 est perdu ou le telephone hors ligne, la session s'interrompt ; une requete de geste
@@ -162,6 +167,9 @@ class ExecutantReel:
 
     def _aimer(self, demande: DemandeAction) -> IssueEtRaison:
         avant = self._lire_sur_les_reels()
+        if avant.decalage is None:
+            # Pas de colonne (encart, feuille ouverte) : on ne sait pas ou est le coeur.
+            return IssueAction.ECHOUEE, "coeur introuvable"
         if avant.coeur_aime:
             # Taper sur un coeur rouge retirerait le like : on ne touche a rien.
             return IssueAction.ECHOUEE, "deja aime"
@@ -169,7 +177,8 @@ class ExecutantReel:
         def aime(ecran: EcranReels) -> bool:
             return ecran.coeur_aime
 
-        return self._geste(Tap(*self._catalogue.point_coeur), aime, "coeur toujours vide")
+        point = self._catalogue.point_coeur_a(avant.decalage)
+        return self._geste(Tap(*point), aime, "coeur toujours vide")
 
     def _aller_onglet_reels(self, demande: DemandeAction) -> IssueEtRaison:
         if not self._lire().barre_presente:
@@ -198,8 +207,11 @@ class ExecutantReel:
         """Joue la primitive puis verifie la post-condition sur une nouvelle capture.
 
         `relire` laisse une seconde chance a un ecran lent a s'afficher : une autre
-        pause, une autre capture, jamais un autre geste.
+        pause, une autre capture, jamais un autre geste. Un geste qui toucherait une
+        zone interdite (le bouton AssistiveTouch) ne part pas.
         """
+        if self._interdit(primitive):
+            return IssueAction.ECHOUEE, "geste dans une zone interdite"
         try:
             self._appareil.executer(primitive)
         except PlateformeInjoignable as erreur:
@@ -214,6 +226,16 @@ class ExecutantReel:
             if verifier(self._lire()):
                 return IssueAction.FAITE, ""
         return IssueAction.ECHOUEE, raison_echec
+
+    def _interdit(self, primitive: Primitive) -> bool:
+        """Vrai si la primitive toucherait une zone interdite du catalogue."""
+        if isinstance(primitive, Tap):
+            points = [(primitive.x, primitive.y)]
+        elif isinstance(primitive, Balayage):
+            points = [(primitive.x1, primitive.y1), (primitive.x2, primitive.y2)]
+        else:
+            points = []
+        return any(self._catalogue.interdit(x, y) for x, y in points)
 
     def _trancher_le_doute(self, verifier: Callable[[EcranReels], bool]) -> IssueEtRaison:
         """Le geste est parti sans reponse : l'ecran dit s'il a agi, sinon c'est incertain."""

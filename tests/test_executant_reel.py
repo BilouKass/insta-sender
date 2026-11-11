@@ -7,10 +7,13 @@ jamais touche.
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 import pytest
 
 from insta_sender.action.executant import DemandeAction, IssueAction, SessionInterrompue
 from insta_sender.action.reel import ExecutantReel
+from insta_sender.perception.ecran_reels import Zone
 from insta_sender.transport.erreurs import (
     ControleRepris,
     ForfaitEpuise,
@@ -107,6 +110,46 @@ def test_une_capture_d_une_autre_taille_arrete_la_session() -> None:
     )
     with pytest.raises(SessionInterrompue, match="illisible"):
         _executant(appareil).executer(AIMER)
+    assert appareil.primitives == []
+
+
+def test_un_coeur_remonte_par_une_banniere_est_tape_la_ou_il_est() -> None:
+    sans_zone = replace(CATALOGUE, zones_interdites=())
+    appareil = _appareil(
+        capture_synthetique(decalage=-60), capture_synthetique(decalage=-60, coeur_rouge=True)
+    )
+    executant = ExecutantReel(appareil, sans_zone, attendre=Horloge().attendre)
+    resultat = executant.executer(AIMER)
+    assert resultat.issue is IssueAction.FAITE
+    assert appareil.primitives == [Tap(*CATALOGUE.point_coeur_a(-60))]
+
+
+def test_un_coeur_sous_assistivetouch_n_est_jamais_tape() -> None:
+    # Essai du 2026-11-11 : la banniere remonte le coeur sous le bouton AssistiveTouch ;
+    # le taper ouvrirait son menu. On saute le like.
+    appareil = _appareil(capture_synthetique(decalage=-96))
+    resultat = _executant(appareil).executer(AIMER)
+    assert resultat.issue is IssueAction.ECHOUEE
+    assert resultat.raison == "geste dans une zone interdite"
+    assert appareil.primitives == []
+
+
+def test_sans_colonne_le_coeur_est_introuvable_et_on_ne_tape_rien() -> None:
+    appareil = _appareil(capture_synthetique(decalage=None))
+    resultat = _executant(appareil).executer(AIMER)
+    assert resultat.issue is IssueAction.ECHOUEE
+    assert resultat.raison == "coeur introuvable"
+    assert appareil.primitives == []
+
+
+def test_aucun_geste_ne_part_dans_une_zone_interdite() -> None:
+    x, y = CATALOGUE.point_onglet_reels
+    bouchee = replace(CATALOGUE, zones_interdites=(Zone(x - 5, y - 5, x + 5, y + 5),))
+    appareil = _appareil(capture_synthetique(**FIL))
+    executant = ExecutantReel(appareil, bouchee, attendre=Horloge().attendre)
+    resultat = executant.executer(DemandeAction("aller_onglet_reels", 1.0))
+    assert resultat.issue is IssueAction.ECHOUEE
+    assert resultat.raison == "geste dans une zone interdite"
     assert appareil.primitives == []
 
 

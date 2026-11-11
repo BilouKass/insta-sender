@@ -18,7 +18,20 @@ de texte : des zones et des couleurs relevees sur l'iPhone SE du telephone 1953
   coeur aime pris pour vide ferait taper, donc retirer le like.
 - **Reel suivant** : le pseudo et la legende de l'auteur, du texte blanc, ne bougent pas
   tant qu'on reste sur le meme reel (0,6 % de pixels changes) alors que la video bouge ;
-  ils changent au reel suivant (5,1 %). Seuil a 2,5 %, a recaler par l'essai reel.
+  ils changent au reel suivant (5,1 %). Recale le 2026-11-11 sur l'essai du moteur, avec
+  banniere : meme reel 0,62 % au plus, reel suivant 2,16 % au moins (la banniere, fixe,
+  dilue la zone). Seuil a 1,2 %. Se tromper vers « change » est sans danger : le moteur
+  croit voir un nouveau reel et regarde encore le meme.
+- **La colonne de droite bouge** (essai du 2026-11-11) : une banniere « Not interested /
+  Interested » remonte la colonne, le coeur et l'auteur de 96 px. Les coordonnees du
+  catalogue sont celles de la mise en page de reference, sans banniere ; on retrouve le
+  decalage sur chaque capture en correlant le profil des pixels blancs de la colonne
+  (icones commentaire, repartage, envoi, enregistrement, menu et leurs compteurs) avec
+  un profil de reference, `catalogue/colonne_reels_750x1334.json`. Sur les 41 captures
+  reelles : 0,83 a 0,98 sur les Reels, 0,20 au plus pour le second pic, 0,16 au plus
+  sans colonne (feuille ouverte, encart « Boost reel »). La recherche se limite a
+  [-130, +40] px : les icones se repetent tous les 146 px, un decalage d'une icone
+  ferait taper le commentaire au lieu du coeur. Sans colonne, le coeur est introuvable.
 
 Une fonction pure : une capture et un catalogue en entree, aucun acces a l'appareil.
 """
@@ -27,9 +40,18 @@ from __future__ import annotations
 
 import colorsys
 import io
+import json
 from dataclasses import dataclass
+from pathlib import Path
+from typing import Final
+
+import numpy as np
 
 from insta_sender.transport.modeles import Capture
+
+PROFIL_COLONNE_750X1334: Final = (
+    Path(__file__).resolve().parent / "catalogue" / "colonne_reels_750x1334.json"
+)
 
 
 @dataclass(frozen=True)
@@ -41,6 +63,42 @@ class Zone:
     x1: int
     y1: int
 
+    def decaler(self, dy: int) -> Zone:
+        """La meme zone, deplacee verticalement de `dy` pixels."""
+        return Zone(self.x0, self.y0 + dy, self.x1, self.y1 + dy)
+
+    def contient(self, x: int, y: int) -> bool:
+        """Vrai si le point est dans la zone."""
+        return self.x0 <= x < self.x1 and self.y0 <= y < self.y1
+
+
+@dataclass(frozen=True)
+class ProfilColonne:
+    """Le profil de reference de la colonne de droite : pixels blancs par ligne."""
+
+    x0: int
+    x1: int
+    y0: int
+    """Premiere ligne du profil dans la mise en page de reference."""
+    seuil_blanc: int
+    """Un pixel est blanc si sa plus faible composante depasse ce seuil."""
+    profil: tuple[int, ...]
+
+
+def charger_profil_colonne(chemin: Path = PROFIL_COLONNE_750X1334) -> ProfilColonne:
+    """Lit le profil de reference ; leve `ValueError` si sa longueur ne colle pas."""
+    donnees = json.loads(chemin.read_text(encoding="utf-8"))
+    profil = tuple(int(v) for v in donnees["profil"])
+    if len(profil) != donnees["y1"] - donnees["y0"]:
+        raise ValueError(f"{chemin.name} : {len(profil)} lignes pour y0..y1")
+    return ProfilColonne(
+        x0=donnees["x0"],
+        x1=donnees["x1"],
+        y0=donnees["y0"],
+        seuil_blanc=donnees["seuil_blanc"],
+        profil=profil,
+    )
+
 
 @dataclass(frozen=True)
 class CatalogueReels:
@@ -49,9 +107,10 @@ class CatalogueReels:
     largeur: int
     hauteur: int
     coeur: Zone
-    """L'interieur du coeur, la ou il se remplit de rouge."""
+    """L'interieur du coeur, la ou il se remplit de rouge, dans la mise en page de
+    reference ; deplace du decalage de la colonne sur chaque capture."""
     point_coeur: tuple[int, int]
-    """Ou taper pour aimer ; sous le bouton AssistiveTouch, jamais dedans."""
+    """Ou taper pour aimer, dans la mise en page de reference."""
     barre: Zone
     """Une bande de la barre d'onglets du bas."""
     auteur: Zone
@@ -62,6 +121,14 @@ class CatalogueReels:
     """Le fond de la barre d'onglets au-dessus et au-dessous des icones."""
     point_onglet_reels: tuple[int, int]
     """Ou taper pour aller sur l'onglet Reels."""
+    colonne: ProfilColonne
+    """Le profil de reference de la colonne de droite, pour retrouver son decalage."""
+    zones_interdites: tuple[Zone, ...] = ()
+    """Ou aucun geste ne part : le bouton AssistiveTouch, dont un tap ouvre le menu."""
+    decalages: tuple[int, int] = (-130, 40)
+    """Les decalages cherches, bornes comprises : moins d'une icone de part et d'autre."""
+    seuil_colonne: float = 0.6
+    """Correlation en dessous de laquelle la colonne est introuvable."""
     ecart_max_barre: float = 6.0
     """Ecart-type de luminosite au-dela duquel une bande n'est pas le fond de la barre,
     et ecart maximal entre les moyennes des deux bandes."""
@@ -69,8 +136,17 @@ class CatalogueReels:
     """Part de pixels rouges francs au-dela de laquelle le coeur est aime."""
     seuil_barre_sombre: float = 100.0
     """Luminosite moyenne de la barre en dessous de laquelle on est sur les Reels."""
-    seuil_changement: float = 0.025
+    seuil_changement: float = 0.012
     """Part de pixels blancs changes dans la zone de l'auteur pour un reel suivant."""
+
+    def point_coeur_a(self, decalage: int) -> tuple[int, int]:
+        """Ou taper pour aimer quand la colonne est decalee de `decalage` pixels."""
+        x, y = self.point_coeur
+        return x, y + decalage
+
+    def interdit(self, x: int, y: int) -> bool:
+        """Vrai si un geste en ce point tomberait dans une zone interdite."""
+        return any(zone.contient(x, y) for zone in self.zones_interdites)
 
 
 CATALOGUE_REELS_750X1334 = CatalogueReels(
@@ -83,8 +159,11 @@ CATALOGUE_REELS_750X1334 = CatalogueReels(
     balayage=(320, 800, 550),
     bandes_barre=(Zone(0, 1240, 750, 1250), Zone(0, 1316, 750, 1334)),
     point_onglet_reels=(225, 1285),
+    colonne=charger_profil_colonne(),
+    zones_interdites=(Zone(628, 297, 745, 415),),
 )
-"""Releve sur le telephone 1953 le 2026-11-11 : iPhone SE, Instagram sous iOS 26.1."""
+"""Releve sur le telephone 1953 le 2026-11-11 : iPhone SE, Instagram sous iOS 26.1.
+La zone interdite est le bouton AssistiveTouch, a sa place du 2026-11-11."""
 
 
 @dataclass(frozen=True)
@@ -93,6 +172,10 @@ class EcranReels:
 
     est_reels: bool
     coeur_aime: bool
+    """Faux si la colonne est introuvable : sans coeur, rien a dire."""
+    decalage: int | None
+    """Le deplacement vertical de la colonne de droite par rapport a la reference ;
+    None si elle est introuvable (feuille ouverte, encart sans colonne)."""
     barre_presente: bool
     """La barre d'onglets du bas est la : un onglet est a un tap."""
     texte_auteur: tuple[bool, ...]
@@ -128,17 +211,48 @@ def lire_ecran_reels(capture: Capture, catalogue: CatalogueReels) -> EcranReels:
 
     barre = lire_zone(catalogue.barre, 5)
     luminosite = sum(sum(p) / 3 for p in barre) / len(barre)
-    coeur = lire_zone(catalogue.coeur)
+    decalage = _decalage_colonne(np.asarray(image), catalogue)
+    dy = decalage or 0
+    coeur = lire_zone(catalogue.coeur.decaler(dy))
     part_rouge = sum(_rouge_franc(p) for p in coeur) / len(coeur)
-    texte = tuple(min(p) > 225 for p in lire_zone(catalogue.auteur, 2))
+    texte = tuple(min(p) > 225 for p in lire_zone(catalogue.auteur.decaler(dy), 2))
     return EcranReels(
         est_reels=luminosite < catalogue.seuil_barre_sombre,
-        coeur_aime=part_rouge > catalogue.seuil_coeur_rouge,
+        coeur_aime=decalage is not None and part_rouge > catalogue.seuil_coeur_rouge,
+        decalage=decalage,
         barre_presente=_barre_presente(
             [lire_zone(z, 3) for z in catalogue.bandes_barre], catalogue
         ),
         texte_auteur=texte,
     )
+
+
+def _decalage_colonne(pixels: np.ndarray, catalogue: CatalogueReels) -> int | None:
+    """Le decalage qui aligne le mieux la colonne sur sa reference, ou None.
+
+    Correlation normalisee du nombre de pixels blancs par ligne ; le premier
+    meilleur decalage l'emporte, s'il depasse le seuil.
+    """
+    colonne = catalogue.colonne
+    blancs = (pixels[:, colonne.x0 : colonne.x1].min(axis=2) > colonne.seuil_blanc).sum(axis=1)
+    reference = np.asarray(colonne.profil, dtype=float)
+    reference = (reference - reference.mean()) / reference.std()
+    longueur = len(reference)
+    meilleur: int | None = None
+    score_max = catalogue.seuil_colonne
+    bas, haut = catalogue.decalages
+    for decalage in range(bas, haut + 1):
+        debut = colonne.y0 + decalage
+        if debut < 0 or debut + longueur > len(blancs):
+            continue
+        fenetre = blancs[debut : debut + longueur].astype(float)
+        ecart = fenetre.std()
+        if ecart == 0:
+            continue
+        score = float(((fenetre - fenetre.mean()) / ecart * reference).mean())
+        if score > score_max:
+            meilleur, score_max = decalage, score
+    return meilleur
 
 
 def _barre_presente(

@@ -327,7 +327,7 @@ tests/              un fichier par sujet, dont test_architecture.py (regles de
                     meme contrat pour le rejeu et ALI simule), test_parite_api.py
                     (chaque commande a sa route) et test_conformite_protocole.py
 outils/             demonstration_journee.py, mesure_variabilite.py, maj_schema.py,
-                    rapport_graphique.py
+                    rapport_graphique.py, essai_reel.py
 documentation/      decisions, feuille de route, plateformes, conception,
                     reference fournisseur, archive
 ```
@@ -473,6 +473,21 @@ alternance ; synchronie résiduelle sous 0,15 ; aucune métrique où le compte e
 de la variance, ce qui serait une personnalité figée. Les chiffres du jour se lisent avec la commande
 ci-dessus.
 
+L'essai réel joue une courte session de Reels sur un vrai téléphone ALI : pour chaque reel, il le
+regarde de 4 à 10 s, en aime au plus `--aimer`, tirés au hasard, et passe au suivant. Chaque geste
+passe par `ExecutantReel` (`insta_sender/action/reel.py`), qui le vérifie sur l'image et ne touche
+jamais un cœur déjà rouge. Laisser Instagram ouvert sur l'onglet Reels : si la première capture
+montre un autre écran, l'essai s'arrête sans aucun geste. Il s'arrête aussi quand quelqu'un prend la
+main, sur un écran inattendu et au plafond de crédits. Les captures, en JPEG, et un `journal.json`
+(étapes, issues, durées, crédits consommés) vont dans `captures/essai_reel/<horodatage>/`, hors
+dépôt. `--rejeu` joue la même session à blanc, sur un téléphone de rejeu qui dessine ses écrans, sans
+réseau et sans attendre.
+
+```bash
+uv run python outils/essai_reel.py --rejeu
+uv run python outils/essai_reel.py --appareil ph_7868eba358664b45ba99 --reels 5 --aimer 1
+```
+
 Toutes les options des outils, tirées de leurs analyseurs d'arguments :
 
 <!-- AUTO-GENERATED: outils/*.py, argparse. Ne pas éditer à la main. -->
@@ -509,6 +524,18 @@ Toutes les options des outils, tirées de leurs analyseurs d'arguments :
 | Option | Défaut | Rôle |
 |---|---|---|
 | `--verifier` | drapeau | ne rien ecrire, sortir en echec si le fichier commite a derive du schema |
+
+`outils/essai_reel.py`
+
+| Option | Défaut | Rôle |
+|---|---|---|
+| `--appareil` | aucun | public_id du telephone ALI ; obligatoire hors --rejeu |
+| `--reels` | `5` | nombre de reels a regarder |
+| `--aimer` | `1` | nombre maximal de likes |
+| `--plafond-credits` | `400.0` | credits ALI que la session peut depenser au plus |
+| `--dossier` | aucun | ou ecrire captures et journal ; par defaut captures/essai_reel/<horodatage> |
+| `--rejeu` | drapeau | essai a blanc sur un telephone de rejeu, sans reseau et sans attendre |
+| `--graine` | aucun | graine des durees et des likes tires |
 
 <!-- /AUTO-GENERATED -->
 

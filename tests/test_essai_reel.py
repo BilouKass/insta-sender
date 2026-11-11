@@ -84,6 +84,65 @@ def test_sans_like_demande_aucun_coeur_n_est_touche(tmp_path: Path) -> None:
     assert "aimer_contenu" not in {etape["action"] for etape in journal["etapes"]}
 
 
+# -- le vrai moteur aux commandes ------------------------------------------------
+
+
+def _moteur(tmp_path: Path, *options: str) -> dict[str, object]:
+    arguments = ["--rejeu", "--moteur", "--minutes", "3", "--dossier", str(tmp_path)]
+    code = _outil().principal([*arguments, *options])
+    journal: dict[str, object] = json.loads(
+        (tmp_path / "journal.json").read_text(encoding="utf-8")
+    )
+    journal["code"] = code
+    return journal
+
+
+def test_le_moteur_joue_une_session_de_reels_a_blanc(tmp_path: Path) -> None:
+    journal = _moteur(tmp_path, "--aimer", "2", "--graine", "7")
+    assert journal["code"] == 0
+    assert journal["arret"] is None
+    moteur = journal["moteur"]
+    assert isinstance(moteur, dict) and moteur["jour"] == 7
+    etapes = journal["etapes"]
+    assert isinstance(etapes, list)
+    actions = [etape["action"] for etape in etapes]
+    # La session entre par l'onglet Reels, puis regarde et fait defiler.
+    assert (actions[0], etapes[0]["issue"]) == ("aller_onglet_reels", "faite")
+    assert "regarder_reel" in actions
+    assert "scroller_reel_suivant" in actions
+    assert all(etape["issue"] != "interrompue" for etape in etapes)
+    # Ce que l'executant ne joue pas encore echoue sans capture ni geste.
+    for etape in etapes:
+        if etape["raison"] == "non supportee":
+            assert etape["issue"] == "echouee" and etape["captures"] == []
+    assert isinstance(journal["likes"], int) and journal["likes"] <= 2
+    # Le journal du moteur dit aussi ce qu'il a decide de ne pas faire.
+    evenements = moteur["evenements"]
+    assert evenements and {"minute", "activite", "libelle", "issue"} <= set(evenements[0])
+    assert {e["issue"] for e in evenements} - {"faite", "echouee", "effet incertain"}
+
+
+def test_le_moteur_respecte_le_plafond_de_likes_de_l_essai(tmp_path: Path) -> None:
+    journal = _moteur(tmp_path, "--aimer", "0", "--graine", "7")
+    etapes = journal["etapes"]
+    assert isinstance(etapes, list)
+    likes = [etape for etape in etapes if etape["action"] == "aimer_contenu"]
+    assert all(etape["issue"] == "echouee" for etape in likes)
+    assert all(etape["raison"] == "plafond de l'essai" for etape in likes)
+    assert all(etape["captures"] == [] for etape in likes)
+    assert journal["likes"] == 0
+
+
+def test_le_moteur_avec_la_meme_graine_rejoue_la_meme_session(tmp_path: Path) -> None:
+    def plan(nom: str) -> list[tuple[str, str]]:
+        journal = _moteur(tmp_path / nom, "--graine", "5")
+        etapes = journal["etapes"]
+        assert isinstance(etapes, list)
+        return [(etape["action"], etape["issue"]) for etape in etapes]
+
+    assert plan("a") == plan("b")
+
+
 def test_hors_rejeu_l_appareil_est_obligatoire(tmp_path: Path) -> None:
     with pytest.raises(SystemExit) as sortie:
         _outil().principal(["--dossier", str(tmp_path)])

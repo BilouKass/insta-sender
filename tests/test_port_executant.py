@@ -150,6 +150,24 @@ def test_apres_une_entree_ratee_la_session_continue(regles: ReglesWarmup) -> Non
     assert any(e.issue is Issue.FAITE and e.activite != "parcourir_reels" for e in evenements)
 
 
+def test_une_remontee_ratee_ne_laisse_rien_aimer_par_erreur(regles: ReglesWarmup) -> None:
+    # Sans remontee, on est toujours sur le reel courant : le regarder, l'aimer ou
+    # le « repasser » viserait le mauvais reel. Le retour arriere est coupe.
+    temoin, _ = _journee(regles, 7)
+    assert Issue.FAITE in _issues(temoin, "scroller_reel_precedent"), "le jour 7 remonte"
+    executant = FauxExecutant({"scroller_reel_precedent": IssueAction.ECHOUEE})
+    journee, _ = _journee(regles, 7, executant)
+    evenements = list(journee.evenements())
+    rangs = [i for i, e in enumerate(evenements) if e.libelle == "scroller_reel_precedent"]
+    assert rangs
+    for rang in rangs:
+        coupure = evenements[rang + 1]
+        assert (coupure.libelle, coupure.issue) == ("retour_arriere", Issue.ACTIVITE_COUPEE)
+    retour = [e for e in evenements if e.activite == "retour_arriere"]
+    assert not [e for e in retour if e.issue is Issue.FAITE]
+    assert not _issues(journee, "repasser_reel_deja_vu")
+
+
 def test_une_entree_incertaine_ne_coupe_pas_l_activite(regles: ReglesWarmup) -> None:
     executant = FauxExecutant({"ouvrir_profil_auteur": IssueAction.INCERTAINE})
     journee, _ = _journee(regles, 7, executant)

@@ -269,11 +269,25 @@ def test_les_ecrans_declares_par_les_activites_existent(regles: ReglesWarmup) ->
     assert not inconnus, "Ecrans hors du graphe :\n" + "\n".join(inconnus)
 
 
+ENTREES_SANS_CHANGEMENT_D_ECRAN: dict[str, str] = {
+    "scroller_reel_precedent": (
+        "2026-11-11 : remonter d'un reel ne change pas d'ecran, mais c'est ce qui amene "
+        "sur le reel du retour arriere ; en entree, son echec coupe l'activite au lieu "
+        "de laisser aimer le reel courant"
+    ),
+}
+"""Entrees qui amenent la ou l'activite se joue sans changer d'ecran, et pourquoi."""
+
+
 def test_toute_action_d_entree_est_une_arete_du_graphe(
     regles: ReglesWarmup, catalogue: Catalogue
 ) -> None:
-    """Une entree est de la navigation par definition, donc une arete doit exister."""
-    navigation = catalogue.actions_de_navigation()
+    """Une entree est de la navigation, donc une arete doit exister.
+
+    Sauf les entrees declarees dans `ENTREES_SANS_CHANGEMENT_D_ECRAN`, qui amenent sur
+    un autre contenu de la meme surface.
+    """
+    navigation = catalogue.actions_de_navigation() | set(ENTREES_SANS_CHANGEMENT_D_ECRAN)
     manquantes = [
         f"{nom} : {action}"
         for nom, activite in regles.activites.items()

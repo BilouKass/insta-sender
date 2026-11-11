@@ -861,10 +861,14 @@ activites:
       voire deja aimes, que le moteur ne sait pas reconnaitre.
     # Appelee depuis defiler_reels, donc dans l'une ou l'autre des deux surfaces.
     ecran: herite
+    # La remontee est l'ENTREE : si l'executant dit qu'elle a echoue, on est
+    # encore sur le reel courant, et regarder, aimer ou repasser viseraient le
+    # mauvais reel. Le moteur coupe alors l'activite, sortie comprise.
+    entree:
+      - action: scroller_reel_precedent
+        geste: {type_geste: swipe_vertical_bas, categorie_vitesse: rapide}
     corps:
       sequence:
-        - action: scroller_reel_precedent
-          geste: {type_geste: swipe_vertical_bas, categorie_vitesse: rapide}
         # `memoriser` remet le temps de visionnage a zero. Sans lui, le temps
         # passe sur le reel qu'on quitte s'ajoutait a celui qu'on retrouve, et
         # le ratio vu du reel revu etait gonfle d'autant.

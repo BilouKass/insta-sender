@@ -40,6 +40,47 @@ def profil_synthetique(*, barre: bool = False, chevron: bool = True) -> Capture:
     return Capture(tampon.getvalue(), 750, 1334, 0.0)
 
 
+def _jpeg(image: Image.Image) -> Capture:
+    tampon = io.BytesIO()
+    image.save(tampon, format="JPEG", quality=90)
+    return Capture(tampon.getvalue(), 750, 1334, 0.0)
+
+
+def profil_a_la_une() -> Capture:
+    """Un profil dessine avec une pastille a la une en (255, 770)."""
+    image = Image.open(io.BytesIO(profil_synthetique().donnees)).convert("RGB")
+    dessin = ImageDraw.Draw(image)
+    dessin.rectangle((150, 720, 360, 830), fill=(250, 250, 252))
+    dessin.ellipse((195, 710, 315, 830), outline=(222, 222, 228), width=7)
+    dessin.ellipse((205, 720, 305, 820), fill=(60, 50, 55))
+    return _jpeg(image)
+
+
+def visionneuse_synthetique() -> Capture:
+    """Une story ouverte : une photo plein ecran, sans barre d'etat ni d'onglets."""
+    image = Image.new("RGB", (750, 1334), (90, 85, 95))
+    ImageDraw.Draw(image).rectangle((20, 14, 300, 18), fill=(240, 240, 240))
+    return _jpeg(image)
+
+
+def abonnements_synthetique() -> Capture:
+    """La liste des abonnements : en-tete et chevron, colonne de boutons bleus."""
+    image = Image.open(io.BytesIO(profil_synthetique().donnees)).convert("RGB")
+    dessin = ImageDraw.Draw(image)
+    dessin.rectangle((0, 140, 750, 1334), fill=(250, 250, 252))
+    for y in range(380, 1330, 144):
+        dessin.rectangle((520, y, 725, y + 64), fill=(76, 91, 240))
+    return _jpeg(image)
+
+
+def test_les_ecrans_synthetiques_du_profil_se_lisent() -> None:
+    a_la_une = lire_ecran_profil(profil_a_la_une())
+    assert a_la_une.est_profil and len(a_la_une.pastilles) == 1
+    assert lire_ecran_profil(visionneuse_synthetique()).est_visionneuse
+    liste = lire_ecran_profil(abonnements_synthetique())
+    assert liste.est_abonnements and not liste.est_profil
+
+
 def test_un_profil_se_reconnait() -> None:
     assert lire_ecran_profil(profil_synthetique()).est_profil
 

@@ -27,7 +27,12 @@ from insta_sender.transport.erreurs import (
 from insta_sender.transport.modeles import Accuse, Balayage, Capture, Primitive, Tap
 from insta_sender.transport.profils import CAPACITES_ALIREMOTE, MODELE_COUT_ALIREMOTE
 from insta_sender.transport.rejeu import AppareilRejeu
-from tests.test_ecran_profil import profil_synthetique
+from tests.test_ecran_profil import (
+    abonnements_synthetique,
+    profil_a_la_une,
+    profil_synthetique,
+    visionneuse_synthetique,
+)
 from tests.test_ecran_reels import CATALOGUE, capture_synthetique
 
 
@@ -284,6 +289,9 @@ def test_l_executant_dit_quelles_actions_il_joue() -> None:
             "repasser_reel_deja_vu",
             "ouvrir_profil_auteur",
             "revenir_en_arriere",
+            "regarder_stories_a_la_une",
+            "parcourir_posts_recents",
+            "consulter_abonnements",
         }
     )
 
@@ -610,3 +618,70 @@ def test_la_main_tape_le_pseudo_et_le_chevron_dans_leurs_cibles() -> None:
         assert isinstance(pseudo, Tap) and isinstance(chevron, Tap)
         assert 120 <= pseudo.x < 124 + 18 * 15 and 988 <= pseudo.y <= 1008
         assert CATALOGUE_PROFIL_750X1334.cible_chevron.contient(chevron.x, chevron.y)
+
+
+# -- T3 : le profil en lecture ---------------------------------------------------
+
+STORIES = DemandeAction("regarder_stories_a_la_une", 6.0)
+POSTS = DemandeAction("parcourir_posts_recents", 4.0)
+ABONNEMENTS = DemandeAction("consulter_abonnements", 4.0)
+PROFIL = CATALOGUE_PROFIL_750X1334
+
+
+def test_une_story_a_la_une_se_regarde_et_se_ferme_par_un_balayage() -> None:
+    vue = visionneuse_synthetique()
+    appareil = _appareil(profil_a_la_une(), vue, vue, profil_synthetique())
+    executant, horloge = _humain(appareil)
+    assert executant.executer(STORIES).issue is IssueAction.FAITE
+    tap, fermeture = appareil.primitives
+    assert isinstance(tap, Tap) and 223 <= tap.x < 287 and 738 <= tap.y < 802
+    # Jamais la croix : un balayage vers le bas, loin du bas de la visionneuse.
+    assert isinstance(fermeture, Balayage) and fermeture.y2 > fermeture.y1
+    assert max(fermeture.y1, fermeture.y2) < 1150
+    assert sum(horloge.attentes) >= 6.0 - 0.01
+    assert (
+        executant.ecran_cru is Ecran.REELS_ONGLET or executant.ecran_cru is Ecran.PROFIL_AUTRE
+    )
+
+
+def test_sans_pastille_on_ne_regarde_rien() -> None:
+    appareil = _appareil(profil_synthetique())
+    resultat = _executant(appareil).executer(STORIES)
+    assert (resultat.issue, resultat.raison) == (IssueAction.ECHOUEE, "pas de story a la une")
+    assert appareil.primitives == []
+
+
+def test_hors_profil_aucune_action_du_profil_ne_touche_l_ecran() -> None:
+    for demande in (STORIES, POSTS, ABONNEMENTS):
+        appareil = _appareil(_reel(A))
+        resultat = _executant(appareil).executer(demande)
+        assert (resultat.issue, resultat.raison) == (IssueAction.ECHOUEE, "pas sur un profil")
+        assert appareil.primitives == []
+
+
+def test_les_posts_recents_montent_puis_redescendent() -> None:
+    appareil = _appareil(*(profil_synthetique() for _ in range(3)))
+    executant, _ = _humain(appareil)
+    assert executant.executer(POSTS).issue is IssueAction.FAITE
+    montee, descente = appareil.primitives
+    assert isinstance(montee, Balayage) and montee.y2 < montee.y1
+    assert isinstance(descente, Balayage) and descente.y2 > descente.y1
+    for b in (montee, descente):
+        for x, y in ((b.x1, b.y1), (b.x2, b.y2)):
+            assert not PROFIL.bouton_suivre.contient(x, y)
+            assert not PROFIL.suivre_entete.contient(x, y)
+
+
+def test_la_liste_des_abonnements_s_ouvre_defile_a_gauche_et_se_quitte() -> None:
+    liste = abonnements_synthetique()
+    appareil = _appareil(profil_synthetique(), liste, liste, liste, profil_synthetique())
+    executant, _ = _humain(appareil)
+    assert executant.executer(ABONNEMENTS).issue is IssueAction.FAITE
+    ouverture, defilement, retour = appareil.primitives
+    assert isinstance(ouverture, Tap) and PROFIL.cible_abonnements.contient(
+        ouverture.x, ouverture.y
+    )
+    # Jamais la colonne des boutons « Follow », a droite.
+    assert isinstance(defilement, Balayage)
+    assert max(defilement.x1, defilement.x2) < PROFIL.colonne_boutons.x0
+    assert isinstance(retour, Tap) and PROFIL.cible_chevron.contient(retour.x, retour.y)

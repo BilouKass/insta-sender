@@ -30,6 +30,9 @@ _SUIVRE_ENTETE = Zone(560, 45, 728, 125)
 _CIBLE_ABONNEMENTS = Zone(565, 248, 680, 310)
 _COLONNE_BOUTONS = Zone(520, 240, 726, 1334)
 _BANDE_ETAT = Zone(0, 2, 750, 38)
+_ZONE_VISIONNEUSE = Zone(80, 160, 680, 1150)
+_ZONE_GRILLE = Zone(150, 300, 620, 1250)
+_ZONE_LISTE = Zone(110, 420, 470, 1250)
 
 
 @dataclass(frozen=True)
@@ -70,6 +73,12 @@ class CatalogueProfil:
     partie), 0,43 au plus ailleurs."""
     rayon_tap_pastille: int = 32
     """La demi-largeur de la cible d'un tap dans une pastille."""
+    zone_visionneuse: Zone = _ZONE_VISIONNEUSE
+    """Ou balayer pour fermer une story : ni l'en-tete, ni le bas (coeur, reponse)."""
+    zone_grille: Zone = _ZONE_GRILLE
+    """Ou balayer la grille d'un profil ; les boutons « Follow » sont interdits a part."""
+    zone_liste: Zone = _ZONE_LISTE
+    """Ou balayer la liste des abonnements : a gauche des boutons « Follow »."""
 
 
 CATALOGUE_PROFIL_750X1334 = CatalogueProfil(
@@ -125,7 +134,8 @@ def lire_ecran_profil(
         est_profil=est_profil,
         est_abonnements=est_abonnements,
         est_visionneuse=(
-            not ecran_reels.barre_presente
+            not en_tete_de_profil
+            and not ecran_reels.barre_presente
             and _part_bleue(pixels, catalogue.bande_etat) < catalogue.part_bleue_etat
         ),
         pastilles=_pastilles(pixels, catalogue) if est_profil else (),

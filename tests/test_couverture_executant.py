@@ -18,10 +18,6 @@ from insta_sender.transport.profils import CAPACITES_ALIREMOTE, MODELE_COUT_ALIR
 from insta_sender.transport.rejeu import AppareilRejeu
 
 NON_SUPPORTEES: dict[str, str] = {
-    # T3 : le profil en lecture.
-    "regarder_stories_a_la_une": "T3",
-    "parcourir_posts_recents": "T3",
-    "consulter_abonnements": "T3",
     # T4 : enregistrer, prive.
     "sauvegarder_contenu": "T4",
     # T5 : le fil.

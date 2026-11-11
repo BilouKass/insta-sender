@@ -63,6 +63,7 @@ from insta_sender.geste.humain import Cadre, MainHumaine
 from insta_sender.perception.ecran_profil import (
     CATALOGUE_PROFIL_750X1334,
     CatalogueProfil,
+    EcranProfil,
     lire_ecran_profil,
 )
 from insta_sender.perception.ecran_reels import (
@@ -155,6 +156,9 @@ class ExecutantReel:
             "repasser_reel_deja_vu": self._repasser,
             "ouvrir_profil_auteur": self._ouvrir_profil,
             "revenir_en_arriere": self._revenir,
+            "regarder_stories_a_la_une": self._regarder_a_la_une,
+            "parcourir_posts_recents": self._parcourir_posts,
+            "consulter_abonnements": self._consulter_abonnements,
         }
 
     @property
@@ -350,6 +354,166 @@ class ExecutantReel:
                 raison = raison or "revenu sur un autre reel"
             return issue, raison
         raise SessionInterrompue("bloque sur un profil : deux retours n'ont rien donne")
+
+    # -- T3 : le profil en lecture -------------------------------------------------
+
+    def _regarder_a_la_une(self, demande: DemandeAction) -> IssueEtRaison:
+        """Une story a la une : tap sur une pastille, regarder, fermer par un balayage.
+
+        Jamais la croix : si la story s'est fermee seule, la croix tombe sur le « ... »
+        du profil et ouvre Report, Restrict, Block (releve du 2026-11-11). Jamais le bas
+        ni le centre de la visionneuse : coeur, reponse, autocollants de lien.
+        """
+        debut = self._horloge()
+        profil = self._lire_profil()
+        if not profil.est_profil:
+            return IssueAction.ECHOUEE, "pas sur un profil"
+        if not profil.pastilles:
+            return IssueAction.ECHOUEE, "pas de story a la une"
+        pastille = profil.pastilles[0]
+        if self._main is None:
+            tap = Tap((pastille.x0 + pastille.x1) // 2, (pastille.y0 + pastille.y1) // 2)
+        else:
+            tap = self._main.taper(_cadre(pastille), self._interdites_profil())
+        issue, raison = self._geste(
+            tap,
+            lambda capture: self._profil_lu(capture).est_visionneuse,
+            "visionneuse fermee",
+            relire=True,
+        )
+        if issue is IssueAction.ECHOUEE:
+            return issue, raison
+        self._empiler("regarder_stories_a_la_une", Ecran.VISIONNEUSE_STORY)
+        self._attendre_le_reste(demande, debut)
+        return self._fermer_visionneuse()
+
+    def _fermer_visionneuse(self) -> IssueEtRaison:
+        """Balayage vers le bas tant que la visionneuse est la, deux fois au plus."""
+        for _ in range(2):
+            ecran = self._lire_profil()
+            if ecran.est_profil:
+                self._depiler(Ecran.PROFIL_AUTRE)
+                return IssueAction.FAITE, ""
+            if not ecran.est_visionneuse:
+                raise SessionInterrompue("ecran inattendu en quittant une story")
+            if self._main is None:
+                balayage = Balayage(375, 450, 375, 1000)
+            else:
+                balayage = self._main.balayer_vers_le_bas(
+                    None, _cadre(self._profil.zone_visionneuse), self._interdites()
+                )
+            issue, _ = self._geste(
+                balayage,
+                lambda capture: self._profil_lu(capture).est_profil,
+                "visionneuse toujours ouverte",
+                relire=True,
+            )
+            if issue is not IssueAction.ECHOUEE:
+                self._depiler(Ecran.PROFIL_AUTRE)
+                return issue, ""
+        raise SessionInterrompue("visionneuse de story qui ne se ferme pas")
+
+    def _parcourir_posts(self, demande: DemandeAction) -> IssueEtRaison:
+        """La grille du profil : monter, regarder, redescendre ; toujours sur le profil."""
+        debut = self._horloge()
+        if not self._lire_profil().est_profil:
+            return IssueAction.ECHOUEE, "pas sur un profil"
+        zone = _cadre(self._profil.zone_grille)
+
+        def sur_le_profil(capture: Capture) -> bool:
+            return self._profil_lu(capture).est_profil
+
+        montee = (
+            Balayage(375, 1050, 375, 750)
+            if self._main is None
+            else self._main.balayer_vers_le_haut(None, zone, self._interdites_profil())
+        )
+        issue, raison = self._geste(montee, sur_le_profil, "plus sur le profil", relire=True)
+        if issue is IssueAction.ECHOUEE:
+            return issue, raison
+        self._attendre_le_reste(demande, debut)
+        descente = (
+            Balayage(375, 750, 375, 1050)
+            if self._main is None
+            else self._main.balayer_vers_le_bas(None, zone, self._interdites_profil())
+        )
+        return self._geste(descente, sur_le_profil, "plus sur le profil", relire=True)
+
+    def _consulter_abonnements(self, demande: DemandeAction) -> IssueEtRaison:
+        """La liste des abonnements : l'ouvrir, la faire defiler cote gauche, revenir."""
+        debut = self._horloge()
+        if not self._lire_profil().est_profil:
+            return IssueAction.ECHOUEE, "pas sur un profil"
+        cible = self._profil.cible_abonnements
+        if self._main is None:
+            tap = Tap((cible.x0 + cible.x1) // 2, (cible.y0 + cible.y1) // 2)
+        else:
+            tap = self._main.taper(_cadre(cible), self._interdites_profil())
+        issue, raison = self._geste(
+            tap,
+            lambda capture: self._profil_lu(capture).est_abonnements,
+            "liste des abonnements fermee",
+            relire=True,
+        )
+        if issue is IssueAction.ECHOUEE:
+            return issue, raison
+        self._empiler("consulter_abonnements", Ecran.ABONNEMENTS)
+        # Defiler du cote gauche : la colonne des boutons « Follow » est a droite.
+        zone = _cadre(self._profil.zone_liste)
+        defilement = (
+            Balayage(300, 1050, 300, 750)
+            if self._main is None
+            else self._main.balayer_vers_le_haut(None, zone, self._interdites_liste())
+        )
+        self._geste(
+            defilement,
+            lambda capture: self._profil_lu(capture).est_abonnements,
+            "liste des abonnements fermee",
+        )
+        self._attendre_le_reste(demande, debut)
+        for _ in range(2):
+            if not self._lire_profil().est_abonnements:
+                break
+            chevron = self._profil.cible_chevron
+            if self._main is None:
+                retour = Tap((chevron.x0 + chevron.x1) // 2, (chevron.y0 + chevron.y1) // 2)
+            else:
+                retour = self._main.taper(_cadre(chevron), self._interdites())
+            issue, _ = self._geste(
+                retour,
+                lambda capture: self._profil_lu(capture).est_profil,
+                "toujours sur la liste",
+                relire=True,
+            )
+            if issue is not IssueAction.ECHOUEE:
+                self._depiler(Ecran.PROFIL_AUTRE)
+                return issue, ""
+        raise SessionInterrompue("bloque sur la liste des abonnements")
+
+    def _attendre_le_reste(self, demande: DemandeAction, debut: float) -> None:
+        """Laisse passer ce qui reste de la duree prevue de l'action."""
+        reste = demande.duree_prevue_s - (self._horloge() - debut)
+        if reste > 0:
+            self._attendre(reste)
+
+    def _lire_profil(self) -> EcranProfil:
+        """Capture et lit l'ecran comme un profil, une liste ou une visionneuse."""
+        return self._profil_lu(self._appareil.capture())
+
+    def _profil_lu(self, capture: Capture) -> EcranProfil:
+        try:
+            return lire_ecran_profil(capture, self._profil, self._catalogue)
+        except ValueError as erreur:
+            raise SessionInterrompue(f"capture illisible : {erreur}") from erreur
+
+    def _interdites_profil(self) -> tuple[Cadre, ...]:
+        """Sur un profil : AssistiveTouch, et les deux boutons « Follow »."""
+        boutons = (self._profil.bouton_suivre, self._profil.suivre_entete)
+        return self._interdites() + tuple(_cadre(zone) for zone in boutons)
+
+    def _interdites_liste(self) -> tuple[Cadre, ...]:
+        """Sur la liste des abonnements : AssistiveTouch et la colonne des « Follow »."""
+        return (*self._interdites(), _cadre(self._profil.colonne_boutons))
 
     def _aimer(self, demande: DemandeAction) -> IssueEtRaison:
         avant = self._lire_sur_les_reels()

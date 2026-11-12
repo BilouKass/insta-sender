@@ -57,6 +57,9 @@ CONTROLES = {
     "automation": Controle.AUTOMATE,
 }
 LIVE_ABSENT = {"live_unavailable", "limit_reached"}
+
+DELAIS_LIBERATION_S = (2.0, 5.0, 10.0)
+"""Les attentes entre deux tentatives de rendre le telephone, quand le reseau manque."""
 """Les refus d'une session live qui font retomber sur le pilote REST, sans erreur."""
 
 
@@ -190,11 +193,24 @@ class AppareilAli:
             self._canal = None
         self._capacites = self._base
         if self.etiquette is not None:
-            chemin = f"/devices/{self._identifiant}/control-session"
-            self._fermer_sans_lever(
-                "session_controle", lambda: self._client.requete("DELETE", chemin)
-            )
+            self._fermer_sans_lever("session_controle", self._relacher_le_controle)
             self.etiquette = None
+
+    def _relacher_le_controle(self) -> None:
+        """`DELETE control-session`, repris apres `DELAIS_LIBERATION_S` si le reseau
+        manque : au reveil d'une veille, il revient en quelques secondes (essai du
+        2026-11-12, l'unique DELETE parti dans le vide)."""
+        chemin = f"/devices/{self._identifiant}/control-session"
+        for delai in DELAIS_LIBERATION_S:
+            try:
+                self._client.requete("DELETE", chemin)
+                return
+            except PlateformeInjoignable:
+                _journal.warning(
+                    "aliremote.liberation_reprise", appareil=self._identifiant, dans_s=delai
+                )
+                self._client.attendre(delai)
+        self._client.requete("DELETE", chemin)
 
     def _fermer_sans_lever(self, quoi: str, fermer: Callable[[], object]) -> None:
         try:

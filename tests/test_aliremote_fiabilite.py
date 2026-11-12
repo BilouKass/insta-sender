@@ -425,12 +425,34 @@ def test_une_liberation_ratee_a_l_arret_est_journalisee() -> None:
 def test_une_session_mal_rendue_est_journalisee_sans_lever(serveur: ServeurAli) -> None:
     appareil = _plateforme(serveur).appareil(IDENTIFIANT)
     appareil.ouvrir("test")
-    serveur.injecter(Panne("DELETE", "/control-session", 0, "", coupure=httpx.ConnectError))
+    serveur.injecter(
+        Panne("DELETE", "/control-session", 0, "", coupure=httpx.ConnectError, fois=10)
+    )
     with capture_logs() as journaux:
         appareil.fermer()
     echecs = [j for j in journaux if j["event"] == "aliremote.liberation_echouee"]
     assert len(echecs) == 1 and echecs[0]["appareil"] == IDENTIFIANT
     assert echecs[0]["quoi"] == "session_controle"
+    assert len(_requetes(serveur, "DELETE", "/control-session")) == 4
+
+
+def test_une_liberation_coupee_au_reveil_est_reprise(serveur: ServeurAli) -> None:
+    # Essai du 2026-11-12 : au reveil de l'ordinateur, le reseau n'etait pas revenu et
+    # l'unique DELETE est parti dans le vide ; le bail n'a expire que de lui-meme.
+    plateforme = _plateforme(serveur)
+    attentes: list[float] = []
+    plateforme.client.attendre = attentes.append
+    appareil = plateforme.appareil(IDENTIFIANT)
+    appareil.ouvrir("test")
+    serveur.injecter(
+        Panne("DELETE", "/control-session", 0, "", coupure=httpx.ConnectError, fois=2)
+    )
+    with capture_logs() as journaux:
+        appareil.fermer()
+    assert not [j for j in journaux if j["event"] == "aliremote.liberation_echouee"]
+    assert len(_requetes(serveur, "DELETE", "/control-session")) == 3
+    assert attentes == [2.0, 5.0]
+    assert appareil.etiquette is None
 
 
 # -- ce que l'interface en garde -------------------------------------------------

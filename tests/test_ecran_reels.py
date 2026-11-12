@@ -35,6 +35,7 @@ def capture_synthetique(
     sans_barre: bool = False,
     decalage: int | None = 0,
     pseudo_y: int | None = None,
+    curseur: tuple[int, int] | None = None,
 ) -> Capture:
     """Un ecran des Reels dessine : barre, colonne de droite, coeur et pseudo de l'auteur.
 
@@ -74,6 +75,10 @@ def capture_synthetique(
         x = 40 + rang * 22
         hauteur = 20 + (ord(lettre) % 7) * 6
         dessin.rectangle((x, 1080 + dy, x + 14, 1080 + dy + hauteur), fill=(255, 255, 255))
+    if curseur is not None:
+        # Le point gris du pointeur d'AssistiveTouch, la ou le dernier geste l'a laisse.
+        x, y = curseur
+        dessin.ellipse((x - 17, y - 17, x + 17, y + 17), fill=(95, 95, 95))
     tampon = io.BytesIO()
     image.save(tampon, format="JPEG", quality=90)
     return Capture(tampon.getvalue(), 750, 1334, 0.0)
@@ -131,6 +136,26 @@ def test_la_barre_d_onglets_se_voit_claire_ou_sombre() -> None:
 def test_sans_barre_d_onglets_on_le_sait() -> None:
     ecran = lire_ecran_reels(capture_synthetique(sans_barre=True), CATALOGUE)
     assert not ecran.barre_presente
+
+
+@pytest.mark.parametrize("curseur", [(233, 1307), (225, 1320), (675, 1245)])
+def test_le_curseur_laisse_sur_la_barre_ne_la_cache_pas(curseur: tuple[int, int]) -> None:
+    # Essai du 2026-11-12 : apres le tap sur l'onglet, le point du curseur debordait
+    # dans la bande du bas ; la barre a ete lue absente 28 fois de suite.
+    ecran = lire_ecran_reels(capture_synthetique(curseur=curseur), CATALOGUE)
+    assert ecran.barre_presente and ecran.est_reels
+
+
+ESSAI_CURSEUR = RELEVE.parent / "essai_reel" / "20261112T092926Z"
+
+
+@pytest.mark.skipif(not ESSAI_CURSEUR.is_dir(), reason="captures du 2026-11-12 absentes")
+@pytest.mark.parametrize(
+    "nom", ["003_r01_aller_onglet_reels.jpg", "005_r01_aller_onglet_reels.jpg"]
+)
+def test_les_reels_au_curseur_sous_l_onglet_sont_les_reels(nom: str) -> None:
+    capture = Capture((ESSAI_CURSEUR / nom).read_bytes(), 750, 1334, 0.0)
+    assert lire_ecran_reels(capture, CATALOGUE).est_reels
 
 
 def test_la_colonne_de_droite_est_retrouvee_a_sa_place() -> None:

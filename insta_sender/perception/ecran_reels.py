@@ -141,8 +141,11 @@ class CatalogueReels:
     seuil_colonne: float = 0.6
     """Correlation en dessous de laquelle la colonne est introuvable."""
     ecart_max_barre: float = 6.0
-    """Ecart-type de luminosite au-dela duquel une bande n'est pas le fond de la barre,
-    et ecart maximal entre les moyennes des deux bandes."""
+    """Ecart de luminosite a la mediane au-dela duquel un pixel n'est pas le fond de la
+    barre, et ecart maximal entre les medianes des deux bandes."""
+    part_max_tache: float = 0.08
+    """La part d'une bande de la barre qui peut s'ecarter de sa mediane : le point du
+    curseur fait 34 px de large, 4,5 % de l'ecran."""
     icones_barre: tuple[int, ...] = (75, 225, 375, 525, 675)
     """Le centre des cinq icones d'onglet : une vraie barre les porte toutes."""
     bande_icones: tuple[int, int] = (1266, 1306)
@@ -483,16 +486,23 @@ def _decalage_colonne(pixels: np.ndarray, catalogue: CatalogueReels) -> int | No
 def _barre_presente(
     bandes: list[list[tuple[int, int, int]]], catalogue: CatalogueReels
 ) -> bool:
-    """Vrai si chaque bande est unie et si toutes ont la meme teinte : le fond de la barre."""
-    moyennes = []
+    """Vrai si chaque bande est unie et si toutes ont la meme teinte : le fond de la barre.
+
+    Unie a une petite tache pres : le point gris du curseur, laisse sous l'onglet par
+    le dernier tap, deborde dans la bande du bas (essai du 2026-11-12, barre lue
+    absente 28 fois). On juge donc chaque bande sur sa mediane, et on tolere qu'une
+    part `part_max_tache` de ses pixels s'en ecarte ; une grille ou une video, qui
+    s'en ecartent partout, ne passent pas.
+    """
+    medianes = []
     for pixels in bandes:
-        luminosites = [sum(p) / 3 for p in pixels]
-        moyenne = sum(luminosites) / len(luminosites)
-        variance = sum((v - moyenne) ** 2 for v in luminosites) / len(luminosites)
-        if variance**0.5 > catalogue.ecart_max_barre:
+        luminosites = np.array([sum(p) / 3 for p in pixels])
+        mediane = float(np.median(luminosites))
+        ecartes = float((np.abs(luminosites - mediane) > catalogue.ecart_max_barre).mean())
+        if ecartes > catalogue.part_max_tache:
             return False
-        moyennes.append(moyenne)
-    return max(moyennes) - min(moyennes) <= catalogue.ecart_max_barre
+        medianes.append(mediane)
+    return max(medianes) - min(medianes) <= catalogue.ecart_max_barre
 
 
 def a_change_de_reel(avant: EcranReels, apres: EcranReels, catalogue: CatalogueReels) -> bool:

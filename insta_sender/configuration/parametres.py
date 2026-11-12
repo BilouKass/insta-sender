@@ -122,6 +122,11 @@ class Parametres(BaseSettings):
         """Quel compte vit sur quel telephone, sous quel pseudo : a cote du depot."""
         return self.dossier_donnees / "affectations.json"
 
+    @property
+    def dossier_journees(self) -> Path:
+        """Le plan du jour de chaque compte et le statut de ses sessions."""
+        return self.dossier_donnees / "journees"
+
 
 def fichier_env() -> Path:
     """Le `.env` que `Parametres` lit, et que l'API reecrit en mode local."""

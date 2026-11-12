@@ -164,12 +164,15 @@ class JourneeEnCours:
     """Les sessions jouees, dans l'ordre ou elles l'ont ete."""
     emises: list[PublicationPrevue] = field(default_factory=list)
     consultations: list[ConsultationEmise] = field(default_factory=list)
+    ecartees: set[int] = field(default_factory=set)
+    """Les rangs des sessions qui ne se joueront pas ici : jouees avant un redemarrage
+    de l'organisateur, ou manquees."""
 
     def a_jouer(self) -> tuple[SessionPlanifiee, ...]:
-        """Les sessions du plan qui n'ont pas encore ete jouees, dans l'ordre du plan."""
+        """Les sessions du plan ni jouees ni ecartees, dans l'ordre du plan."""
         if self.plan is None:
             return ()
-        jouees = {simulee.session.index for simulee in self.sessions}
+        jouees = {simulee.session.index for simulee in self.sessions} | self.ecartees
         return tuple(s for s in self.plan.sessions if s.index not in jouees)
 
 
@@ -312,7 +315,7 @@ def jouer_session(
     if session not in en_cours.plan.sessions:
         raise ValueError(f"session {session.index} : absente du plan du {en_cours.date}")
     if session not in en_cours.a_jouer():
-        raise ValueError(f"session {session.index} du {en_cours.date} : deja jouee")
+        raise ValueError(f"session {session.index} du {en_cours.date} : deja jouee ou ecartee")
 
     placement = en_cours.placement
     moteur = MoteurSession(

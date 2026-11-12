@@ -45,12 +45,25 @@ une session suppose que le compte connecté est le bon.
 
 ## Les briques déjà posées pour l'accueillir
 
-- L'affectation d'un compte à un téléphone porte le **pseudo Instagram**, distinct de l'identifiant
-  interne du compte (dont dérive la graine).
-- Les sessions de plusieurs comptes d'un même téléphone ne se chevauchent pas, et l'écart qui les
-  sépare est tiré par compte, pour ne pas les synchroniser.
-- La session réelle passe par un pas « préparer le compte », aujourd'hui une simple vérification
-  qu'Instagram est sur un onglet : c'est là que viendra `preparer_compte`.
+Écrites le 2026-11-12 (phase B), à relire avant de commencer :
+
+- **Affectations** (`persistance/affectations.py`, `insta affectation ...`, `/affectations`) : chaque
+  compte porte son téléphone, son **pseudo Instagram** (distinct de l'identifiant interne, dont dérive
+  la graine), son fuseau et son jour 0. Cinq comptes au plus par téléphone, un pseudo par compte.
+- **Partage du téléphone** (`scenario/partage_telephone.py`) : les sessions de plusieurs comptes ne se
+  chevauchent pas, l'écart qui les sépare est tiré par compte, pour ne pas les synchroniser.
+- **Organisateur** (`orchestration/organisateur.py`) : avant chaque session, il appelle
+  `Poste.preparer_compte(affectation)`. C'est là que viendra le changement de compte : l'implémenter
+  dans `PosteAppareil` (`interface/operations/organisation.py`), qui aujourd'hui ne fait rien. Lever
+  `CompteIndisponible` (« pas sur ce téléphone », « déconnecté ») marque la session manquée avec sa
+  raison, sans arrêter le téléphone ; toute autre exception compte comme un échec du téléphone (trois
+  de suite l'arrêtent pour la journée). Le coût du changement n'est pas encore dans l'estimation de
+  crédits d'une session (`ReglagesOrganisateur.credits_par_minute`) : l'y ajouter une fois mesuré.
+- **Le verrou à lever** : `insta organiser` en réel refuse un téléphone qui porte plusieurs comptes
+  (code `non_ecrit`), puisqu'on ne saurait pas quel compte est à l'écran. À retirer quand
+  `preparer_compte` sera écrit et sondé.
+- La session réelle vérifie déjà, à l'ouverture, qu'Instagram montre sa barre d'onglets
+  (`PosteAppareil.seance`) : le changement de compte doit laisser le téléphone sur un onglet.
 
 ## Où tournera l'organisateur
 

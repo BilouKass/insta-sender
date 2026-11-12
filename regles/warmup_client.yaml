@@ -184,6 +184,24 @@ distributions:
     type: categorielle
     valeurs: {2: 0.13, 3: 0.64, 4: 0.23}
 
+  # Plusieurs comptes sur un iPhone (2026-11-12) : le telephone ne joue qu'une
+  # session a la fois. Une session qui tombe sur le telephone occupe attend la fin
+  # de la precedente plus cet ecart, tire par compte, par jour et par session pour
+  # ne jamais synchroniser deux comptes. HYPOTHESE : mediane 4 min (le temps de
+  # poser le telephone, d'y revenir, de changer de compte), entre 1 et 20 min.
+  ecart_entre_comptes_min:
+    type: lognormale
+    mu: 1.386
+    sigma: 0.5
+    min: 1
+    max: 20
+
+  # Au-dela de la fin de son creneau plus ce debordement, une session repoussee
+  # est abandonnee plutot que jouee hors de ses heures. HYPOTHESE : 30 min.
+  debordement_creneau_max_min:
+    type: constante
+    valeur: 30
+
   # LONGUEUR DU REEL, une propriete du contenu et non du comportement.
   # A ne pas confondre avec le temps passe dessus, qui en est une fraction.
   # Les reels de niche sont courts : la mediane tombe autour de dix secondes.

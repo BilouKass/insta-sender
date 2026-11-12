@@ -420,6 +420,32 @@ def test_l_anneau_de_story_disparu_ne_change_pas_l_auteur() -> None:
     assert not a_change_de_reel(quitte, revenu, CATALOGUE)
 
 
+ESSAIS = RELEVE.parent / "essai_reel"
+COLLABORATIONS = [
+    ("20261111T161225Z", "001_initiale.jpg"),  # rollergirlvtg and _calipop
+    ("20261111T184153Z", "044_r09_ouvrir_profil_auteur.jpg"),  # dancin_ellie and 2 others
+]
+
+
+@pytest.mark.skipif(not ESSAIS.is_dir(), reason="captures des essais absentes")
+@pytest.mark.parametrize(
+    "nom", ["005_r01_scroller_reel_suivant.jpg", "009_r03_scroller_reel_precedent.jpg"]
+)
+def test_la_legende_sous_un_avatar_a_anneau_n_est_pas_prise_pour_le_pseudo(nom: str) -> None:
+    # 2026-11-12 : sauter le cercle blanc d'un avatar a anneau faisait prendre la
+    # legende de sydneylint (y 1068) pour son pseudo (y 985). Mieux vaut rien.
+    capture = Capture((ESSAIS / "20261111T200944Z" / nom).read_bytes(), 750, 1334, 0.0)
+    pseudo = lire_ecran_reels(capture, CATALOGUE).pseudo
+    assert pseudo is None or pseudo.y1 < 1040
+
+
+@pytest.mark.skipif(not ESSAIS.is_dir(), reason="captures des essais absentes")
+@pytest.mark.parametrize(("essai", "nom"), COLLABORATIONS)
+def test_un_reel_en_collaboration_reste_sans_pseudo(essai: str, nom: str) -> None:
+    capture = Capture((ESSAIS / essai / nom).read_bytes(), 750, 1334, 0.0)
+    assert lire_ecran_reels(capture, CATALOGUE).pseudo is None
+
+
 ESSAI_PLAFOND = RELEVE.parent / "essai_reel" / "20261111T221231Z"
 
 

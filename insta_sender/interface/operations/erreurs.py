@@ -16,6 +16,7 @@ from pydantic import ValidationError
 from insta_sender.configuration.fichiers import ErreurPersistance
 from insta_sender.configuration.journalisation import journal
 from insta_sender.interface.operations.contexte import Contexte
+from insta_sender.persistance.affectations import ErreurAffectation
 from insta_sender.scenario.edition import ErreurEdition
 from insta_sender.scenario.schema import ErreurRegles
 from insta_sender.transport.erreurs import ErreurPlateforme
@@ -37,6 +38,11 @@ STATUT_HTTP: dict[str, int] = {
     "argument": 400,
     "fichier.introuvable": 404,
     "compte.inconnu": 404,
+    # Affectations compte, telephone, pseudo, ajoutees le 2026-11-12.
+    "affectation.invalide": 422,
+    "affectation.existante": 409,
+    "affectation.telephone_plein": 409,
+    "affectation.inconnue": 404,
     "regles.structure": 422,
     "regles.semantique": 422,
     "regles.chemin": 404,
@@ -182,6 +188,8 @@ def traduire_erreur(erreur: BaseException) -> Echec:
         return une_erreur("fichier.introuvable", str(erreur.filename or erreur))
     if isinstance(erreur, NotImplementedError):
         return une_erreur("non_ecrit", str(erreur))
+    if isinstance(erreur, ErreurAffectation):
+        return une_erreur(erreur.code, str(erreur))
     if isinstance(erreur, ValueError):
         return une_erreur("argument", str(erreur))
     if isinstance(erreur, KeyboardInterrupt):

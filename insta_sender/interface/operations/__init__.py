@@ -19,11 +19,17 @@ comme avant.
 - `regles` : validation, schema, lecture, edition, historique ;
 - `parametres` : lecture des parametres et reecriture du `.env` ;
 - `simulation` : la demande de simulation, son controle, son execution ;
-- `comptes` : liste et etat des comptes du depot.
+- `comptes` : liste et etat des comptes du depot ;
+- `affectations` : quel compte vit sur quel telephone, sous quel pseudo.
 """
 
 from __future__ import annotations
 
+from insta_sender.interface.operations.affectations import (
+    affecter_compte,
+    lister_affectations,
+    retirer_affectation,
+)
 from insta_sender.interface.operations.comptes import LigneCompte, etat_compte, lister_comptes
 from insta_sender.interface.operations.contexte import (
     Contexte,
@@ -91,6 +97,7 @@ __all__ = [
     "ResumeRegles",
     "SimulationVerifiee",
     "TexteValide",
+    "affecter_compte",
     "champs_fautifs",
     "construire_contexte",
     "dossier_historique",
@@ -101,6 +108,7 @@ __all__ = [
     "lire_jours",
     "lire_parametres",
     "lire_regles",
+    "lister_affectations",
     "lister_comptes",
     "modifier_parametres",
     "modifier_regles",
@@ -108,6 +116,7 @@ __all__ = [
     "remplacer_texte_regles",
     "restaurer_regles",
     "resumer_regles",
+    "retirer_affectation",
     "reussite",
     "schema_regles",
     "simuler",

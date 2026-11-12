@@ -1,0 +1,53 @@
+"""Les affectations : quel compte vit sur quel telephone, sous quel pseudo.
+
+Ajoute le 2026-11-12 (sessions reelles par compte, etape B2). Les erreurs du registre
+portent deja leur code stable, `affectation.existante` par exemple ; `erreurs` les
+traduit.
+"""
+
+from __future__ import annotations
+
+from datetime import date
+from typing import Any
+
+from insta_sender.interface.operations.contexte import Contexte
+from insta_sender.persistance.affectations import Affectation, RegistreAffectations
+
+FUSEAU_PAR_DEFAUT = "Europe/Paris"
+
+
+def registre_affectations(contexte: Contexte) -> RegistreAffectations:
+    """Le registre que les parametres designent, a cote du depot."""
+    return RegistreAffectations(contexte.parametres.fichier_affectations)
+
+
+def lister_affectations(contexte: Contexte) -> list[dict[str, Any]]:
+    """Toutes les affectations, par telephone puis par compte."""
+    return [a.vers_dict() for a in registre_affectations(contexte).lister()]
+
+
+def affecter_compte(
+    contexte: Contexte,
+    compte: str,
+    telephone: str,
+    pseudo: str,
+    fuseau: str = FUSEAU_PAR_DEFAUT,
+    debut: date | None = None,
+    remplacer: bool = False,
+) -> dict[str, Any]:
+    """Place le compte sur un telephone ; son jour 0 est `debut`, aujourd'hui par defaut.
+
+    Raises:
+        ErreurAffectation: champ impropre, compte ou pseudo deja affecte, telephone plein.
+    """
+    affectation = Affectation(compte, telephone, pseudo, fuseau, debut or date.today())
+    return registre_affectations(contexte).affecter(affectation, remplacer).vers_dict()
+
+
+def retirer_affectation(contexte: Contexte, compte: str) -> dict[str, Any]:
+    """Retire le compte de son telephone ; son etat au depot reste intact.
+
+    Raises:
+        ErreurAffectation: `affectation.inconnue` si le compte n'est affecte nulle part.
+    """
+    return registre_affectations(contexte).retirer(compte).vers_dict()

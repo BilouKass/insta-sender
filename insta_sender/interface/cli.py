@@ -23,6 +23,7 @@ from __future__ import annotations
 import json
 import sys
 from collections.abc import Callable
+from datetime import date
 from pathlib import Path
 from typing import Annotated, Any
 
@@ -63,6 +64,11 @@ application.add_typer(compte_app, name="compte")
 application.add_typer(parametres_app, name="parametres")
 application.add_typer(api_app, name="api")
 application.add_typer(appareil_app, name="appareil")
+affectation_app = typer.Typer(
+    no_args_is_help=True,
+    help="Quel compte vit sur quel telephone, sous quel pseudo Instagram.",
+)
+application.add_typer(affectation_app, name="affectation")
 
 
 def _executer(ctx: typer.Context, commande: Callable[[Contexte], Any]) -> None:
@@ -299,6 +305,65 @@ def compte_etat(
 ) -> None:
     """L'etat complet d'un compte, tel que le depot l'enregistre."""
     _executer(ctx, lambda contexte: operations.etat_compte(contexte, identifiant))
+
+
+# ---------------------------------------------------------------------------
+# affectation
+# ---------------------------------------------------------------------------
+
+
+@affectation_app.command("lister")
+def affectation_lister(ctx: typer.Context) -> None:
+    """Toutes les affectations, par telephone puis par compte."""
+    _executer(ctx, operations.lister_affectations)
+
+
+@affectation_app.command("ajouter")
+def affectation_ajouter(
+    ctx: typer.Context,
+    compte: Annotated[str, typer.Argument(help="identifiant du compte dans le moteur")],
+    telephone: Annotated[
+        str, typer.Option(help="identifiant du telephone chez la plateforme, ph_... chez ALI")
+    ],
+    pseudo: Annotated[str, typer.Option(help="pseudo Instagram, avec ou sans @")],
+    fuseau: Annotated[
+        str, typer.Option(help="fuseau IANA de la journee du compte")
+    ] = "Europe/Paris",
+    debut: Annotated[
+        str | None, typer.Option(help="date du jour 0, AAAA-MM-JJ ; aujourd'hui par defaut")
+    ] = None,
+    remplacer: Annotated[
+        bool, typer.Option(help="remplacer l'affectation du compte s'il en a deja une")
+    ] = False,
+) -> None:
+    """Place un compte sur un telephone : cinq comptes au plus par telephone."""
+
+    def commande(contexte: Contexte) -> Any:
+        jour_0 = _lire_date(debut) if debut is not None else None
+        return operations.affecter_compte(
+            contexte, compte, telephone, pseudo, fuseau, jour_0, remplacer
+        )
+
+    _executer(ctx, commande)
+
+
+@affectation_app.command("retirer")
+def affectation_retirer(
+    ctx: typer.Context,
+    compte: Annotated[str, typer.Argument(help="identifiant du compte dans le moteur")],
+) -> None:
+    """Retire un compte de son telephone ; son etat au depot reste intact."""
+    _executer(ctx, lambda contexte: operations.retirer_affectation(contexte, compte))
+
+
+def _lire_date(texte: str) -> date:
+    """Une date AAAA-MM-JJ, ou une erreur `argument`."""
+    try:
+        return date.fromisoformat(texte)
+    except ValueError:
+        raise operations.ErreurOperation(
+            "argument", f"date impropre : {texte!r} (AAAA-MM-JJ)"
+        ) from None
 
 
 # ---------------------------------------------------------------------------

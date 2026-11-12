@@ -117,6 +117,11 @@ class Parametres(BaseSettings):
         """Le fichier du depot SQLite."""
         return self.dossier_donnees / "insta.sqlite3"
 
+    @property
+    def fichier_affectations(self) -> Path:
+        """Quel compte vit sur quel telephone, sous quel pseudo : a cote du depot."""
+        return self.dossier_donnees / "affectations.json"
+
 
 def fichier_env() -> Path:
     """Le `.env` que `Parametres` lit, et que l'API reecrit en mode local."""

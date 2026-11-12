@@ -460,3 +460,24 @@ def test_l_etag_donne_toujours_la_version_reelle_du_fichier(client: TestClient) 
 
     ecrite = client.patch("/regles", json=lot, headers={"If-Match": version})
     assert ecrite.headers["etag"] == f'"{ecrite.json()["donnees"]["version"]}"' != version
+
+
+def test_affectations(client: TestClient) -> None:
+    assert client.get("/affectations").json()["donnees"] == []
+    corps = {"telephone": "ph_1", "pseudo": "@Ava.Test", "debut": "2026-11-13"}
+    placee = client.put("/affectations/c1", json=corps)
+    assert placee.status_code == 200
+    assert placee.json()["donnees"] == {
+        "compte": "c1",
+        "telephone": "ph_1",
+        "pseudo": "ava.test",
+        "fuseau": "Europe/Paris",
+        "debut": "2026-11-13",
+    }
+    deja = client.put("/affectations/c1", json=corps)
+    assert deja.status_code == 409
+    assert deja.json()["erreurs"][0]["code"] == "affectation.existante"
+    fautive = client.put("/affectations/c2", json={**corps, "pseudo": "x", "fuseau": "Mars/X"})
+    assert fautive.status_code == 422
+    assert client.delete("/affectations/c1").status_code == 200
+    assert client.delete("/affectations/c1").status_code == 404

@@ -10,6 +10,7 @@ from __future__ import annotations
 from fastapi import APIRouter
 
 from insta_sender.interface.routes import (
+    affectations,
     appareils,
     comptes,
     etat,
@@ -22,6 +23,7 @@ ROUTEURS: tuple[APIRouter, ...] = (
     etat.routeur,
     regles.routeur,
     comptes.routeur,
+    affectations.routeur,
     parametres.routeur,
     simulations.routeur,
     appareils.routeur,

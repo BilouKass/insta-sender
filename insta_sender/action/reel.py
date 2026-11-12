@@ -88,6 +88,15 @@ from insta_sender.transport.modeles import Balayage, Capture, Primitive, Tap
 _journal = structlog.get_logger(sous_systeme="action.reel")
 
 INTERRUPTIONS = (ControleRepris, CanalPerdu, AppareilHorsLigne)
+
+ECHECS_A_VIDE_MAX = 3
+"""Autant d'echecs d'affilee de la meme action, pour la meme raison et sans geste, et
+la session s'arrete : rien ne change a l'ecran, chaque essai ne coute qu'une capture
+(essai du 2026-11-12 : 28 « pas de barre d'onglets » de suite)."""
+DEBORDEMENT_MAX_S = 120.0
+"""Une action qui dure plus que sa duree prevue plus ceci arrete la session : le temps
+a saute, l'ordinateur s'est sans doute endormi (essai du 2026-11-12 : un reel
+« regarde » 4 821 s, le reseau absent au reveil)."""
 """Les erreurs apres lesquelles continuer la session n'a plus de sens."""
 
 IssueEtRaison = tuple[IssueAction, str]
@@ -144,6 +153,10 @@ class ExecutantReel:
         pauses. Sans elle, chaque geste vise le point exact du catalogue."""
         self.dernier_geste: Primitive | None = None
         """La primitive jouee par la derniere action, pour le journal de l'appelant."""
+        self._echec_a_vide: tuple[str, str] | None = None
+        """La derniere action echouee sans geste, et sa raison."""
+        self._echecs_a_vide = 0
+        """Combien de fois de suite elle a echoue ainsi."""
         self._actions: dict[str, Callable[[DemandeAction], IssueEtRaison]] = {
             "charger_reel": self._regarder,
             "regarder_reel": self._regarder,
@@ -214,7 +227,37 @@ class ExecutantReel:
             duree_s=round(resultat.duree_s, 3),
             geste=repr(self.dernier_geste) if self.dernier_geste is not None else None,
         )
+        if resultat.duree_s > demande.duree_prevue_s + DEBORDEMENT_MAX_S:
+            raise SessionInterrompue(
+                f"{demande.nom} a dure {resultat.duree_s:.0f} s pour "
+                f"{demande.duree_prevue_s:.0f} prevues : le temps a saute (veille ?)"
+            )
+        self._compter_les_echecs_a_vide(demande, resultat)
         return resultat
+
+    def _compter_les_echecs_a_vide(
+        self, demande: DemandeAction, resultat: ResultatAction
+    ) -> None:
+        """Arrete la session apres `ECHECS_A_VIDE_MAX` echecs identiques sans geste.
+
+        Une action non supportee n'en est pas un : c'est un choix, pas un blocage.
+        """
+        a_vide = (
+            resultat.issue is IssueAction.ECHOUEE
+            and self.dernier_geste is None
+            and resultat.raison != "non supportee"
+        )
+        if not a_vide:
+            self._echec_a_vide, self._echecs_a_vide = None, 0
+            return
+        cle = (demande.nom, resultat.raison)
+        self._echecs_a_vide = self._echecs_a_vide + 1 if cle == self._echec_a_vide else 1
+        self._echec_a_vide = cle
+        if self._echecs_a_vide >= ECHECS_A_VIDE_MAX:
+            raise SessionInterrompue(
+                f"{demande.nom} : {resultat.raison}, {self._echecs_a_vide} fois de suite "
+                "sans geste"
+            )
 
     def attendre(self, secondes: float) -> float:
         """Laisse passer ce temps ; rend le temps mesure, pas le temps demande."""

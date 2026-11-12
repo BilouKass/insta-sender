@@ -304,6 +304,54 @@ def test_la_duree_rendue_est_le_temps_ecoule_pas_la_duree_prevue() -> None:
     assert resultat.duree_s == pytest.approx(0.5)  # la seule pause : la stabilisation
 
 
+def test_trois_echecs_identiques_sans_geste_arretent_la_session() -> None:
+    # Essai du 2026-11-12 : 28 « pas de barre d'onglets » d'affilee, une capture chacun.
+    sans_barre = capture_synthetique(sans_barre=True)
+    appareil = _appareil(sans_barre, sans_barre, sans_barre)
+    executant = _executant(appareil)
+    onglet = DemandeAction("aller_onglet_reels", 0.0)
+    for _ in range(2):
+        assert executant.executer(onglet).raison == "pas de barre d'onglets"
+    with pytest.raises(SessionInterrompue, match="3 fois de suite"):
+        executant.executer(onglet)
+    assert appareil.primitives == []
+
+
+def test_un_succes_entre_deux_echecs_remet_le_compte_a_zero() -> None:
+    sans_barre = capture_synthetique(sans_barre=True)
+    appareil = _appareil(sans_barre, sans_barre, sans_barre, sans_barre)
+    executant = _executant(appareil)
+    onglet = DemandeAction("aller_onglet_reels", 0.0)
+    for _ in range(2):
+        executant.executer(onglet)
+        executant.executer(DemandeAction("regarder_reel", 1.0))
+    assert executant.executer(onglet).issue is IssueAction.ECHOUEE
+
+
+def test_une_action_non_supportee_repetee_n_arrete_pas_la_session() -> None:
+    executant = _executant(_appareil())
+    for _ in range(5):
+        resultat = executant.executer(DemandeAction("sauvegarder_contenu", 0.0))
+        assert resultat.raison == "non supportee"
+
+
+def test_une_attente_qui_deborde_de_loin_arrete_la_session() -> None:
+    # Essai du 2026-11-12 : un reel « regarde » 4 821 s, l'ordinateur s'etait endormi.
+    horloge = Horloge()
+
+    def attendre_et_dormir(secondes: float) -> None:
+        horloge.attendre(secondes + 4800.0)
+
+    executant = ExecutantReel(
+        _appareil(),  # type: ignore[arg-type]
+        CATALOGUE,
+        attendre=attendre_et_dormir,
+        horloge=horloge,
+    )
+    with pytest.raises(SessionInterrompue, match="veille"):
+        executant.executer(DemandeAction("regarder_reel", 7.5))
+
+
 def test_attendre_rend_le_temps_mesure() -> None:
     horloge = Horloge()
     assert _executant(_appareil(), horloge).attendre(3.25) == pytest.approx(3.25)

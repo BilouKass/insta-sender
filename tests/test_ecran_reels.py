@@ -395,6 +395,31 @@ def test_l_anneau_de_story_disparu_ne_change_pas_l_auteur() -> None:
     assert not a_change_de_reel(quitte, revenu, CATALOGUE)
 
 
+ESSAI_PLAFOND = RELEVE.parent / "essai_reel" / "20261111T221231Z"
+
+
+@pytest.mark.skipif(
+    not (ESSAI_PLAFOND.is_dir() and ESSAI_ROUGE_SOMBRE.is_dir()),
+    reason="captures des essais du 2026-11-11 au soir absentes",
+)
+def test_un_pseudo_lu_3_px_plus_bas_reste_le_meme_auteur() -> None:
+    """Essai du 2026-11-11 au soir : revenu sur farming.with.taylor, le haut du pseudo
+    etait lu 3 px plus bas sur l'herbe (968 puis 971) ; cale sur son bord, la signature
+    differait de 13,3 %, au-dessus du seuil. Toleree en hauteur, elle reconnait l'auteur,
+    et separe toujours deux pseudos courts proches (hazey_haley et lilith.moorex)."""
+
+    def lire(dossier: Path, nom: str) -> EcranReels:
+        capture = Capture((dossier / nom).read_bytes(), 750, 1334, 0.0)
+        return lire_ecran_reels(capture, CATALOGUE)
+
+    quitte = lire(ESSAI_PLAFOND, "004_r01_scroller_reel_suivant.jpg")
+    revenu = lire(ESSAI_PLAFOND, "007_r02_scroller_reel_precedent.jpg")
+    assert not a_change_de_reel(quitte, revenu, CATALOGUE)
+    hazey = lire(ESSAI_ROUGE_SOMBRE, "016_r05_scroller_reel_suivant.jpg")
+    lilith = lire(ESSAI_ROUGE_SOMBRE, "020_r06_scroller_reel_precedent.jpg")
+    assert a_change_de_reel(hazey, lilith, CATALOGUE)
+
+
 @pytest.mark.skipif(
     not (RELEVE.parent / "essai_reel" / "20261111T161225Z").is_dir(),
     reason="captures de l'essai des gestes humains absentes",

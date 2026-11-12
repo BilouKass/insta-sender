@@ -156,10 +156,11 @@ class CatalogueReels:
     """Luminosite moyenne de la barre en dessous de laquelle on est sur les Reels."""
     seuil_changement: float = 0.012
     """Part de pixels blancs changes dans la zone de l'auteur pour un reel suivant."""
-    seuil_changement_pseudo: float = 0.13
-    """Part de pixels changes dans la signature du pseudo pour un autre auteur. Releve
-    du 2026-11-11 : meme reel 9,4 % au plus (2,8 % quand l'anneau de story a disparu),
-    reel suivant 18 % au moins."""
+    seuil_changement_pseudo: float = 0.12
+    """Part de pixels changes dans la signature du pseudo pour un autre auteur, au
+    meilleur des glissements de +-3 px en hauteur. Etalonnage du 2026-11-11 sur les
+    paires sures des essais (14 memes reels, 38 autres) : meme reel 9,8 % au plus,
+    autre auteur 14,1 % au moins (hazey_haley contre lilith.moorex)."""
     fenetre_pseudo: Zone = Zone(20, 880, 400, 1130)
     """Ou chercher la ligne du pseudo : elle bouge avec les bandeaux, pas avec la colonne."""
     bord_pseudo: tuple[int, int] = (118, 146)
@@ -283,12 +284,40 @@ def lire_ecran_reels(capture: Capture, catalogue: CatalogueReels) -> EcranReels:
     )
 
 
+_SIGNATURE_LIGNES = 24
+"""La hauteur comparee de la signature du pseudo, en pixels."""
+_SIGNATURE_COLONNES = 140
+"""Sa largeur comparee : 280 px, une colonne sur deux."""
+_SIGNATURE_GLISSEMENT = 3
+"""Le glissement tolere en hauteur : le haut du pseudo se lit a 3 px pres selon le
+fond (968 puis 971 pour farming.with.taylor sur l'herbe, essai du 2026-11-11). Pas de
+glissement en largeur : il rapprocherait deux pseudos courts sous le seuil."""
+
+
 def _signature_pseudo(pixels: np.ndarray, pseudo: Zone | None) -> tuple[bool, ...] | None:
-    """Les pixels blancs du pseudo, cales sur son coin : une forme fixe de 24 x 140."""
+    """Les pixels blancs du pseudo, cales sur son coin : 24 x 140, plus une marge de
+    3 lignes au-dessus et au-dessous pour le glissement."""
     if pseudo is None:
         return None
-    blanc = pixels[pseudo.y0 - 2 : pseudo.y0 + 22, pseudo.x0 - 4 : pseudo.x0 + 276 : 2]
+    marge = _SIGNATURE_GLISSEMENT
+    haut = pseudo.y0 - 2 - marge
+    blanc = pixels[
+        haut : haut + _SIGNATURE_LIGNES + 2 * marge, pseudo.x0 - 4 : pseudo.x0 + 276 : 2
+    ]
     return tuple(bool(v) for v in (blanc.min(axis=2) > 215).ravel())
+
+
+def _difference_de_signature(avant: tuple[bool, ...], apres: tuple[bool, ...]) -> float:
+    """La part de pixels changes entre deux signatures, au meilleur glissement vertical."""
+    marge = _SIGNATURE_GLISSEMENT
+    forme = (_SIGNATURE_LIGNES + 2 * marge, _SIGNATURE_COLONNES)
+    a = np.array(avant, dtype=bool).reshape(forme)
+    b = np.array(apres, dtype=bool).reshape(forme)
+    centre = a[marge : marge + _SIGNATURE_LIGNES]
+    return min(
+        float((centre != b[marge + dy : marge + dy + _SIGNATURE_LIGNES]).mean())
+        for dy in range(-marge, marge + 1)
+    )
 
 
 def _icones_presentes(pixels: np.ndarray, catalogue: CatalogueReels) -> bool:
@@ -475,10 +504,7 @@ def a_change_de_reel(avant: EcranReels, apres: EcranReels, catalogue: CatalogueR
     ce qui trompe une zone fixe. Sinon, la zone de l'auteur calee sur la colonne.
     """
     if avant.signature_pseudo is not None and apres.signature_pseudo is not None:
-        differences = sum(
-            a != b for a, b in zip(avant.signature_pseudo, apres.signature_pseudo, strict=True)
-        )
-        part = differences / max(1, len(avant.signature_pseudo))
+        part = _difference_de_signature(avant.signature_pseudo, apres.signature_pseudo)
         return part > catalogue.seuil_changement_pseudo
     differences = sum(
         a != b for a, b in zip(avant.texte_auteur, apres.texte_auteur, strict=True)

@@ -308,6 +308,49 @@ def compte_etat(
 
 
 # ---------------------------------------------------------------------------
+# organiser
+# ---------------------------------------------------------------------------
+
+
+@application.command("organiser")
+def organiser(
+    ctx: typer.Context,
+    telephone: Annotated[
+        str, typer.Option(help="le telephone dont on joue les comptes, ph_... chez ALI")
+    ],
+    a_blanc: Annotated[
+        bool,
+        typer.Option(
+            "--a-blanc",
+            help="jouer la journee sur une copie, horloge et sessions simulees :"
+            " ni credit, ni ecriture",
+        ),
+    ] = False,
+    depuis: Annotated[
+        str | None,
+        typer.Option(help="a blanc : partir de cette heure, HH:MM, au lieu de maintenant"),
+    ] = None,
+    plafond_credits: Annotated[
+        float, typer.Option(help="credits que le telephone peut depenser par jour")
+    ] = 6000.0,
+    jours: Annotated[int, typer.Option(help="nombre de journees a jouer d'affilee")] = 1,
+) -> None:
+    """Joue la journee des comptes d'un telephone, chaque session a son heure.
+
+    En reel, le processus vit jusqu'a la fin de la journee ; un arret (Ctrl+C) se
+    reprend au lancement suivant, sans rejouer une session.
+    """
+    from insta_sender.interface.operations.organisation import organiser as organiser_operation
+
+    _executer(
+        ctx,
+        lambda contexte: organiser_operation(
+            contexte, telephone, a_blanc, depuis, plafond_credits, jours
+        ),
+    )
+
+
+# ---------------------------------------------------------------------------
 # affectation
 # ---------------------------------------------------------------------------
 

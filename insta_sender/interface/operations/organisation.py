@@ -1,0 +1,306 @@
+"""L'organisateur d'un telephone, en ligne de commande : `insta organiser`.
+
+Ajoute le 2026-11-12 (sessions reelles par compte, etape B4). Deux modes :
+
+- **a blanc** : la journee est jouee sur une copie temporaire du depot et des
+  journaux, avec une horloge simulee et des sessions simulees. Rien n'est ecrit
+  dans les vraies donnees, aucun credit n'est depense : on voit en quelques
+  secondes ce que le telephone ferait aujourd'hui ;
+- **reel** : les sessions sont jouees sur le telephone, a leur heure, par
+  l'executant reel. Le processus vit jusqu'a la fin de la journee (ou des jours
+  demandes). Un arret (Ctrl+C) se reprend au lancement suivant.
+
+Les regles sont reduites aux activites que l'executant reel sait jouer, dans les
+deux modes : la journee a blanc est celle que le telephone jouera. Tant que le
+changement de compte n'est pas ecrit (phase C), le mode reel refuse un telephone
+qui porte plusieurs comptes : on ne jouerait pas forcement le bon.
+"""
+
+from __future__ import annotations
+
+import shutil
+import tempfile
+import time
+from collections.abc import Iterator
+from contextlib import contextmanager
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+from insta_sender.action.reel import ExecutantReel
+from insta_sender.configuration.journalisation import journal
+from insta_sender.geste.configuration_humaine import ConfigGestesHumains, charger_config_gestes
+from insta_sender.interface.appareils import plateforme_depuis
+from insta_sender.interface.operations.affectations import registre_affectations
+from insta_sender.interface.operations.contexte import Contexte
+from insta_sender.interface.operations.erreurs import ErreurOperation
+from insta_sender.orchestration.journee import JourneeOuverte
+from insta_sender.orchestration.main import main_de_session
+from insta_sender.orchestration.organisateur import (
+    BilanTelephone,
+    HorlogeSimulee,
+    PosteSimule,
+    ReglagesOrganisateur,
+    organiser_jour,
+    prochain_minuit,
+    verifier_telephone,
+)
+from insta_sender.perception.ecran_reels import CATALOGUE_REELS_750X1334, lire_ecran_reels
+from insta_sender.persistance.affectations import Affectation
+from insta_sender.persistance.depot import DepotFichiers
+from insta_sender.persistance.journees import RegistreJournees, SessionDuJour
+from insta_sender.scenario.restriction import charger_regles_restreintes
+from insta_sender.scenario.schema import ReglesWarmup
+from insta_sender.transport.appareil import Appareil, session_appareil
+from insta_sender.transport.modeles import Controle
+
+_journal = journal("interface.organisation")
+
+ETIQUETTE = "organisateur"
+"""Le nom sous lequel les sessions sont declarees, lisible par l'equipe au tableau de bord."""
+PLAFOND_PAR_DEFAUT = 6000.0
+"""Credits d'un telephone par jour : le forfait d'un iPhone chez ALI, environ 6000."""
+
+
+class TelephonePasPret(RuntimeError):
+    """Le telephone n'est pas sur un ecran d'ou la session peut partir."""
+
+
+class HorlogeReelle:
+    """L'heure du systeme, et une vraie attente."""
+
+    def maintenant(self) -> datetime:
+        """L'instant present, en UTC."""
+        return datetime.now(UTC)
+
+    def attendre(self, secondes: float) -> None:
+        """Dort."""
+        time.sleep(max(0.0, secondes))
+
+
+class PosteAppareil:
+    """Un vrai telephone : la main du compte, l'executant reel, la session declaree."""
+
+    def __init__(self, appareil: Appareil, config: ConfigGestesHumains) -> None:
+        self._appareil = appareil
+        self._config = config
+        self._catalogue = CATALOGUE_REELS_750X1334
+
+    def occupe(self) -> str | None:
+        """Hors ligne, sans recopie d'ecran, ou tenu par quelqu'un : on ne prend pas la main."""
+        etat = self._appareil.etat()
+        if not etat.en_ligne:
+            return "hors ligne"
+        if not etat.diffuse:
+            return "ne recopie pas son ecran (cast coupe)"
+        if etat.controle in (Controle.PERSONNE, Controle.AUTOMATE):
+            return f"tenu ({etat.controle.value})"
+        return None
+
+    def preparer_compte(self, affectation: Affectation) -> None:
+        """Un seul compte par telephone tant que la phase C n'est pas ecrite : rien a faire."""
+
+    @contextmanager
+    def seance(
+        self, ouverte: JourneeOuverte, session: SessionDuJour
+    ) -> Iterator[ExecutantReel]:
+        """Ouvre le telephone, verifie qu'Instagram montre ses onglets, rend l'executant."""
+        catalogue = self._catalogue
+        main = main_de_session(
+            ouverte.etat,
+            self._config,
+            ouverte.journal.date.isoformat(),
+            session.index,
+            catalogue.largeur,
+            catalogue.hauteur,
+            catalogue.px_par_mm,
+        )
+        executant = ExecutantReel(self._appareil, catalogue, main=main)
+        with session_appareil(self._appareil, ETIQUETTE):
+            ecran = lire_ecran_reels(self._appareil.capture(), catalogue)
+            if not ecran.barre_presente:
+                raise TelephonePasPret(
+                    "pas de barre d'onglets a l'ecran : laisser Instagram ouvert sur un onglet"
+                )
+            try:
+                yield executant
+            finally:
+                if not executant.ramener_aux_reels():
+                    _journal.warning("organisation.pas_ramene", compte=ouverte.journal.compte)
+
+    def credits_du_jour(self) -> float | None:
+        """Les credits du jour selon la plateforme, ou None si elle ne les donne pas."""
+        try:
+            return float(self._appareil.consommation().compteurs.get("credits", 0.0))
+        except Exception:
+            return None
+
+
+def organiser(
+    contexte: Contexte,
+    telephone: str,
+    a_blanc: bool = False,
+    depuis: str | None = None,
+    plafond_credits: float | None = PLAFOND_PAR_DEFAUT,
+    jours: int = 1,
+) -> dict[str, Any]:
+    """Joue la journee des comptes du telephone ; a blanc, sur une copie, en un instant.
+
+    `depuis` (HH:MM, a blanc seulement) fait partir la journee simulee de cette heure,
+    au lieu de maintenant.
+
+    Raises:
+        ErreurOperation: `affectation.inconnue` si le telephone ne porte aucun compte ;
+            `argument` pour une heure ou un nombre de jours impropre ; `non_ecrit` si
+            le mode reel trouve plusieurs comptes sur le telephone.
+    """
+    affectations = registre_affectations(contexte).du_telephone(telephone)
+    if not affectations:
+        raise ErreurOperation(
+            "affectation.inconnue", f"aucun compte affecte au telephone {telephone!r}"
+        )
+    try:
+        verifier_telephone(affectations)
+    except ValueError as erreur:
+        raise ErreurOperation("argument", str(erreur)) from None
+    if jours < 1:
+        raise ErreurOperation("argument", "--jours : au moins 1")
+    regles = charger_regles_restreintes(contexte.parametres.regles)
+    reglages = ReglagesOrganisateur(plafond_credits=plafond_credits)
+    if a_blanc:
+        return _a_blanc(contexte, regles, affectations, reglages, depuis, jours)
+    if depuis is not None:
+        raise ErreurOperation("argument", "--depuis ne sert qu'a blanc")
+    if len(affectations) > 1:
+        raise ErreurOperation(
+            "non_ecrit",
+            f"{len(affectations)} comptes sur {telephone} : le changement de compte n'est"
+            " pas encore ecrit (phase C, conception/changement_de_compte.md)",
+        )
+    return _reel(contexte, regles, affectations, reglages, jours)
+
+
+def _depart(affectation: Affectation, depuis: str | None) -> datetime:
+    """Maintenant, dans le fuseau du telephone, ou aujourd'hui a l'heure `depuis`."""
+    depart = datetime.now(affectation.zone)
+    if depuis is None:
+        return depart
+    try:
+        heure = datetime.strptime(depuis, "%H:%M")
+    except ValueError:
+        raise ErreurOperation("argument", f"--depuis : HH:MM, pas {depuis!r}") from None
+    return depart.replace(hour=heure.hour, minute=heure.minute, second=0, microsecond=0)
+
+
+def _a_blanc(
+    contexte: Contexte,
+    regles: ReglesWarmup,
+    affectations: list[Affectation],
+    reglages: ReglagesOrganisateur,
+    depuis: str | None,
+    jours: int,
+) -> dict[str, Any]:
+    """La journee sur une copie : depot et journaux recopies dans un dossier jetable."""
+    horloge = HorlogeSimulee(_depart(affectations[0], depuis))
+    reelles = RegistreJournees(contexte.parametres.dossier_journees)
+    with tempfile.TemporaryDirectory(prefix="insta_a_blanc_") as dossier:
+        depot = DepotFichiers(Path(dossier) / "comptes")
+        journees = RegistreJournees(Path(dossier) / "journees")
+        for affectation in affectations:
+            etat = contexte.depot.charger(affectation.compte)
+            if etat is not None:
+                depot.enregistrer(etat)
+            source = reelles.dossier / affectation.compte
+            if source.is_dir():
+                shutil.copytree(source, journees.dossier / affectation.compte)
+        poste = PosteSimule(horloge, reglages.credits_par_minute)
+        rendus = []
+        for rang in range(jours):
+            if rang:
+                maintenant = horloge.maintenant()
+                horloge.attendre((prochain_minuit(maintenant) - maintenant).total_seconds())
+                poste.credits = 0.0
+            bilan = organiser_jour(
+                regles, depot, journees, affectations, poste, horloge, reglages
+            )
+            rendus.append(_rendre(bilan, journees, affectations))
+    return {"mode": "a_blanc", "telephone": affectations[0].telephone, "jours": rendus}
+
+
+def _reel(
+    contexte: Contexte,
+    regles: ReglesWarmup,
+    affectations: list[Affectation],
+    reglages: ReglagesOrganisateur,
+    jours: int,
+) -> dict[str, Any]:
+    """Les journees sur le telephone, a l'heure reelle ; la plateforme rouverte chaque jour."""
+    journees = RegistreJournees(contexte.parametres.dossier_journees)
+    config = charger_config_gestes()
+    horloge = HorlogeReelle()
+    parametres = contexte.parametres
+    if reglages.plafond_credits is not None:
+        parametres = parametres.model_copy(
+            update={"aliremote_plafond_credits": reglages.plafond_credits}
+        )
+    rendus = []
+    for rang in range(jours):
+        if rang:
+            maintenant = horloge.maintenant().astimezone(affectations[0].zone)
+            horloge.attendre((prochain_minuit(maintenant) - maintenant).total_seconds())
+        plateforme = plateforme_depuis(parametres)
+        try:
+            poste = PosteAppareil(plateforme.appareil(affectations[0].telephone), config)
+            bilan = organiser_jour(
+                regles, contexte.depot, journees, affectations, poste, horloge, reglages
+            )
+        finally:
+            fermer = getattr(plateforme, "fermer", None)
+            if callable(fermer):
+                fermer()
+        rendus.append(_rendre(bilan, journees, affectations))
+    return {"mode": "reel", "telephone": affectations[0].telephone, "jours": rendus}
+
+
+def _heure(minutes: float | None) -> str | None:
+    if minutes is None:
+        return None
+    total = round(minutes)
+    return f"{total // 60:02d}:{total % 60:02d}"
+
+
+def _rendre(
+    bilan: BilanTelephone, journees: RegistreJournees, affectations: list[Affectation]
+) -> dict[str, Any]:
+    """Le bilan du jour et les sessions de chaque compte, lisibles."""
+    comptes: dict[str, Any] = {}
+    for affectation in affectations:
+        journal_jour = journees.charger(affectation.compte, bilan.jour)
+        comptes[affectation.compte] = (
+            None
+            if journal_jour is None
+            else {
+                "numero": journal_jour.numero,
+                "close": journal_jour.close,
+                "sessions": [
+                    {
+                        "rang": s.index,
+                        "creneau": s.creneau,
+                        "debut": _heure(s.debut_minutes),
+                        "debut_sur_telephone": _heure(s.debut_sur_telephone),
+                        "duree_min": round(s.duree_minutes, 1),
+                        "statut": s.statut,
+                        "detail": s.detail,
+                    }
+                    for s in journal_jour.sessions
+                ],
+            }
+        )
+    return {
+        "jour": bilan.jour.isoformat(),
+        "faites": len(bilan.faites),
+        "manquees": bilan.manquees,
+        "credits_estimes": round(bilan.credits_estimes),
+        "arret": bilan.arret,
+        "comptes": comptes,
+    }

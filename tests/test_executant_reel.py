@@ -687,6 +687,54 @@ def test_la_liste_des_abonnements_s_ouvre_defile_a_gauche_et_se_quitte() -> None
     assert isinstance(retour, Tap) and PROFIL.cible_chevron.contient(retour.x, retour.y)
 
 
+@pytest.mark.parametrize("graine", [1275717564, *range(40)])
+def test_quelle_que_soit_la_main_la_liste_defile_hors_des_follow(graine: int) -> None:
+    # La graine 1275717564 est celle de l'essai du 2026-11-11 : son couloir sortait de
+    # la zone de la liste, et le trait de repli finissait dans la colonne des « Follow ».
+    liste = abonnements_synthetique()
+    appareil = _appareil(profil_synthetique(), liste, liste, liste, profil_synthetique())
+    executant, _ = _humain(appareil, graine=graine)
+    executant.executer(ABONNEMENTS)
+    for primitive in appareil.primitives:
+        if isinstance(primitive, Balayage):
+            for x, y in ((primitive.x1, primitive.y1), (primitive.x2, primitive.y2)):
+                assert PROFIL.zone_liste.contient(x, y)
+                assert not PROFIL.colonne_boutons.contient(x, y)
+
+
+def test_sans_balayage_sur_dans_la_liste_on_ne_defile_pas_et_on_revient() -> None:
+    liste = abonnements_synthetique()
+    appareil = _appareil(profil_synthetique(), liste, liste, profil_synthetique())
+    profil_etroit = replace(PROFIL, zone_liste=Zone(300, 420, 320, 1250))
+    horloge = Horloge()
+    executant = ExecutantReel(
+        appareil,  # type: ignore[arg-type]
+        CATALOGUE,
+        attendre=horloge.attendre,
+        horloge=horloge,
+        main=_main(),
+        profil=profil_etroit,
+    )
+    assert executant.executer(ABONNEMENTS).issue is IssueAction.FAITE
+    assert [type(p) for p in appareil.primitives] == [Tap, Tap]
+
+
+def test_un_geste_impossible_rend_l_action_echouee_sans_rien_toucher() -> None:
+    appareil = _appareil(_reel(A))
+    horloge = Horloge()
+    etroit = replace(CATALOGUE, zone_balayage=Zone(300, 300, 310, 1100))
+    executant = ExecutantReel(
+        appareil,  # type: ignore[arg-type]
+        etroit,
+        attendre=horloge.attendre,
+        horloge=horloge,
+        main=_main(),
+    )
+    resultat = executant.executer(DemandeAction("scroller_reel_suivant", 0.0))
+    assert (resultat.issue, resultat.raison) == (IssueAction.ECHOUEE, "aucun geste sur")
+    assert appareil.primitives == []
+
+
 # -- remise en ordre en fin de session -------------------------------------------
 
 

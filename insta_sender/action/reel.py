@@ -49,7 +49,7 @@ La duree rendue est toujours le temps reellement ecoule, lu sur l'horloge inject
 from __future__ import annotations
 
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 
 import structlog
 
@@ -59,7 +59,7 @@ from insta_sender.action.executant import (
     ResultatAction,
     SessionInterrompue,
 )
-from insta_sender.geste.humain import Cadre, MainHumaine
+from insta_sender.geste.humain import Cadre, GesteImpossible, MainHumaine
 from insta_sender.perception.ecran_profil import (
     CATALOGUE_PROFIL_750X1334,
     CatalogueProfil,
@@ -202,6 +202,9 @@ class ExecutantReel:
             raise SessionInterrompue(raison) from erreur
         except ErreurPlateforme as erreur:
             issue, raison = IssueAction.ECHOUEE, erreur.code
+        except GesteImpossible:
+            # La main n'a trouve aucun geste sur : rien n'est parti, l'action echoue.
+            issue, raison = IssueAction.ECHOUEE, "aucun geste sur"
         resultat = ResultatAction(issue, self._horloge() - debut, raison)
         _journal.info(
             "reel.action",
@@ -455,21 +458,26 @@ class ExecutantReel:
         def sur_le_profil(capture: Capture) -> bool:
             return self._profil_lu(capture).est_profil
 
+        interdites = self._interdites_profil()
         montee = (
             Balayage(375, 1050, 375, 750)
             if self._main is None
-            else self._main.balayer_vers_le_haut(None, zone, self._interdites_profil())
+            else self._main.balayer_vers_le_haut(None, zone, interdites)
         )
-        issue, raison = self._geste(montee, sur_le_profil, "plus sur le profil", relire=True)
+        issue, raison = self._geste(
+            montee, sur_le_profil, "plus sur le profil", relire=True, zones=interdites
+        )
         if issue is IssueAction.ECHOUEE:
             return issue, raison
         self._attendre_le_reste(demande, debut)
         descente = (
             Balayage(375, 750, 375, 1050)
             if self._main is None
-            else self._main.balayer_vers_le_bas(None, zone, self._interdites_profil())
+            else self._main.balayer_vers_le_bas(None, zone, interdites)
         )
-        return self._geste(descente, sur_le_profil, "plus sur le profil", relire=True)
+        return self._geste(
+            descente, sur_le_profil, "plus sur le profil", relire=True, zones=interdites
+        )
 
     def _consulter_abonnements(self, demande: DemandeAction) -> IssueEtRaison:
         """La liste des abonnements : l'ouvrir, la faire defiler cote gauche, revenir."""
@@ -486,22 +494,30 @@ class ExecutantReel:
             lambda capture: self._profil_lu(capture).est_abonnements,
             "liste des abonnements fermee",
             relire=True,
+            zones=self._interdites_profil(),
         )
         if issue is IssueAction.ECHOUEE:
             return issue, raison
         self._empiler("consulter_abonnements", Ecran.ABONNEMENTS)
         # Defiler du cote gauche : la colonne des boutons « Follow » est a droite.
         zone = _cadre(self._profil.zone_liste)
-        defilement = (
-            Balayage(300, 1050, 300, 750)
-            if self._main is None
-            else self._main.balayer_vers_le_haut(None, zone, self._interdites_liste())
-        )
-        self._geste(
-            defilement,
-            lambda capture: self._profil_lu(capture).est_abonnements,
-            "liste des abonnements fermee",
-        )
+        interdites = self._interdites_liste()
+        try:
+            defilement = (
+                Balayage(300, 1050, 300, 750)
+                if self._main is None
+                else self._main.balayer_vers_le_haut(None, zone, interdites)
+            )
+        except GesteImpossible:
+            # Aucun trait sur dans la liste : on la lit sans la faire defiler.
+            defilement = None
+        if defilement is not None:
+            self._geste(
+                defilement,
+                lambda capture: self._profil_lu(capture).est_abonnements,
+                "liste des abonnements fermee",
+                zones=interdites,
+            )
         self._attendre_le_reste(demande, debut)
         for _ in range(2):
             if not self._lire_profil().est_abonnements:
@@ -629,14 +645,16 @@ class ExecutantReel:
         verifier: Callable[[Capture], bool],
         raison_echec: str,
         relire: bool = False,
+        zones: Sequence[Cadre] = (),
     ) -> IssueEtRaison:
         """Joue la primitive puis verifie la post-condition sur une nouvelle capture.
 
         `relire` laisse une seconde chance a un ecran lent a s'afficher : une autre
         pause, une autre capture, jamais un autre geste. Un geste qui toucherait une
-        zone interdite (le bouton AssistiveTouch) ne part pas.
+        zone interdite ne part pas : celles du catalogue (le bouton AssistiveTouch), et
+        `zones`, celles de l'ecran (les « Follow » d'un profil ou d'une liste).
         """
-        if self._interdit(primitive):
+        if self._interdit(primitive, zones):
             return IssueAction.ECHOUEE, "geste dans une zone interdite"
         self.dernier_geste = primitive
         try:
@@ -663,15 +681,17 @@ class ExecutantReel:
     def _interdites(self) -> tuple[Cadre, ...]:
         return tuple(_cadre(zone) for zone in self._catalogue.zones_interdites)
 
-    def _interdit(self, primitive: Primitive) -> bool:
-        """Vrai si la primitive toucherait une zone interdite du catalogue."""
+    def _interdit(self, primitive: Primitive, zones: Sequence[Cadre] = ()) -> bool:
+        """Vrai si la primitive toucherait une zone interdite du catalogue ou de `zones`."""
         if isinstance(primitive, Tap):
             points = [(primitive.x, primitive.y)]
         elif isinstance(primitive, Balayage):
             points = [(primitive.x1, primitive.y1), (primitive.x2, primitive.y2)]
         else:
             points = []
-        return any(self._catalogue.interdit(x, y) for x, y in points)
+        return any(self._catalogue.interdit(x, y) for x, y in points) or any(
+            x0 <= x < x1 and y0 <= y < y1 for x0, y0, x1, y1 in zones for x, y in points
+        )
 
     def _trancher_le_doute(self, verifier: Callable[[Capture], bool]) -> IssueEtRaison:
         """Le geste est parti sans reponse : l'ecran dit s'il a agi, sinon c'est incertain."""

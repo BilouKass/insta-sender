@@ -14,8 +14,11 @@ passe par `Aleatoire`, derive de la graine du compte (`derive("geste")`), si bie
 que la meme graine rejoue les memes gestes.
 
 Ce qu'un tirage ne fait jamais : sortir de sa cible, toucher une zone interdite
-(le bouton AssistiveTouch), repeter une primitive des derniers gestes. Un tirage
-refuse est recommence ; au-dela de `tap.tirages_max`, on vise le point le plus sur.
+(le bouton AssistiveTouch, les « Follow »), repeter une primitive des derniers
+gestes. Un tirage refuse est recommence ; au-dela de `tap.tirages_max`, un repli :
+le centre de la cible pour un tap, le trait du style ramene dans la zone pour un
+balayage. Le repli passe les memes controles ; s'il echoue aussi, `GesteImpossible`,
+et aucun geste ne part.
 """
 
 from __future__ import annotations
@@ -33,6 +36,26 @@ from insta_sender.transport.modeles import Balayage, Tap
 
 Cadre = tuple[int, int, int, int]
 """Un rectangle en pixels de capture, `x0, y0, x1, y1`, bornes hautes exclues."""
+
+_PAS_REPLI_PX = 3
+"""Le pas des decalages essayes pour placer le trait de repli."""
+_PORTEE_REPLI_PX = 60
+"""Le plus grand decalage essaye, de chaque cote, en pixels."""
+_DECALAGES_REPLI: tuple[tuple[int, int], ...] = tuple(
+    sorted(
+        (
+            (dx, dy)
+            for dx in range(-_PORTEE_REPLI_PX, _PORTEE_REPLI_PX + 1, _PAS_REPLI_PX)
+            for dy in range(-_PORTEE_REPLI_PX, _PORTEE_REPLI_PX + 1, _PAS_REPLI_PX)
+        ),
+        key=lambda d: (abs(d[0]) + abs(d[1]), d),
+    )
+)
+"""Les decalages du trait de repli, du plus proche au plus lointain."""
+
+
+class GesteImpossible(Exception):
+    """Aucun geste sur : la cible ou la zone ne laisse aucune place hors des interdits."""
 
 
 @dataclass(frozen=True)
@@ -140,6 +163,10 @@ class MainHumaine:
                 self._recents.append(tap)
                 return tap
         repli = Tap(round(centre_x), round(centre_y))
+        if not _dans(cible, repli.x, repli.y) or any(
+            _dans(zone, repli.x, repli.y) for zone in interdites
+        ):
+            raise GesteImpossible(f"aucun tap sur dans la cible {cible}")
         self._recents.append(repli)
         return repli
 
@@ -205,9 +232,29 @@ class MainHumaine:
                 self._etat_balayage = etat
                 self._recents.append(balayage)
                 return balayage
-        repli = self._tracer(np.zeros(4), multiplicateur, inverse)
+        trait = self._tracer(np.zeros(4), multiplicateur, inverse)
+        repli = self._replier(trait, zone, interdites)
         self._recents.append(repli)
         return repli
+
+    def _replier(self, trait: Balayage, zone: Cadre, interdites: Sequence[Cadre]) -> Balayage:
+        """Le trait du style, ramene dans la zone, puis decale pas a pas jusqu'a passer
+        les memes controles qu'un tirage : dans la zone, hors des zones interdites, pas
+        rejoue. Le couloir d'un compte peut deborder d'une zone etroite (la liste des
+        abonnements, essai du 2026-11-11) : le repli ne part jamais sans controle.
+        """
+        x0, y0, x1, y1 = zone
+        xs, ys = (trait.x1, trait.x2), (trait.y1, trait.y2)
+        if max(xs) - min(xs) >= x1 - x0 or max(ys) - min(ys) >= y1 - y0:
+            raise GesteImpossible(f"aucun balayage ne tient dans la zone {zone}")
+        rentre_x = max(0, x0 - min(xs)) - max(0, max(xs) - (x1 - 1))
+        rentre_y = max(0, y0 - min(ys)) - max(0, max(ys) - (y1 - 1))
+        for dx, dy in _DECALAGES_REPLI:
+            ox, oy = rentre_x + dx, rentre_y + dy
+            candidat = Balayage(trait.x1 + ox, trait.y1 + oy, trait.x2 + ox, trait.y2 + oy)
+            if self._admissible(candidat, zone, interdites):
+                return candidat
+        raise GesteImpossible(f"aucun balayage sur dans la zone {zone}")
 
     def _tracer(self, etat: np.ndarray, multiplicateur: float, inverse: bool) -> Balayage:
         px = self._px_par_mm

@@ -20,7 +20,13 @@ from insta_sender.geste.configuration_humaine import (
     ConfigGestesHumains,
     charger_config_gestes,
 )
-from insta_sender.geste.humain import Cadre, MainHumaine, StyleMoteur, tirer_style
+from insta_sender.geste.humain import (
+    Cadre,
+    GesteImpossible,
+    MainHumaine,
+    StyleMoteur,
+    tirer_style,
+)
 from insta_sender.transport.modeles import Balayage, Tap
 
 LARGEUR, HAUTEUR, PX_PAR_MM = 750, 1334, 326 / 25.4
@@ -257,6 +263,46 @@ def test_un_balayage_reste_dans_sa_zone_et_hors_des_zones_interdites(
             for x, y in ((b.x1, b.y1), (b.x2, b.y2)):
                 assert 60 <= x < 640 and 300 <= y < 1120
                 assert not (0 <= x < 130 and 735 <= y < 865)
+
+
+def test_un_couloir_hors_de_la_zone_donne_quand_meme_un_balayage_sur(
+    config: ConfigGestesHumains,
+) -> None:
+    # Essai du 2026-11-11 : le couloir du compte (x 481) depasse la zone de la liste
+    # des abonnements (x < 470) ; le repli partait sans controle, dans les « Follow ».
+    zone: Cadre = (110, 420, 470, 1250)
+    follow: Cadre = (520, 240, 726, 1334)
+    assistive: Cadre = (0, 735, 130, 865)
+    main = _main(config, 2, _style(depart_x=0.641, depart_y=0.676, angle_degres=8.549))
+    traits = [main.balayer_vers_le_haut(None, zone, (follow, assistive)) for _ in range(60)]
+    traits += [main.balayer_vers_le_bas(None, zone, (follow, assistive)) for _ in range(60)]
+    for b in traits:
+        for x, y in ((b.x1, b.y1), (b.x2, b.y2)):
+            assert 110 <= x < 470 and 420 <= y < 1250
+            assert not (520 <= x < 726 and 240 <= y < 1334)
+            assert not (0 <= x < 130 and 735 <= y < 865)
+    # Meme en repli, la main ne rejoue pas un trait de ses derniers gestes.
+    fenetre = config.anti_rejeu.fenetre
+    for rang, trait in enumerate(traits):
+        assert trait not in traits[max(0, rang - fenetre) : rang]
+
+
+def test_sans_place_pour_un_balayage_sur_aucun_geste_n_est_rendu(
+    config: ConfigGestesHumains,
+) -> None:
+    main = _main(config, 2)
+    with pytest.raises(GesteImpossible):
+        main.balayer_vers_le_haut(None, (300, 400, 330, 1200))  # 30 px de large
+    with pytest.raises(GesteImpossible):
+        main.balayer_vers_le_haut(None, (0, 0, LARGEUR, HAUTEUR), ((0, 0, LARGEUR, HAUTEUR),))
+
+
+def test_un_tap_dont_la_cible_est_toute_interdite_n_est_pas_rendu(
+    config: ConfigGestesHumains,
+) -> None:
+    main = _main(config, 2)
+    with pytest.raises(GesteImpossible):
+        main.taper((600, 400, 700, 500), ((590, 390, 710, 510),))
 
 
 def test_un_balayage_vers_le_bas_repasse_le_trait_du_compte_a_l_envers(

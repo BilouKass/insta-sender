@@ -60,6 +60,11 @@ from insta_sender.action.executant import (
     SessionInterrompue,
 )
 from insta_sender.geste.humain import Cadre, GesteImpossible, MainHumaine
+from insta_sender.perception.ecran_feuille import (
+    CATALOGUE_FEUILLE_750X1334,
+    CatalogueFeuille,
+    lire_ecran_feuille,
+)
 from insta_sender.perception.ecran_profil import (
     CATALOGUE_PROFIL_750X1334,
     CatalogueProfil,
@@ -93,6 +98,9 @@ ECHECS_A_VIDE_MAX = 3
 """Autant d'echecs d'affilee de la meme action, pour la meme raison et sans geste, et
 la session s'arrete : rien ne change a l'ecran, chaque essai ne coute qu'une capture
 (essai du 2026-11-12 : 28 « pas de barre d'onglets » de suite)."""
+RETABLISSEMENTS_MAX = 3
+"""Autant d'ecrans inattendus refermes par session (une feuille, un autre onglet) ;
+au-dela, la session s'arrete : quelque chose ouvre ces ecrans, une personne regarde."""
 DEBORDEMENT_MAX_S = 120.0
 """Une action qui dure plus que sa duree prevue plus ceci arrete la session : le temps
 a saute, l'ordinateur s'est sans doute endormi (essai du 2026-11-12 : un reel
@@ -131,10 +139,14 @@ class ExecutantReel:
         stabilisation_s: float = 0.5,
         main: MainHumaine | None = None,
         profil: CatalogueProfil = CATALOGUE_PROFIL_750X1334,
+        feuille: CatalogueFeuille = CATALOGUE_FEUILLE_750X1334,
     ) -> None:
         self._appareil = appareil
         self._catalogue = catalogue
         self._profil = profil
+        self._feuille = feuille
+        self._retablissements_restants = RETABLISSEMENTS_MAX
+        """Les ecrans inattendus que cette session peut encore refermer."""
         self._navigation = charger_catalogue()
         self._pile = PileEcrans(self._navigation, Ecran.REELS_ONGLET)
         """Ou l'executant croit etre : une croyance, que la perception confirme."""
@@ -419,12 +431,15 @@ class ExecutantReel:
                     self._pile = PileEcrans(self._navigation, Ecran.REELS_ONGLET)
                     return True
                 profil = self._profil_lu(capture)
+                geste: Primitive | None
                 if profil.est_visionneuse:
-                    geste: Primitive = Balayage(375, 450, 375, 1000)
+                    geste = Balayage(375, 450, 375, 1000)
                 elif profil.est_profil or profil.est_abonnements:
                     cible = self._profil.cible_chevron
                     geste = Tap((cible.x0 + cible.x1) // 2, (cible.y0 + cible.y1) // 2)
                 else:
+                    geste = self._geste_de_retablissement(capture)
+                if geste is None:
                     return False
                 self.dernier_geste = geste
                 self._appareil.executer(geste)
@@ -759,8 +774,60 @@ class ExecutantReel:
         return self._reels(self._appareil.capture())
 
     def _lire_sur_les_reels(self) -> EcranReels:
-        """L'ecran avant un geste ; s'il n'est pas celui des Reels, la session s'arrete."""
-        ecran = self._lire()
+        """L'ecran avant un geste ; s'il n'est pas celui des Reels, la session s'arrete.
+
+        Sauf devant un ecran inattendu que l'on sait refermer (une feuille, un autre
+        onglet), dans la limite de `RETABLISSEMENTS_MAX` par session.
+        """
+        capture = self._appareil.capture()
+        ecran = self._reels(capture)
+        if not ecran.est_reels and self._retablir(capture):
+            ecran = self._lire()
         if not ecran.est_reels:
             raise SessionInterrompue("ecran inattendu : pas sur les Reels, aucun geste joue")
         return ecran
+
+    def _geste_de_retablissement(self, capture: Capture) -> Primitive | None:
+        """Le geste qui referme l'ecran inattendu de la capture, ou None s'il est inconnu.
+
+        Releve du 2026-11-12 : une demi-feuille se ferme par un tap sur la video au-dessus
+        d'elle, une feuille pleine par un long balayage parti de son contenu, un autre
+        onglet (Messages, l'accueil) par l'onglet Reels. Jamais de geste dans une
+        feuille : contacts, emojis et options y enverraient quelque chose.
+        """
+        feuille = lire_ecran_feuille(capture, self._feuille, self._catalogue)
+        zone = feuille.zone_au_dessus
+        if zone is not None:
+            if self._main is None:
+                return Tap((zone.x0 + zone.x1) // 2, (zone.y0 + zone.y1) // 2)
+            return self._main.taper(_cadre(zone), self._interdites())
+        if feuille.est_pleine:
+            return Balayage(*self._feuille.balayage_pleine)
+        if feuille.est_feuille:
+            return None  # une demi-feuille sans place au-dessus : on ne sait pas
+        if self._reels(capture).barre_presente:
+            cible = self._catalogue.cible_onglet_reels
+            if self._main is None:
+                return Tap((cible.x0 + cible.x1) // 2, (cible.y0 + cible.y1) // 2)
+            return self._main.taper(_cadre(cible), self._interdites())
+        return None
+
+    def _retablir(self, capture: Capture) -> bool:
+        """Referme l'ecran inattendu de la capture ; vrai si l'on est revenu aux Reels."""
+        if self._retablissements_restants <= 0:
+            return False
+        geste = self._geste_de_retablissement(capture)
+        if geste is None:
+            return False
+        self._retablissements_restants -= 1
+        issue, _ = self._geste(
+            geste,
+            self._sur_reels(lambda ecran: ecran.est_reels),
+            "toujours hors des Reels",
+            relire=True,
+        )
+        if issue is IssueAction.ECHOUEE:
+            return False
+        _journal.info("reel.retablissement", geste=repr(geste))
+        self._pile = PileEcrans(self._navigation, Ecran.REELS_ONGLET)
+        return True

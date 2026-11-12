@@ -16,6 +16,7 @@ from insta_sender.action.reel import ExecutantReel, vitesse_du_detail
 from insta_sender.comportement.aleatoire import Aleatoire
 from insta_sender.geste.configuration_humaine import charger_config_gestes
 from insta_sender.geste.humain import MainHumaine, tirer_style
+from insta_sender.perception.ecran_feuille import CATALOGUE_FEUILLE_750X1334, lire_ecran_feuille
 from insta_sender.perception.ecran_profil import CATALOGUE_PROFIL_750X1334
 from insta_sender.perception.ecran_reels import CatalogueReels, Zone
 from insta_sender.perception.ecrans import Ecran
@@ -27,6 +28,7 @@ from insta_sender.transport.erreurs import (
 from insta_sender.transport.modeles import Accuse, Balayage, Capture, Primitive, Tap
 from insta_sender.transport.profils import CAPACITES_ALIREMOTE, MODELE_COUT_ALIREMOTE
 from insta_sender.transport.rejeu import AppareilRejeu
+from tests.test_ecran_feuille import demi_feuille_synthetique, feuille_pleine_synthetique
 from tests.test_ecran_profil import (
     abonnements_synthetique,
     accueil_synthetique,
@@ -102,7 +104,8 @@ def test_un_like_que_l_ecran_ne_montre_pas_est_un_echec() -> None:
 
 
 def test_hors_des_reels_la_session_s_arrete_sans_geste() -> None:
-    appareil = _appareil(capture_synthetique(barre_sombre=False))
+    # Un ecran que l'on ne sait pas refermer ; un autre onglet, lui, se quitte.
+    appareil = _appareil(_ecran_inconnu())
     with pytest.raises(SessionInterrompue, match="pas sur les Reels"):
         _executant(appareil).executer(AIMER)
     assert appareil.primitives == []
@@ -188,7 +191,7 @@ def test_un_defilement_qui_revient_sur_le_meme_reel_est_un_echec() -> None:
 
 
 def test_hors_des_reels_on_ne_balaie_pas() -> None:
-    appareil = _appareil(capture_synthetique(barre_sombre=False))
+    appareil = _appareil(_ecran_inconnu())
     with pytest.raises(SessionInterrompue):
         _executant(appareil).executer(DEFILER)
     assert appareil.primitives == []
@@ -818,6 +821,54 @@ def test_devant_un_ecran_inconnu_la_remise_en_ordre_ne_touche_rien() -> None:
     appareil = _appareil(_ecran_inconnu())
     assert not _executant(appareil).ramener_aux_reels()
     assert appareil.primitives == []
+
+
+def test_la_remise_en_ordre_ferme_une_demi_feuille_par_un_tap_au_dessus() -> None:
+    # Releve du 2026-11-12 : un balayage depuis la poignee finissait sur un contact.
+    appareil = _appareil(demi_feuille_synthetique(432), _reel(A))
+    executant, _ = _humain(appareil)
+    assert executant.ramener_aux_reels()
+    (tap,) = appareil.primitives
+    zone = lire_ecran_feuille(demi_feuille_synthetique(432)).zone_au_dessus
+    assert isinstance(tap, Tap) and zone is not None and zone.contient(tap.x, tap.y)
+
+
+def test_la_remise_en_ordre_ferme_une_feuille_pleine_par_son_contenu() -> None:
+    appareil = _appareil(feuille_pleine_synthetique(), _reel(A))
+    assert _executant(appareil).ramener_aux_reels()
+    (balayage,) = appareil.primitives
+    assert isinstance(balayage, Balayage)
+    # Jamais depuis le bord haut : le Centre de notifications s'ouvrirait.
+    assert balayage.y1 >= CATALOGUE_FEUILLE_750X1334.haut_sur and balayage.y2 > balayage.y1
+
+
+def test_la_remise_en_ordre_quitte_un_autre_onglet_par_l_onglet_reels() -> None:
+    # Messages, l'accueil d'Instagram : la barre est la, claire, mais pas les Reels.
+    appareil = _appareil(capture_synthetique(barre_sombre=False), _reel(A))
+    assert _executant(appareil).ramener_aux_reels()
+    (tap,) = appareil.primitives
+    assert isinstance(tap, Tap) and CATALOGUE.cible_onglet_reels.contient(tap.x, tap.y)
+
+
+def test_une_feuille_ouverte_avant_un_geste_est_fermee_puis_le_geste_part() -> None:
+    appareil = _appareil(demi_feuille_synthetique(), _reel(A), _reel(A), _reel(B))
+    executant, _ = _humain(appareil)
+    resultat = executant.executer(DemandeAction("scroller_reel_suivant", 0.0))
+    assert resultat.issue is IssueAction.FAITE
+    fermeture, defilement = appareil.primitives
+    assert isinstance(fermeture, Tap) and isinstance(defilement, Balayage)
+
+
+def test_au_dela_de_trois_retablissements_la_session_s_arrete() -> None:
+    tour = (demi_feuille_synthetique(), _reel(A), _reel(A), _reel(B))
+    appareil = _appareil(*tour, *tour, *tour, demi_feuille_synthetique())
+    executant, _ = _humain(appareil)
+    suivant = DemandeAction("scroller_reel_suivant", 0.0)
+    for _ in range(3):
+        assert executant.executer(suivant).issue is IssueAction.FAITE
+    with pytest.raises(SessionInterrompue):
+        executant.executer(suivant)
+    assert len(appareil.primitives) == 6
 
 
 def test_sur_l_ecran_d_accueil_la_remise_en_ordre_ne_touche_rien() -> None:

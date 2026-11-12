@@ -62,6 +62,12 @@ class CatalogueProfil:
     de story la cache."""
     part_bleue_etat: float = 0.4
     """Releve : 0,81 a 0,85 sur tous les ecrans, 0 dans la visionneuse de story."""
+    bande_progression: tuple[int, int] = (12, 25)
+    """Les lignes ou chercher la barre de progression des stories (y 19 a 20 releves)."""
+    part_progression: float = 0.6
+    """La part de la largeur ou une ligne se detache de ses voisines a 5 px. Releve du
+    2026-11-12 sur 328 captures : 0,85 a 1,0 dans la visionneuse, 0,32 au plus partout
+    ailleurs, accueil et Spotlight compris (le texte de la barre d'etat, plus bas)."""
     centres_pastilles: tuple[int, ...] = (92, 255, 420, 585)
     """Le x du centre des pastilles a la une, de gauche a droite."""
     hauteurs_pastilles: tuple[int, int] = (560, 1100)
@@ -99,7 +105,9 @@ class EcranProfil:
     """La liste des abonnements d'un compte : meme en-tete qu'un profil, mais une
     colonne de boutons bleus « Follow » a droite, jamais touchee."""
     est_visionneuse: bool = False
-    """La visionneuse de story : pas de barre d'etat bleue, pas de barre d'onglets."""
+    """La visionneuse de story : sa barre de progression en haut, ni barre d'etat bleue
+    ni barre d'onglets. L'absence de barre bleue seule ne suffit pas : l'ecran d'accueil
+    d'iOS n'en a pas non plus (essai du 2026-11-12)."""
     pastilles: tuple[Zone, ...] = ()
     """Les cibles de tap des pastilles a la une trouvees, de gauche a droite."""
 
@@ -137,9 +145,23 @@ def lire_ecran_profil(
             not en_tete_de_profil
             and not ecran_reels.barre_presente
             and _part_bleue(pixels, catalogue.bande_etat) < catalogue.part_bleue_etat
+            and _barre_de_progression(pixels, catalogue) >= catalogue.part_progression
         ),
         pastilles=_pastilles(pixels, catalogue) if est_profil else (),
     )
+
+
+def _barre_de_progression(pixels: np.ndarray, catalogue: CatalogueProfil) -> float:
+    """La meilleure part de largeur ou une ligne du haut est plus claire que ses
+    voisines a 5 px : la barre de progression d'une story, vue ou a voir."""
+    luminosite = pixels.astype(float).mean(axis=2)
+    haut, bas = catalogue.bande_progression
+    largeur = slice(24, pixels.shape[1] - 24)
+    meilleure = 0.0
+    for y in range(haut, bas):
+        voisines = (luminosite[y - 5, largeur] + luminosite[y + 5, largeur]) / 2
+        meilleure = max(meilleure, float((luminosite[y, largeur] - voisines >= 12).mean()))
+    return meilleure
 
 
 def _part_bleue(pixels: np.ndarray, zone: Zone) -> float:

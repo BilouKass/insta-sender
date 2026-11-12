@@ -29,6 +29,7 @@ from insta_sender.transport.profils import CAPACITES_ALIREMOTE, MODELE_COUT_ALIR
 from insta_sender.transport.rejeu import AppareilRejeu
 from tests.test_ecran_profil import (
     abonnements_synthetique,
+    accueil_synthetique,
     profil_a_la_une,
     profil_synthetique,
     visionneuse_synthetique,
@@ -767,5 +768,12 @@ def _ecran_inconnu() -> Capture:
 
 def test_devant_un_ecran_inconnu_la_remise_en_ordre_ne_touche_rien() -> None:
     appareil = _appareil(_ecran_inconnu())
+    assert not _executant(appareil).ramener_aux_reels()
+    assert appareil.primitives == []
+
+
+def test_sur_l_ecran_d_accueil_la_remise_en_ordre_ne_touche_rien() -> None:
+    # Essai du 2026-11-12 : l'accueil lu comme une story, quatre balayages, Spotlight.
+    appareil = _appareil(accueil_synthetique(), accueil_synthetique())
     assert not _executant(appareil).ramener_aux_reels()
     assert appareil.primitives == []

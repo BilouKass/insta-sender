@@ -57,9 +57,26 @@ def profil_a_la_une() -> Capture:
 
 
 def visionneuse_synthetique() -> Capture:
-    """Une story ouverte : une photo plein ecran, sans barre d'etat ni d'onglets."""
+    """Une story ouverte : une photo plein ecran, sans barre d'etat ni d'onglets, et
+    en haut la barre de progression, blanche pour ce qui est vu, grise pour le reste."""
     image = Image.new("RGB", (750, 1334), (90, 85, 95))
-    ImageDraw.Draw(image).rectangle((20, 14, 300, 18), fill=(240, 240, 240))
+    dessin = ImageDraw.Draw(image)
+    dessin.rectangle((20, 17, 300, 19), fill=(240, 240, 240))
+    dessin.rectangle((301, 17, 730, 19), fill=(170, 170, 170))
+    return _jpeg(image)
+
+
+def accueil_synthetique() -> Capture:
+    """L'ecran d'accueil d'iOS : un fond sombre, la barre d'etat en texte blanc, des
+    icones ; ni barre bleue, ni barre de progression, ni barre d'onglets."""
+    image = Image.new("RGB", (750, 1334), (20, 30, 50))
+    dessin = ImageDraw.Draw(image)
+    for x in (14, 60, 330, 640, 690):  # « orange 4G », l'heure, la batterie
+        dessin.rectangle((x, 12, x + 30, 30), fill=(245, 245, 245))
+    for ligne in range(6):
+        for colonne in range(4):
+            x, y = 60 + 172 * colonne, 60 + 172 * ligne
+            dessin.rectangle((x, y, x + 116, y + 116), fill=(200, 120, 60))
     return _jpeg(image)
 
 
@@ -79,6 +96,23 @@ def test_les_ecrans_synthetiques_du_profil_se_lisent() -> None:
     assert lire_ecran_profil(visionneuse_synthetique()).est_visionneuse
     liste = lire_ecran_profil(abonnements_synthetique())
     assert liste.est_abonnements and not liste.est_profil
+
+
+def test_l_ecran_d_accueil_n_est_pas_une_visionneuse() -> None:
+    # Essai du 2026-11-12 : Instagram ferme, l'accueil n'a pas de barre bleue ; lu
+    # visionneuse a ce seul signe, il a pris quatre balayages et ouvert Spotlight.
+    ecran = lire_ecran_profil(accueil_synthetique())
+    assert not (ecran.est_visionneuse or ecran.est_profil or ecran.est_abonnements)
+
+
+ESSAI_ACCUEIL = RELEVE / "essai_reel" / "20261112T085611Z"
+
+
+@pytest.mark.skipif(not ESSAI_ACCUEIL.is_dir(), reason="captures du 2026-11-12 absentes")
+@pytest.mark.parametrize("nom", ["001_initiale.jpg", "005_remise_en_ordre.jpg"])
+def test_l_accueil_et_spotlight_reels_ne_sont_pas_une_visionneuse(nom: str) -> None:
+    capture = Capture((ESSAI_ACCUEIL / nom).read_bytes(), 750, 1334, 0.0)
+    assert not lire_ecran_profil(capture).est_visionneuse
 
 
 def test_un_profil_se_reconnait() -> None:

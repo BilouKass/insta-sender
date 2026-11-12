@@ -435,7 +435,10 @@ def _style_lisible(style: StyleMoteur) -> dict[str, Any]:
 
 
 def regles_reels_seuls(
-    chemin: Path, numero: int, provoquer: Sequence[str] = ()
+    chemin: Path,
+    numero: int,
+    provoquer: Sequence[str] = (),
+    probabilite: float = PROBABILITE_PROVOQUEE,
 ) -> tuple[ReglesWarmup, JourEffectif]:
     """Les regles du fichier au jour `numero`, l'enchainement du plan reduit aux Reels.
 
@@ -443,9 +446,9 @@ def regles_reels_seuls(
     sont ceux du fichier. Une session y enchaine `parcourir_reels`, qui retape
     l'onglet a chaque tour, comme le fait un humain. `provoquer` remplace, pour
     l'essai seulement, la probabilite de visiter un profil (`profil`) ou de remonter
-    au reel precedent (`retour`) par une constante, pour que quelques minutes
-    suffisent a exercer ces chemins ; leurs gardes et capacites restent celles du
-    fichier.
+    au reel precedent (`retour`) par la constante `probabilite`, pour que quelques
+    minutes suffisent a exercer ces chemins ; 1,0 les force a chaque occasion. Leurs
+    gardes et capacites restent celles du fichier.
 
     Raises:
         ValueError: si le jour demande est un jour de repos.
@@ -465,7 +468,7 @@ def regles_reels_seuls(
         modele = PROVOCATIONS[chemin_provoque]
         donnees["modeles_probabilite"][modele] = {
             "type": "constante",
-            "valeur": PROBABILITE_PROVOQUEE,
+            "valeur": probabilite,
         }
     reduites = regles_depuis_donnees(donnees)
     return reduites, _jour(reduites, numero)
@@ -669,7 +672,15 @@ def analyser(argv: list[str] | None) -> argparse.Namespace:
         choices=sorted(PROVOCATIONS),
         help="chemins a provoquer a l'essai : profil (visite), retour (reel precedent)",
     )
+    analyseur.add_argument(
+        "--probabilite-provoquee",
+        type=float,
+        default=PROBABILITE_PROVOQUEE,
+        help="probabilite des chemins provoques, de 0 a 1 ; 1 les force a chaque occasion",
+    )
     arguments = analyseur.parse_args(argv)
+    if not 0.0 <= arguments.probabilite_provoquee <= 1.0:
+        analyseur.error("--probabilite-provoquee va de 0 a 1")
     if not arguments.rejeu and not arguments.appareil:
         analyseur.error("--appareil est obligatoire, sauf avec --rejeu")
     if arguments.reels < 1 or arguments.aimer < 0:
@@ -757,8 +768,14 @@ def principal(argv: list[str] | None = None) -> int:
     jour: JourEffectif | None = None
     if arguments.moteur:
         # Lues avant toute prise de main : des regles fautives ne coutent aucun credit.
-        regles, jour = regles_reels_seuls(arguments.regles, arguments.jour, arguments.provoquer)
+        regles, jour = regles_reels_seuls(
+            arguments.regles,
+            arguments.jour,
+            arguments.provoquer,
+            arguments.probabilite_provoquee,
+        )
         journal["provoquer"] = list(arguments.provoquer)
+        journal["probabilite_provoquee"] = arguments.probabilite_provoquee
         journal["moteur"] = {
             "jour": jour.jour,
             "plan": jour.plan_journee,

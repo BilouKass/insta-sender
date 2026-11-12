@@ -157,6 +157,40 @@ def test_provoquer_exerce_la_remontee_et_le_profil(tmp_path: Path) -> None:
     assert all(e["geste"] == "" for e in profils)
 
 
+def test_la_probabilite_provoquee_se_regle() -> None:
+    # Pour valider un chemin precis sans attendre le tirage : 1,0 le force.
+    outil = _outil()
+    regles, _ = outil.regles_reels_seuls(outil.REGLES, 7, ["stories", "abonnements"], 1.0)
+    for nom in ("p_regarder_stories_a_la_une", "p_consulter_abonnements"):
+        modele = regles.modeles_probabilite[nom]
+        assert (modele.type, modele.valeur) == ("constante", 1.0)
+    defaut, _ = outil.regles_reels_seuls(outil.REGLES, 7, ["stories"])
+    assert defaut.modeles_probabilite["p_regarder_stories_a_la_une"].valeur == 0.35
+
+
+def test_forcer_la_visite_de_profil_la_tente_plus_souvent(tmp_path: Path) -> None:
+    def visites(nom: str, *options: str) -> int:
+        journal = _moteur(tmp_path / nom, "--graine", "4", "--provoquer", "profil", *options)
+        etapes = journal["etapes"]
+        assert isinstance(etapes, list)
+        return sum(e["action"] == "ouvrir_profil_auteur" for e in etapes)
+
+    forcees = visites("forcee", "--probabilite-provoquee", "1.0")
+    assert forcees > visites("tiree")
+    journal = json.loads((tmp_path / "forcee" / "journal.json").read_text(encoding="utf-8"))
+    assert journal["probabilite_provoquee"] == 1.0
+
+
+@pytest.mark.parametrize("valeur", ["-0.1", "1.5"])
+def test_une_probabilite_provoquee_hors_de_0_a_1_est_refusee(
+    tmp_path: Path, valeur: str
+) -> None:
+    with pytest.raises(SystemExit) as sortie:
+        options = ["--rejeu", "--moteur", "--probabilite-provoquee", valeur]
+        _outil().principal([*options, "--dossier", str(tmp_path)])
+    assert sortie.value.code == 2
+
+
 def test_le_moteur_respecte_le_plafond_de_likes_de_l_essai(tmp_path: Path) -> None:
     journal = _moteur(tmp_path, "--aimer", "0", "--graine", "7")
     etapes = journal["etapes"]

@@ -47,12 +47,17 @@ CORRESPONDANCES: dict[str, str] = {
     "appareil etat": "GET /appareils/{identifiant}",
     "appareil capture": "GET /appareils/{identifiant}/capture",
     "appareil action": "POST /appareils/{identifiant}/actions",
+    "affectation lister": "GET /affectations",
+    "affectation ajouter": "PUT /affectations/{compte}",
+    "affectation retirer": "DELETE /affectations/{compte}",
 }
 """Chaque commande et la route qui fait la meme chose."""
 
 COMMANDES_SANS_ROUTE = {
     "api servir": "lance le serveur lui-meme",
     "api schema": "ecrit ce que le serveur sert deja a /openapi.json",
+    "organiser": "un processus qui vit toute la journee d'un telephone ; sa route sera un "
+    "travail de fond, comme /simulations, ecrit avec la machine distante (2026-11-12)",
 }
 ROUTES_SANS_COMMANDE = {
     "GET /etat": "decrit le serveur lance, que la ligne de commande n'est pas",

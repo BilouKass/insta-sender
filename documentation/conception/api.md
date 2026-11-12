@@ -75,6 +75,10 @@ Le code est stable, le message est pour un humain. Le statut HTTP vient du premi
 | `api.interdit` | 403 | action refusée dans ce mode (réservé au mode distant, pas encore émis) |
 | `fichier.introuvable` | 404 | fichier absent |
 | `compte.inconnu` | 404 | compte absent du dépôt |
+| `affectation.inconnue` | 404 | compte affecté à aucun téléphone, ou téléphone sans compte |
+| `affectation.existante` | 409 | compte déjà affecté (sans `remplacer`), ou pseudo déjà pris par un autre compte |
+| `affectation.telephone_plein` | 409 | le téléphone porte déjà cinq comptes |
+| `affectation.invalide` | 422 | identifiant, pseudo Instagram ou fuseau impropre |
 | `regles.chemin` | 404 | aucun élément à ce chemin |
 | `regles.version_inconnue` | 404 | version absente de l'historique |
 | `travail.inconnu` | 404 | simulation inconnue, oubliée, ou serveur relancé |
@@ -130,6 +134,9 @@ Une autre erreur HTTP du serveur sort en `api.http` avec son statut.
 | `POST /regles/restaurer` | `regles restaurer` | remet une version de l'historique ; `If-Match` |
 | `GET /comptes` | `compte lister` | les comptes du dépôt |
 | `GET /comptes/{identifiant}` | `compte etat` | l'état complet d'un compte |
+| `GET /affectations` | `affectation lister` | quel compte vit sur quel téléphone, sous quel pseudo, dans quel fuseau, depuis quel jour 0 |
+| `PUT /affectations/{compte}` | `affectation ajouter` | place le compte sur un téléphone ; `remplacer` pour en changer |
+| `DELETE /affectations/{compte}` | `affectation retirer` | retire le compte de son téléphone ; son état au dépôt reste |
 | `GET /parametres` | `parametres lire` | les paramètres en vigueur ; un secret ne dit que s'il est défini |
 | `PATCH /parametres` | `parametres modifier` | écrit dans `.env`, en mode local |
 | `POST /simulations` | `simuler` | met une simulation en file ; 202 et `Location` |

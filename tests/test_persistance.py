@@ -77,6 +77,32 @@ def test_l_etat_fait_l_aller_retour_json_sans_perte(regles: ReglesWarmup) -> Non
     assert relu.derniere_date == DEBUT + timedelta(days=14)
 
 
+STYLE = {
+    "doigt": "pouce_droit",
+    "biais_mm": [-0.5, 0.3],
+    "precision": 0.97,
+    "depart_x": 0.64,
+    "depart_y": 0.68,
+    "longueur_mm": 22.2,
+    "angle_degres": 8.5,
+}
+"""Le style de la main d'un compte, tel qu'il est persiste (2026-11-12)."""
+
+
+def test_le_style_de_la_main_passe_la_nuit(regles: ReglesWarmup) -> None:
+    etat = nouvel_etat(regles, COMPTE)
+    assert etat.style_geste is None, "un compte neuf n'a pas encore tire sa main"
+    etat.style_geste = dict(STYLE)
+    relu = EtatCompte.depuis_dict(json.loads(json.dumps(etat.vers_dict())))
+    assert relu.style_geste == STYLE
+
+
+def test_un_etat_enregistre_avant_la_main_se_relit_sans_style(regles: ReglesWarmup) -> None:
+    ancien = nouvel_etat(regles, COMPTE).vers_dict()
+    del ancien["style_geste"]
+    assert EtatCompte.depuis_dict(ancien).style_geste is None
+
+
 def test_un_etat_enregistre_avant_la_publication_se_relit(regles: ReglesWarmup) -> None:
     """Les etats ecrits avant le 2026-09-21 n'ont pas de signature de publications."""
     etat = nouvel_etat(regles, COMPTE)

@@ -27,10 +27,11 @@ import math
 from collections import deque
 from collections.abc import Sequence
 from dataclasses import dataclass
+from typing import Any
 
 import numpy as np
 
-from insta_sender.comportement.aleatoire import Aleatoire
+from insta_sender.comportement.aleatoire import Aleatoire, graine_session
 from insta_sender.geste.configuration_humaine import ConfigGestesHumains, Doigt
 from insta_sender.transport.modeles import Balayage, Tap
 
@@ -74,6 +75,48 @@ class StyleMoteur:
     longueur_mm: float
     angle_degres: float
     """L'inclinaison de ses balayages, vers le cote de sa main."""
+
+    def vers_dict(self) -> dict[str, Any]:
+        """Forme JSON, pour l'etat du compte : le style est persiste, jamais recalcule."""
+        return {
+            "doigt": self.doigt,
+            "biais_mm": list(self.biais_mm),
+            "precision": self.precision,
+            "depart_x": self.depart_x,
+            "depart_y": self.depart_y,
+            "longueur_mm": self.longueur_mm,
+            "angle_degres": self.angle_degres,
+        }
+
+    @classmethod
+    def depuis_dict(cls, donnees: dict[str, Any]) -> StyleMoteur:
+        """Relit la forme JSON."""
+        biais = donnees["biais_mm"]
+        return cls(
+            doigt=donnees["doigt"],
+            biais_mm=(float(biais[0]), float(biais[1])),
+            precision=float(donnees["precision"]),
+            depart_x=float(donnees["depart_x"]),
+            depart_y=float(donnees["depart_y"]),
+            longueur_mm=float(donnees["longueur_mm"]),
+            angle_degres=float(donnees["angle_degres"]),
+        )
+
+
+def style_depuis_graine(config: ConfigGestesHumains, graine: int) -> StyleMoteur:
+    """Le style d'un compte, depuis sa graine permanente : sa main, d'une session a
+    l'autre et d'un jour a l'autre. Deux comptes, deux graines, deux mains."""
+    return tirer_style(config, Aleatoire(graine).derive("geste:style"))
+
+
+def alea_de_session(graine: int, jour_iso: str, index_session: int) -> Aleatoire:
+    """Le hasard des gestes d'une session : autour du meme style, jamais les memes traits.
+
+    Il derive de la graine de la session, reconstructible depuis l'etat du compte, si
+    bien qu'une session se rejoue a l'identique et que deux sessions ne se repetent
+    pas.
+    """
+    return Aleatoire(graine_session(graine, jour_iso, index_session)).derive("geste")
 
 
 def tirer_style(config: ConfigGestesHumains, alea: Aleatoire) -> StyleMoteur:

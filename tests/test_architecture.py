@@ -111,13 +111,13 @@ CONTRATS_TRANSPORT = {
     "insta_sender.transport.fabrique",
 }
 # Les paquets qui ne doivent jamais savoir sur quelle plateforme ils tournent.
-# `orchestration` s'y ajoutera quand il existera.
 COUCHES_NEUTRES = (
     "action",
     "comportement",
     "compte",
     "contenu",
     "geste",
+    "orchestration",
     "perception",
     "persistance",
     "scenario",
@@ -156,8 +156,25 @@ DEPENDANCES: dict[str, frozenset[str]] = {
             "configuration",
         }
     ),
+    # Les sessions reelles d'un compte (2026-11-12) : sa main, sa journee, son depot.
+    "orchestration": frozenset(
+        {
+            "simulation",
+            "action",
+            "persistance",
+            "contenu",
+            "compte",
+            "scenario",
+            "comportement",
+            "perception",
+            "geste",
+            "transport",
+            "configuration",
+        }
+    ),
     "interface": frozenset(
         {
+            "orchestration",
             "simulation",
             "action",
             "persistance",

@@ -116,6 +116,11 @@ class EtatCompte:
     historique_repartition_follows: list[list[float]] = field(default_factory=list)
     """Part des abonnements par creneau, un vecteur par jour qui en a eu, pour la
     contrainte `repartition_follows_par_creneau`."""
+    style_geste: dict[str, Any] | None = None
+    """Le style de la main du compte, sous la forme de `StyleMoteur.vers_dict` : tire une
+    fois depuis la graine a la premiere session reelle, puis persiste comme le profil,
+    pour qu'un changement de `gestes_humains.yaml` ne change pas la main de toute la
+    flotte le meme jour. None tant que le compte n'a pas joue de session reelle."""
 
     def noter_budget(self, minutes: float, sessions: int | None = None) -> None:
         """Retient le budget du jour et son nombre de sessions, en oubliant les plus anciens."""
@@ -153,6 +158,7 @@ class EtatCompte:
             "historique_repartition_follows": [
                 list(parts) for parts in self.historique_repartition_follows
             ],
+            "style_geste": dict(self.style_geste) if self.style_geste is not None else None,
         }
 
     @classmethod
@@ -190,6 +196,8 @@ class EtatCompte:
                 [float(part) for part in parts]
                 for parts in donnees.get("historique_repartition_follows", [])
             ],
+            # Absent des etats enregistres avant le 2026-11-12.
+            style_geste=donnees.get("style_geste"),
         )
 
 

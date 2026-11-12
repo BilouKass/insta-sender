@@ -73,6 +73,7 @@ files = [
     "insta_sender/configuration",
     "insta_sender/interface",
     "insta_sender/geste",
+    "insta_sender/orchestration",
     "insta_sender/transport",
     "insta_sender/perception/perception.py",
 ]

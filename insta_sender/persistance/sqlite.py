@@ -117,6 +117,7 @@ class DepotSqlite:
             "derniere_date": ligne["derniere_date"],
             "signature_publications": ligne["signature_publications"],
             "stats_a_consulter": json.loads(ligne["stats_a_consulter"]),
+            "style_geste": json.loads(ligne["style_geste"]) if ligne["style_geste"] else None,
         }
         donnees.update(json.loads(ligne["historiques_vecteurs"]))
         return EtatCompte.depuis_dict(donnees)
@@ -142,8 +143,8 @@ class DepotSqlite:
             c.execute(
                 "INSERT INTO compte (identifiant, graine, profil, humeur, dernier_jour, "
                 "derniere_date, signature_publications, stats_a_consulter, "
-                "historiques_vecteurs, enregistre_le) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "historiques_vecteurs, enregistre_le, style_geste) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     identifiant,
                     str(donnees["graine"]),
@@ -161,6 +162,9 @@ class DepotSqlite:
                         }
                     ),
                     datetime.now(UTC).isoformat(timespec="seconds"),
+                    None
+                    if donnees["style_geste"] is None
+                    else json.dumps(donnees["style_geste"], ensure_ascii=False),
                 ),
             )
             c.executemany(

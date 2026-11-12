@@ -25,6 +25,8 @@ from insta_sender.geste.humain import (
     GesteImpossible,
     MainHumaine,
     StyleMoteur,
+    alea_de_session,
+    style_depuis_graine,
     tirer_style,
 )
 from insta_sender.transport.modeles import Balayage, Tap
@@ -209,6 +211,50 @@ def test_un_tap_ne_repete_pas_un_tap_recent(config: ConfigGestesHumains) -> None
     fenetre = config.anti_rejeu.fenetre
     for rang, tap in enumerate(taps):
         assert tap not in taps[max(0, rang - fenetre) : rang]
+
+
+# -- la main d'un compte, d'une session a l'autre (2026-11-12) ---------------------
+
+
+def test_le_style_d_un_compte_ne_depend_que_de_sa_graine(config: ConfigGestesHumains) -> None:
+    assert style_depuis_graine(config, 42) == style_depuis_graine(config, 42)
+    styles = {style_depuis_graine(config, graine) for graine in range(30)}
+    assert len(styles) == 30, "deux comptes n'ont jamais la meme main"
+
+
+def test_le_style_fait_l_aller_retour_json(config: ConfigGestesHumains) -> None:
+    import json
+
+    style = style_depuis_graine(config, 7)
+    relu = StyleMoteur.depuis_dict(json.loads(json.dumps(style.vers_dict())))
+    assert relu == style
+
+
+def _gestes_de_session(
+    config: ConfigGestesHumains, style: StyleMoteur, jour: str, rang: int
+) -> list[Balayage]:
+    main = MainHumaine(
+        config, style, alea_de_session(7, jour, rang), LARGEUR, HAUTEUR, PX_PAR_MM
+    )
+    main.nouvelle_session()
+    return [main.balayer_vers_le_haut() for _ in range(10)]
+
+
+def test_deux_sessions_d_un_compte_ont_sa_main_mais_pas_les_memes_gestes(
+    config: ConfigGestesHumains,
+) -> None:
+    style = style_depuis_graine(config, 7)
+    matin = _gestes_de_session(config, style, "2026-11-12", 1)
+    soir = _gestes_de_session(config, style, "2026-11-12", 2)
+    lendemain = _gestes_de_session(config, style, "2026-11-13", 1)
+    assert not set(matin) & set(soir) and not set(matin) & set(lendemain)
+    # Une session se rejoue a l'identique depuis sa graine.
+    assert _gestes_de_session(config, style, "2026-11-12", 1) == matin
+    # Le couloir reste celui du compte, quelle que soit la session.
+    for gestes in (matin, soir, lendemain):
+        assert np.mean([b.x1 for b in gestes]) == pytest.approx(
+            style.depart_x * LARGEUR, abs=30
+        )
 
 
 def test_un_balayage_part_du_couloir_du_compte_et_monte(config: ConfigGestesHumains) -> None:

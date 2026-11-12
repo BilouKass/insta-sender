@@ -339,6 +339,10 @@ chaque session, rapport du matin en une commande. Si D retient plusieurs comptes
 forfait partagé entre eux, un ordonnancement qui ne fait jamais chevaucher deux comptes du même
 iPhone, et le changement de compte dans Instagram comme une action de navigation de plus.
 
+Changement de compte : ALI sait le faire (brique `warmup_switch_account`), tout est consigné dans
+`conception/changement_de_compte.md`, à relire avant de s'y mettre. L'organisateur tourne d'abord
+sur le PC de Baptiste, puis sur une machine distante pilotée par l'API (JWT et HTTPS à faire).
+
 Test d'acceptation : vingt comptes sur une journée sans aucun dépassement de forfait ; un processus
 tué à la main laisse un iPhone propre (canaux fermés, forfait relevé) ; `insta flotte etat` sort tout
 au vert ou la liste de ce qui ne l'est pas.

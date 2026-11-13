@@ -11,7 +11,30 @@ d'iRemotech plus bas datent de la période du 2026-10-13 au 2026-11-10.
 
 ---
 
-## 0. État réel au 2026-11-10
+## 0. État réel au 2026-11-13
+
+Ce qui a changé depuis le 2026-11-10, en bref ; le détail vit dans les commits et dans
+`conception/changement_de_compte.md`.
+
+- **Exécutant réel** (`action/reel.py`) : joue sur un iPhone ALI l'onglet Reels (regarder, aimer,
+  défiler, remonter, repasser), le profil d'un auteur (stories à la une, posts récents, abonnements,
+  retour) et, depuis le chantier F du 2026-11-13, le fil d'accueil (aimer, défiler, carrousels,
+  profil depuis un en-tête). Chaque geste est vérifié à l'image ; la main humaine tire chaque tap et
+  chaque balayage.
+- **Perception** : Reels, profil, feuilles et écrans inattendus, fil d'accueil, par zones, couleurs
+  et corrélations relevées sur le 1953 (iPhone SE, 750 x 1334).
+- **Orchestration** : `insta organiser`, un processus par téléphone, avec un journal de journée par
+  compte (reprise sans rien rejouer), des affectations compte ↔ téléphone ↔ fuseau, un plafond de
+  crédits et des échecs répétés qui arrêtent le téléphone.
+- **Ce que le réel ne joue pas encore** : la recherche, les messages et la note, la publication
+  (protocole J3-J11 et maintien), l'engagement public au-delà du like (follow, repost), et le
+  changement de compte (un seul compte par téléphone en réel tant qu'il manque).
+- **Coût mesuré** : environ 112 crédits ALI par minute de session (essai du 2026-11-13), soit 2 à
+  3 comptes par téléphone dans un forfait d'environ 6 000 crédits par jour.
+
+---
+
+## 0 bis. État réel au 2026-11-10, historique
 
 Mesuré sur le dépôt, lignes de code Python par paquet.
 
@@ -37,7 +60,7 @@ travail de C5. Le moteur sait déjà ce qu'est une action échouée, incertaine,
 
 ---
 
-## 0 bis. État au 2026-10-20, historique
+## 0 ter. État au 2026-10-20, historique
 
 Mesuré sur le dépôt, pas sur les documents.
 

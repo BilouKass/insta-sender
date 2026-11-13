@@ -430,6 +430,43 @@ n'est pas un invariant.
 | Resultats de recherche | **en pratique uniquement des reels** pour un compte qui consomme du reel | on y ouvre un reel et on retrouve la meme dynamique, mais pas la meme surface : voir plus bas |
 | Fil d'accueil | melange : photos, carrousels, videos carrees, reels, publicites | quatre dynamiques distinctes |
 
+### Le fil d'accueil sur le 1953, releve du 2026-11-13
+
+Quinze captures du fil (`captures/releve_1953_fil/`, hors depot), lues par
+`insta_sender/perception/ecran_fil.py` et jouees par l'executant reel (chantier F).
+
+- **Le fil est plein de choses a ne pas toucher.** Presque chaque en-tete porte un
+  bouton « Follow » (posts suggeres, publicites « Ad », « Paid partnership ») ; des
+  encarts « Try it » et des rangees de cartes s'intercalent ; un reel integre qui
+  finit affiche « Watch more reels » et « Watch again ». Aucun geste ne part dans la
+  colonne de droite : les balayages restent dans x 150 a 480, les taps visent le coeur
+  (bord gauche) ou le debut d'un pseudo.
+- **L'inertie triple le trait** : un balayage de 300 px fait defiler environ 900 px.
+  On ne vise donc pas un post : on lance le fil, et l'on lit ou l'on est arrive.
+- **La rangee d'actions est le repere stable** : coeur a gauche, signet a droite, sur
+  fond blanc, quelle que soit la largeur des compteurs. Le signet se trouve par
+  correlation (0,99 ou plus sur les dix rangees, 0,38 au plus ailleurs).
+- **Le post courant est une convention** : la rangee la plus basse qu'on peut toucher
+  (son post occupe le plus d'ecran au-dessus d'elle). Un carrousel se reconnait au
+  point bleu sous son image.
+- **Le moteur tire le format sans voir l'ecran** (photo, carrousel, video, reel). En
+  reel, c'est l'ecran qui decide : regarder attend, quel que soit le format ; une
+  diapositive de carrousel ne se balaie que devant un vrai carrousel, sinon elle se
+  regarde. Le temps passe est le meme, les gestes suivent ce qui est affiche.
+- **Limites connues** : un en-tete pose sur une video (reels integres) a du texte
+  blanc et ne se lit pas, son profil ne s'ouvre pas ; un coeur sous AssistiveTouch ne
+  se tape pas ; une publicite ne se distingue pas d'un post, et peut etre aimee (le
+  profil ouvert a l'essai etait celui du compte « instagram », depuis une publicite).
+- **Essai du 2026-11-13** (`outils/essai_reel.py --moteur --activite parcourir_fil`,
+  4 minutes, 566 credits) : accueil 3 sur 3, defilements 10 sur 10, deux profils
+  ouverts depuis un en-tete puis quittes vers le fil, stories a la une et posts
+  joues ; deux « pseudo introuvable » en haut du fil (stories et encart, aucun
+  auteur), un like refuse sous AssistiveTouch. Sonde ciblee ensuite : un like fait
+  (coeur rouge des la premiere relecture) et une diapositive passee (point bleu de
+  366 a 385, rangee immobile). Retaper l'accueil remonte en haut du fil, ou il n'y a
+  rien a aimer ni a ouvrir : c'est le comportement voulu (retaper l'onglet), il coute
+  un defilement de plus.
+
 ### Deux surfaces pour une meme file de reels
 
 Observe par Baptiste le 2026-09-27 sur son application, a revalider sur la version

@@ -95,10 +95,23 @@ def test_un_coeur_deja_rouge_n_est_jamais_touche() -> None:
     assert appareil.primitives == []
 
 
-def test_un_like_que_l_ecran_ne_montre_pas_est_un_echec() -> None:
-    appareil = _appareil(capture_synthetique(), capture_synthetique())
+def test_un_coeur_lent_a_se_remplir_a_une_seconde_lecture_sans_second_tap() -> None:
+    # Essai E du 2026-11-13 : deux likes « rates » sur 19, le coeur se remplissant
+    # apres la capture de verification. Une autre pause, une autre capture.
+    appareil = _appareil(
+        capture_synthetique(), capture_synthetique(), capture_synthetique(coeur_rouge=True)
+    )
     resultat = _executant(appareil).executer(AIMER)
-    assert resultat.issue is IssueAction.ECHOUEE
+    assert resultat.issue is IssueAction.FAITE
+    assert appareil.primitives == [Tap(*CATALOGUE.point_coeur)]
+
+
+def test_un_like_que_l_ecran_ne_montre_jamais_est_incertain_donc_compte() -> None:
+    # Le tap est parti : le like a peut-etre eu lieu. Incertain, il compte dans les
+    # quotas ; mieux vaut un like compte pour rien qu'un vrai like hors quota.
+    appareil = _appareil(capture_synthetique(), capture_synthetique(), capture_synthetique())
+    resultat = _executant(appareil).executer(AIMER)
+    assert resultat.issue is IssueAction.INCERTAINE
     assert resultat.raison == "coeur toujours vide"
     assert len(appareil.primitives) == 1
 

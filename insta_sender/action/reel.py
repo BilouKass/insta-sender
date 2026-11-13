@@ -94,6 +94,9 @@ _journal = structlog.get_logger(sous_systeme="action.reel")
 
 INTERRUPTIONS = (ControleRepris, CanalPerdu, AppareilHorsLigne)
 
+COEUR_TOUJOURS_VIDE = "coeur toujours vide"
+"""Le coeur tape ne s'est pas rempli, meme a une seconde lecture : like incertain."""
+
 ECHECS_A_VIDE_MAX = 3
 """Autant d'echecs d'affilee de la meme action, pour la meme raison et sans geste, et
 la session s'arrete : rien ne change a l'ecran, chaque essai ne coute qu'une capture
@@ -638,7 +641,16 @@ class ExecutantReel:
         else:
             cible = self._catalogue.cible_coeur.decaler(avant.decalage)
             tap = self._main.taper(_cadre(cible), self._interdites())
-        return self._geste(tap, self._sur_reels(aime), "coeur toujours vide")
+        # Le coeur s'anime en se remplissant : une seconde lecture, jamais un second tap.
+        issue, raison = self._geste(
+            tap, self._sur_reels(aime), COEUR_TOUJOURS_VIDE, relire=True
+        )
+        if issue is IssueAction.ECHOUEE and raison == COEUR_TOUJOURS_VIDE:
+            # Le tap est parti : le like a peut-etre eu lieu sans qu'on le voie. Incertain,
+            # il compte dans les quotas : mieux vaut un like compte pour rien qu'un vrai
+            # like hors quota (essai E du 2026-11-13).
+            return IssueAction.INCERTAINE, raison
+        return issue, raison
 
     def _aller_onglet_reels(self, demande: DemandeAction) -> IssueEtRaison:
         if not self._lire().barre_presente:

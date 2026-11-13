@@ -178,6 +178,7 @@ def jouer_session_notee(
         }
         for c in ouverte.en_cours.consultations[deja_consultees:]
     ]
+    session.duree_jouee_minutes = simulee.session.duree_minutes
     journal.marquer(index, FAITE, _resume(simulee))
     journees.enregistrer(journal)
     return simulee
@@ -204,6 +205,14 @@ def _restaurer_faites(en_cours: JourneeEnCours, journal: JournalJournee) -> None
                     tuple(PublicationAConsulter.depuis_dict(r) for r in faite["reportees"]),
                 )
             )
+
+
+def duree_a_jouer(ouverte: JourneeOuverte, index: int) -> float:
+    """La duree que la session jouera : celle du plan, plus ou moins ce que le placement
+    des publications lui donne ou lui retire."""
+    session = ouverte.journal.session(index)
+    allongement = ouverte.en_cours.placement.allongements.get(index, 0.0)
+    return max(0.0, session.duree_minutes + allongement)
 
 
 def _resume(simulee: SessionSimulee) -> str:

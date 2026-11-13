@@ -334,6 +334,13 @@ def organiser(
         float, typer.Option(help="credits que le telephone peut depenser par jour")
     ] = 6000.0,
     jours: Annotated[int, typer.Option(help="nombre de journees a jouer d'affilee")] = 1,
+    accelere: Annotated[
+        bool,
+        typer.Option(
+            "--accelere",
+            help="essai reel : sessions jouees pour de vrai, attentes entre elles sautees",
+        ),
+    ] = False,
 ) -> None:
     """Joue la journee des comptes d'un telephone, chaque session a son heure.
 
@@ -345,7 +352,7 @@ def organiser(
     _executer(
         ctx,
         lambda contexte: organiser_operation(
-            contexte, telephone, a_blanc, depuis, plafond_credits, jours
+            contexte, telephone, a_blanc, depuis, plafond_credits, jours, accelere
         ),
     )
 

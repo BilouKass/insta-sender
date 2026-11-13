@@ -125,6 +125,9 @@ def test_reprendre_apres_un_arret_rend_la_meme_journee(
     journal = journees.charger(COMPTE, JOUR)
     assert journal is not None and journal.close
     assert all(s.statut == FAITE for s in journal.sessions)
+    assert [s.duree_jouee_minutes for s in journal.sessions] == [
+        s.session.duree_minutes for s in attendue.sessions
+    ]
 
 
 def test_une_session_coupee_n_est_jamais_rejouee(

@@ -73,6 +73,9 @@ class SessionDuJour:
     commencee_le: str | None = None
     finie_le: str | None = None
     detail: str = ""
+    duree_jouee_minutes: float | None = None
+    """Duree reellement donnee a la session : le placement des publications en retire
+    ou en ajoute a la duree du plan. None tant qu'elle n'a pas ete jouee."""
     emises: list[int] = field(default_factory=list)
     """Rangs des publications emises dans la session : une session suivante en lit
     les stats, et la cloture les publie."""
@@ -108,6 +111,7 @@ class SessionDuJour:
             "commencee_le": self.commencee_le,
             "finie_le": self.finie_le,
             "detail": self.detail,
+            "duree_jouee_minutes": self.duree_jouee_minutes,
             "emises": list(self.emises),
             "consultations": [dict(c) for c in self.consultations],
         }
@@ -129,6 +133,11 @@ class SessionDuJour:
             commencee_le=donnees.get("commencee_le"),
             finie_le=donnees.get("finie_le"),
             detail=str(donnees.get("detail", "")),
+            duree_jouee_minutes=(
+                None
+                if donnees.get("duree_jouee_minutes") is None
+                else float(donnees["duree_jouee_minutes"])
+            ),
             emises=[int(r) for r in donnees.get("emises", [])],
             consultations=[dict(c) for c in donnees.get("consultations", [])],
         )

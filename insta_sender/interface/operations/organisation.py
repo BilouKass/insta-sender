@@ -23,7 +23,7 @@ import tempfile
 import time
 from collections.abc import Iterator
 from contextlib import contextmanager
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -76,6 +76,31 @@ class HorlogeReelle:
     def attendre(self, secondes: float) -> None:
         """Dort."""
         time.sleep(max(0.0, secondes))
+
+
+class HorlogeAcceleree:
+    """Pour un essai : le temps reel passe, mais les attentes entre sessions sont sautees.
+
+    Une session reelle dure sa vraie duree (l'executant dort pour de vrai) ; l'attente
+    jusqu'a la suivante, elle, avance l'heure sans dormir. Une journee d'un compte,
+    une vingtaine de minutes de sessions, se joue donc en une vingtaine de minutes.
+    """
+
+    def __init__(self, depart: datetime) -> None:
+        if depart.tzinfo is None:
+            raise ValueError("l'heure de depart doit porter son fuseau")
+        self._depart = depart
+        self._origine = time.monotonic()
+        self._saut_s = 0.0
+
+    def maintenant(self) -> datetime:
+        """Le depart, plus le temps reel ecoule, plus les attentes sautees."""
+        ecoule = time.monotonic() - self._origine + self._saut_s
+        return self._depart + timedelta(seconds=ecoule)
+
+    def attendre(self, secondes: float) -> None:
+        """Saute l'attente, sans dormir."""
+        self._saut_s += max(0.0, secondes)
 
 
 class PosteAppareil:
@@ -143,11 +168,13 @@ def organiser(
     depuis: str | None = None,
     plafond_credits: float | None = PLAFOND_PAR_DEFAUT,
     jours: int = 1,
+    accelere: bool = False,
 ) -> dict[str, Any]:
     """Joue la journee des comptes du telephone ; a blanc, sur une copie, en un instant.
 
-    `depuis` (HH:MM, a blanc seulement) fait partir la journee simulee de cette heure,
-    au lieu de maintenant.
+    `depuis` (HH:MM, a blanc ou accelere) fait partir la journee de cette heure, au
+    lieu de maintenant. `accelere` (reel seulement, un jour) joue les sessions pour de
+    vrai mais saute les attentes entre elles : pour un essai.
 
     Raises:
         ErreurOperation: `affectation.inconnue` si le telephone ne porte aucun compte ;
@@ -168,16 +195,23 @@ def organiser(
     regles = charger_regles_restreintes(contexte.parametres.regles)
     reglages = ReglagesOrganisateur(plafond_credits=plafond_credits)
     if a_blanc:
+        if accelere:
+            raise ErreurOperation("argument", "--accelere ne sert qu'en reel")
         return _a_blanc(contexte, regles, affectations, reglages, depuis, jours)
-    if depuis is not None:
-        raise ErreurOperation("argument", "--depuis ne sert qu'a blanc")
+    if depuis is not None and not accelere:
+        raise ErreurOperation("argument", "--depuis ne sert qu'a blanc ou avec --accelere")
+    if accelere and jours != 1:
+        raise ErreurOperation("argument", "--accelere joue une seule journee")
     if len(affectations) > 1:
         raise ErreurOperation(
             "non_ecrit",
             f"{len(affectations)} comptes sur {telephone} : le changement de compte n'est"
             " pas encore ecrit (phase C, conception/changement_de_compte.md)",
         )
-    return _reel(contexte, regles, affectations, reglages, jours)
+    horloge: HorlogeReelle | HorlogeAcceleree = (
+        HorlogeAcceleree(_depart(affectations[0], depuis)) if accelere else HorlogeReelle()
+    )
+    return _reel(contexte, regles, affectations, reglages, jours, horloge)
 
 
 def _depart(affectation: Affectation, depuis: str | None) -> datetime:
@@ -233,11 +267,11 @@ def _reel(
     affectations: list[Affectation],
     reglages: ReglagesOrganisateur,
     jours: int,
+    horloge: HorlogeReelle | HorlogeAcceleree,
 ) -> dict[str, Any]:
     """Les journees sur le telephone, a l'heure reelle ; la plateforme rouverte chaque jour."""
     journees = RegistreJournees(contexte.parametres.dossier_journees)
     config = charger_config_gestes()
-    horloge = HorlogeReelle()
     parametres = contexte.parametres
     if reglages.plafond_credits is not None:
         parametres = parametres.model_copy(
@@ -289,6 +323,11 @@ def _rendre(
                         "debut": _heure(s.debut_minutes),
                         "debut_sur_telephone": _heure(s.debut_sur_telephone),
                         "duree_min": round(s.duree_minutes, 1),
+                        "duree_jouee_min": (
+                            None
+                            if s.duree_jouee_minutes is None
+                            else round(s.duree_jouee_minutes, 1)
+                        ),
                         "statut": s.statut,
                         "detail": s.detail,
                     }

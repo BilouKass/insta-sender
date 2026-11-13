@@ -6,6 +6,7 @@ Chantier du 2026-11-12 (sessions reelles par compte, etape B4).
 from __future__ import annotations
 
 import json
+import time
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import date, datetime, timedelta
@@ -293,6 +294,32 @@ def test_en_reel_plusieurs_comptes_attendent_le_changement_de_compte(tmp_path: P
     code, sortie = _commande(tmp_path, "organiser", "--telephone", "ph_inconnu", "--a-blanc")
     assert code == 1
     assert sortie["erreurs"][0]["code"] == "affectation.inconnue"
+
+
+def test_l_horloge_acceleree_saute_les_attentes_sans_dormir() -> None:
+    from insta_sender.interface.operations.organisation import HorlogeAcceleree
+
+    depart = _a(0, 5)
+    horloge = HorlogeAcceleree(depart)
+    avant = time.monotonic()
+    horloge.attendre(3 * 3600)
+    assert time.monotonic() - avant < 1.0
+    ecart = (horloge.maintenant() - depart).total_seconds()
+    assert 3 * 3600 <= ecart < 3 * 3600 + 5
+
+
+def test_les_options_de_l_essai_accelere_se_verifient(tmp_path: Path) -> None:
+    _affecter(tmp_path, "c1", "pseudo.un")
+    code, sortie = _commande(
+        tmp_path, "organiser", "--telephone", TEL, "--a-blanc", "--accelere"
+    )
+    assert code == 1 and sortie["erreurs"][0]["code"] == "argument"
+    code, sortie = _commande(
+        tmp_path, "organiser", "--telephone", TEL, "--accelere", "--jours", "2"
+    )
+    assert code == 1 and sortie["erreurs"][0]["code"] == "argument"
+    code, sortie = _commande(tmp_path, "organiser", "--telephone", TEL, "--depuis", "08:00")
+    assert code == 1 and sortie["erreurs"][0]["code"] == "argument"
 
 
 def test_les_regles_restreintes_gardent_le_plan_du_jour(chemin_regles: Path) -> None:

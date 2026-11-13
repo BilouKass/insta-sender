@@ -34,6 +34,7 @@ from insta_sender.configuration.journalisation import journal
 from insta_sender.orchestration.journee import (
     JourneeOuverte,
     clore_journee_notee,
+    duree_a_jouer,
     jouer_session_notee,
     manquer_session,
     ouvrir_journee,
@@ -295,7 +296,9 @@ def _attendre_l_heure(t: _Telephone, compte: str, session: SessionDuJour) -> boo
 
 def _jouer(t: _Telephone, compte: str, session: SessionDuJour) -> None:
     """Verifie le plafond, le telephone et le compte, puis joue la session."""
-    estimation = session.duree_minutes * t.reglages.credits_par_minute
+    estimation = (
+        duree_a_jouer(t.ouvertes[compte], session.index) * t.reglages.credits_par_minute
+    )
     plafond = t.reglages.plafond_credits
     if plafond is not None:
         depenses = t.poste.credits_du_jour()
@@ -396,8 +399,9 @@ class PosteSimule:
     def seance(self, ouverte: JourneeOuverte, session: SessionDuJour) -> Iterator[None]:
         """Une session simulee : le temps et les credits passent apres elle."""
         yield None
-        self._horloge.attendre(session.duree_minutes * 60.0)
-        self.credits += session.duree_minutes * self._credits_par_minute
+        duree = duree_a_jouer(ouverte, session.index)
+        self._horloge.attendre(duree * 60.0)
+        self.credits += duree * self._credits_par_minute
 
     def credits_du_jour(self) -> float | None:
         """Les credits estimes des sessions simulees."""

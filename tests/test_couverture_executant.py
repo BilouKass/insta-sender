@@ -20,15 +20,7 @@ from insta_sender.transport.rejeu import AppareilRejeu
 NON_SUPPORTEES: dict[str, str] = {
     # T4 : enregistrer, prive.
     "sauvegarder_contenu": "T4",
-    # T5 : le fil.
-    "aller_onglet_fil": "T5",
-    "afficher_photo": "T5",
-    "regarder_photo": "T5",
-    "afficher_carrousel": "T5",
-    "regarder_slide_carrousel": "T5",
-    "charger_video": "T5",
-    "regarder_video": "T5",
-    "scroller_fil_suivant": "T5",
+    # T5, le fil : joue depuis le chantier F du 2026-11-13.
     # T6 : la recherche.
     "aller_onglet_recherche": "T6",
     "saisir_terme_recherche": "T6",

@@ -309,6 +309,15 @@ def test_l_executant_dit_quelles_actions_il_joue() -> None:
             "regarder_stories_a_la_une",
             "parcourir_posts_recents",
             "consulter_abonnements",
+            # Le fil, chantier F du 2026-11-13.
+            "aller_onglet_fil",
+            "scroller_fil_suivant",
+            "afficher_photo",
+            "regarder_photo",
+            "afficher_carrousel",
+            "charger_video",
+            "regarder_video",
+            "regarder_slide_carrousel",
         }
     )
 

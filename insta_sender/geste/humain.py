@@ -241,6 +241,37 @@ class MainHumaine:
         """
         return self._balayer(vitesse, zone, interdites, inverse=True)
 
+    def balayer_vers_la_gauche(self, zone: Cadre, interdites: Sequence[Cadre] = ()) -> Balayage:
+        """La diapositive suivante d'un carrousel : un trait de droite a gauche dans `zone`.
+
+        HYPOTHESE (chantier F, 2026-11-13), faute de releve : le depart dans le quart
+        droit de la zone, a mi-hauteur, disperse comme un depart de balayage vertical ;
+        la longueur du compte, bornee a 70 % de la largeur ; une legere pente tiree
+        comme l'angle d'un balayage. Aucun geste sur : `GesteImpossible`.
+        """
+        x0, y0, x1, y1 = zone
+        px = self._px_par_mm
+        reglage = self.config.balayage
+        bornes = reglage.borne_longueur_mm
+        variation = reglage.variation
+        for _ in range(self.config.tap.tirages_max):
+            ecart = self._generateur.normal(0.0, 1.0, size=4)
+            depart_x = x0 + 0.78 * (x1 - x0) + ecart[0] * variation.depart_x_mm * px
+            depart_y = (y0 + y1) / 2 + ecart[1] * variation.depart_y_mm * px
+            longueur_mm = self.style.longueur_mm * (1 + ecart[2] * variation.longueur_relative)
+            longueur = min(min(max(longueur_mm, bornes.min), bornes.max) * px, 0.7 * (x1 - x0))
+            pente = math.radians(ecart[3] * variation.angle_degres)
+            balayage = Balayage(
+                round(depart_x),
+                round(depart_y),
+                round(depart_x - longueur * math.cos(pente)),
+                round(depart_y + longueur * math.sin(pente)),
+            )
+            if self._admissible(balayage, zone, interdites):
+                self._recents.append(balayage)
+                return balayage
+        raise GesteImpossible(f"aucun balayage horizontal sur dans la zone {zone}")
+
     def _balayer(
         self,
         vitesse: str | None,

@@ -1,11 +1,12 @@
 """Les regles reduites aux activites qu'un executant sait jouer.
 
 Chantier du 2026-11-12 (sessions reelles par compte, etape B4). L'executant reel ne
-joue pas encore toutes les activites du fichier : le fil, la recherche et les
-messages lui manquent. Une session reelle qui les tirerait passerait son temps a
-echouer. On reduit donc l'enchainement de chaque plan de journee aux activites
-jouables, sans toucher au reste : budget, sessions, quotas, publications, lois. Le
-plan d'une journee ne lit pas l'enchainement : il reste celui du fichier complet.
+joue pas encore toutes les activites du fichier : la recherche et les messages lui
+manquent (le fil est joue depuis le chantier F du 2026-11-13). Une session reelle qui
+les tirerait passerait son temps a echouer. On reduit donc l'enchainement de chaque
+plan de journee aux activites jouables, sans toucher au reste : budget, sessions,
+quotas, publications, lois. Le plan d'une journee ne lit pas l'enchainement : il
+reste celui du fichier complet.
 
 Dans chaque enchainement, l'etat initial et chaque ligne de transitions gardent les
 activites jouables, renormalisees ; une ligne qui n'en garde aucune boucle sur sa
@@ -23,9 +24,10 @@ from ruamel.yaml import YAML
 from insta_sender.scenario.chargeur import regles_depuis_donnees
 from insta_sender.scenario.schema import ErreurRegles, ReglesWarmup
 
-ACTIVITES_REELLES = frozenset({"parcourir_reels"})
-"""Ce que l'executant reel joue de bout en bout au 2026-11-12 : les Reels, d'ou
-partent la visite d'un profil, ses stories a la une, ses posts et ses abonnements."""
+ACTIVITES_REELLES = frozenset({"parcourir_reels", "parcourir_fil"})
+"""Ce que l'executant reel joue de bout en bout : les Reels (2026-11-12) et le fil
+d'accueil (chantier F, 2026-11-13), d'ou partent la visite d'un profil, ses stories
+a la une, ses posts et ses abonnements. Manquent la recherche et les messages."""
 
 
 def _garder(poids: Mapping[str, Any], activites: Collection[str]) -> dict[str, float]:

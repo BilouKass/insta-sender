@@ -439,8 +439,12 @@ def regles_reels_seuls(
     numero: int,
     provoquer: Sequence[str] = (),
     probabilite: float = PROBABILITE_PROVOQUEE,
+    activite: str = ACTIVITE_REELS,
 ) -> tuple[ReglesWarmup, JourEffectif]:
-    """Les regles du fichier au jour `numero`, l'enchainement du plan reduit aux Reels.
+    """Les regles du fichier au jour `numero`, l'enchainement du plan reduit a `activite`.
+
+    `activite` vaut `parcourir_reels` par defaut, ou `parcourir_fil` pour exercer le
+    fil d'accueil seul (chantier F, 2026-11-13).
 
     Seul l'enchainement change : les arbres, les quotas, les capacites et les lois
     sont ceux du fichier. Une session y enchaine `parcourir_reels`, qui retape
@@ -459,10 +463,10 @@ def regles_reels_seuls(
         raise ValueError(f"jour {numero} : jour de repos, aucune session a derouler")
     donnees = YAML(typ="rt").load(chemin.read_text(encoding="utf-8"))
     enchainement = donnees["plans_journee"][plan]["enchainement"]
-    enchainement["etat_initial"] = {ACTIVITE_REELS: 1.0}
-    enchainement["transitions"] = {ACTIVITE_REELS: {ACTIVITE_REELS: 1.0}}
+    enchainement["etat_initial"] = {activite: 1.0}
+    enchainement["transitions"] = {activite: {activite: 1.0}}
     sensibilites = enchainement.get("sensibilites") or {}
-    for nom in [nom for nom in sensibilites if nom != ACTIVITE_REELS]:
+    for nom in [nom for nom in sensibilites if nom != activite]:
         del sensibilites[nom]
     for chemin_provoque in provoquer:
         modele = PROVOCATIONS[chemin_provoque]
@@ -673,6 +677,12 @@ def analyser(argv: list[str] | None) -> argparse.Namespace:
         help="chemins a provoquer a l'essai : profil (visite), retour (reel precedent)",
     )
     analyseur.add_argument(
+        "--activite",
+        default=ACTIVITE_REELS,
+        choices=[ACTIVITE_REELS, "parcourir_fil"],
+        help="la seule activite que le moteur enchaine : les Reels, ou le fil d'accueil",
+    )
+    analyseur.add_argument(
         "--probabilite-provoquee",
         type=float,
         default=PROBABILITE_PROVOQUEE,
@@ -773,6 +783,7 @@ def principal(argv: list[str] | None = None) -> int:
             arguments.jour,
             arguments.provoquer,
             arguments.probabilite_provoquee,
+            arguments.activite,
         )
         journal["provoquer"] = list(arguments.provoquer)
         journal["probabilite_provoquee"] = arguments.probabilite_provoquee
@@ -780,6 +791,7 @@ def principal(argv: list[str] | None = None) -> int:
             "jour": jour.jour,
             "plan": jour.plan_journee,
             "minutes": arguments.minutes,
+            "activite": arguments.activite,
         }
     credits_avant = credits_apres = None
     enregistre: AppareilEnregistre | None = None

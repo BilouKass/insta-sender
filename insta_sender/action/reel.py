@@ -32,6 +32,23 @@ tient la liste de celles qui manquent encore.
   les Reels reviennent. Un retour rate est retente une fois ; deux echecs arretent
   la session plutot que de jouer des gestes sur un ecran ou l'on reste bloque.
 
+Le fil d'accueil (chantier F, 2026-11-13), lu par `perception/ecran_fil.py` :
+
+- `aller_onglet_fil` : tap sur l'accueil, meme deja actif ; faite si le fil s'affiche.
+  Le fil devient la surface ou jouent aimer, ouvrir un profil et en revenir, jusqu'au
+  prochain `aller_onglet_reels`.
+- `afficher_photo`, `regarder_photo`, `afficher_carrousel`, `charger_video`,
+  `regarder_video` et les actions d'un reel integre : laisser passer la duree. Le
+  moteur tire le format sans voir l'ecran ; l'executant ne joue que ce qu'il voit.
+- `regarder_slide_carrousel` : si le post courant est un carrousel, balayage de droite
+  a gauche sur son image, faite si le point bleu a bouge ; sinon, regarder, faite.
+- `scroller_fil_suivant` : balayage vers le haut, loin des « Follow » ; faite si le fil
+  a bouge.
+- `aimer_contenu` sur le fil : le coeur de la rangee la plus basse qu'on peut toucher ;
+  coeur rouge, rien ; aucune rangee hors d'AssistiveTouch, echec sans geste.
+- `ouvrir_profil_auteur` sur le fil : le premier pseudo d'en-tete lisible ; un en-tete
+  pose sur une video ne se lit pas, echec sans geste. `revenir_en_arriere` ramene au fil.
+
 La pile d'ecrans (`PileEcrans`) est une croyance : elle suit les ouvertures et les
 retours, et la perception la confirme ou la remplace. Aucun geste ne part dans une
 zone interdite du catalogue, le bouton AssistiveTouch : l'action echoue sans rien
@@ -64,6 +81,14 @@ from insta_sender.perception.ecran_feuille import (
     CATALOGUE_FEUILLE_750X1334,
     CatalogueFeuille,
     lire_ecran_feuille,
+)
+from insta_sender.perception.ecran_fil import (
+    CATALOGUE_FIL_750X1334,
+    CatalogueFil,
+    EcranFil,
+    a_defile,
+    lire_ecran_fil,
+    rangee_courante,
 )
 from insta_sender.perception.ecran_profil import (
     CATALOGUE_PROFIL_750X1334,
@@ -98,9 +123,10 @@ COEUR_TOUJOURS_VIDE = "coeur toujours vide"
 """Le coeur tape ne s'est pas rempli, meme a une seconde lecture : like incertain."""
 
 ECHECS_A_VIDE_MAX = 3
-"""Autant d'echecs d'affilee de la meme action, pour la meme raison et sans geste, et
-la session s'arrete : rien ne change a l'ecran, chaque essai ne coute qu'une capture
-(essai du 2026-11-12 : 28 « pas de barre d'onglets » de suite)."""
+"""Autant d'echecs d'affilee de la meme action, pour la meme raison, et la session
+s'arrete : rien ne change a l'ecran (essai du 2026-11-12 : 28 « pas de barre
+d'onglets » de suite, sans geste). Avec geste aussi depuis le chantier F (2026-11-13) :
+un onglet tape qui n'arrive pas serait retape a chaque activite, jusqu'au plafond."""
 RETABLISSEMENTS_MAX = 3
 """Autant d'ecrans inattendus refermes par session (une feuille, un autre onglet) ;
 au-dela, la session s'arrete : quelque chose ouvre ces ecrans, une personne regarde."""
@@ -143,11 +169,16 @@ class ExecutantReel:
         main: MainHumaine | None = None,
         profil: CatalogueProfil = CATALOGUE_PROFIL_750X1334,
         feuille: CatalogueFeuille = CATALOGUE_FEUILLE_750X1334,
+        fil: CatalogueFil = CATALOGUE_FIL_750X1334,
     ) -> None:
         self._appareil = appareil
         self._catalogue = catalogue
         self._profil = profil
         self._feuille = feuille
+        self._fil = fil
+        self._surface = Ecran.REELS_ONGLET
+        """L'onglet de contenu ou jouent aimer, ouvrir un profil et en revenir : les
+        Reels, ou le fil depuis que l'activite du fil l'a ouvert."""
         self._retablissements_restants = RETABLISSEMENTS_MAX
         """Les ecrans inattendus que cette session peut encore refermer."""
         self._navigation = charger_catalogue()
@@ -187,6 +218,16 @@ class ExecutantReel:
             "regarder_stories_a_la_une": self._regarder_a_la_une,
             "parcourir_posts_recents": self._parcourir_posts,
             "consulter_abonnements": self._consulter_abonnements,
+            # Le fil (chantier F) : le format affiche est celui de l'ecran, pas celui
+            # que le moteur a tire. Regarder attend, quel que soit le format.
+            "aller_onglet_fil": self._aller_onglet_fil,
+            "scroller_fil_suivant": self._defiler_fil,
+            "afficher_photo": self._regarder,
+            "regarder_photo": self._regarder,
+            "afficher_carrousel": self._regarder,
+            "charger_video": self._regarder,
+            "regarder_video": self._regarder,
+            "regarder_slide_carrousel": self._balayer_carrousel,
         }
 
     @property
@@ -253,25 +294,23 @@ class ExecutantReel:
     def _compter_les_echecs_a_vide(
         self, demande: DemandeAction, resultat: ResultatAction
     ) -> None:
-        """Arrete la session apres `ECHECS_A_VIDE_MAX` echecs identiques sans geste.
+        """Arrete la session apres `ECHECS_A_VIDE_MAX` echecs identiques d'affilee.
 
-        Une action non supportee n'en est pas un : c'est un choix, pas un blocage.
+        Une action non supportee n'en est pas un : c'est un choix, pas un blocage. Toute
+        autre issue entre deux echecs remet le compte a zero.
         """
-        a_vide = (
-            resultat.issue is IssueAction.ECHOUEE
-            and self.dernier_geste is None
-            and resultat.raison != "non supportee"
-        )
-        if not a_vide:
+        echec = resultat.issue is IssueAction.ECHOUEE and resultat.raison != "non supportee"
+        if not echec:
             self._echec_a_vide, self._echecs_a_vide = None, 0
             return
         cle = (demande.nom, resultat.raison)
         self._echecs_a_vide = self._echecs_a_vide + 1 if cle == self._echec_a_vide else 1
         self._echec_a_vide = cle
         if self._echecs_a_vide >= ECHECS_A_VIDE_MAX:
+            sans_geste = " sans geste" if self.dernier_geste is None else ""
             raise SessionInterrompue(
-                f"{demande.nom} : {resultat.raison}, {self._echecs_a_vide} fois de suite "
-                "sans geste"
+                f"{demande.nom} : {resultat.raison}, {self._echecs_a_vide} fois de suite"
+                + sans_geste
             )
 
     def attendre(self, secondes: float) -> float:
@@ -358,6 +397,8 @@ class ExecutantReel:
 
     def _ouvrir_profil(self, demande: DemandeAction) -> IssueEtRaison:
         """Le profil de l'auteur : un tap sur le debut de son pseudo, lu sur l'image."""
+        if self._surface is Ecran.FIL:
+            return self._ouvrir_profil_depuis_le_fil()
         avant = self._lire_sur_les_reels()
         if avant.pseudo is None:
             # Encart, feuille, reel en collaboration : le pseudo ouvrirait autre chose.
@@ -389,6 +430,8 @@ class ExecutantReel:
             lus.append(ecran)
             return ecran.est_reels
 
+        depuis_le_fil = self._surface is Ecran.FIL
+        verifier = self._sur_le_fil if depuis_le_fil else self._sur_reels(revenu)
         for tentative in range(2):
             if not self._sur_profil(self._appareil.capture()):
                 if tentative == 0:
@@ -399,12 +442,10 @@ class ExecutantReel:
                 tap = Tap((cible.x0 + cible.x1) // 2, (cible.y0 + cible.y1) // 2)
             else:
                 tap = self._main.taper(_cadre(self._profil.cible_chevron), self._interdites())
-            issue, raison = self._geste(
-                tap, self._sur_reels(revenu), "toujours sur le profil", relire=True
-            )
+            issue, raison = self._geste(tap, verifier, "toujours sur le profil", relire=True)
             if issue is IssueAction.ECHOUEE:
                 continue
-            self._depiler(Ecran.REELS_ONGLET)
+            self._depiler(self._surface)
             quitte = self._reel_du_profil
             self._reel_du_profil = None
             if (
@@ -432,6 +473,7 @@ class ExecutantReel:
                 reels = self._reels(capture)
                 if reels.est_reels and reels.barre_presente:
                     self._pile = PileEcrans(self._navigation, Ecran.REELS_ONGLET)
+                    self._surface = Ecran.REELS_ONGLET
                     return True
                 profil = self._profil_lu(capture)
                 geste: Primitive | None
@@ -625,6 +667,8 @@ class ExecutantReel:
         return (*self._interdites(), _cadre(self._profil.colonne_boutons))
 
     def _aimer(self, demande: DemandeAction) -> IssueEtRaison:
+        if self._surface is Ecran.FIL:
+            return self._aimer_dans_le_fil()
         avant = self._lire_sur_les_reels()
         if avant.decalage is None:
             # Pas de colonne (encart, feuille ouverte) : on ne sait pas ou est le coeur.
@@ -672,6 +716,7 @@ class ExecutantReel:
             # Taper l'onglet repart de lui : la pile se vide, les reels memorises aussi,
             # car l'onglet retape peut avoir recharge la file.
             self._pile = PileEcrans(self._navigation, Ecran.REELS_ONGLET)
+            self._surface = Ecran.REELS_ONGLET
             self._reel_quitte = self._reel_a_repasser = self._reel_du_profil = None
         return issue, raison
 
@@ -799,7 +844,9 @@ class ExecutantReel:
             raise SessionInterrompue("ecran inattendu : pas sur les Reels, aucun geste joue")
         return ecran
 
-    def _geste_de_retablissement(self, capture: Capture) -> Primitive | None:
+    def _geste_de_retablissement(
+        self, capture: Capture, vers: Ecran = Ecran.REELS_ONGLET
+    ) -> Primitive | None:
         """Le geste qui referme l'ecran inattendu de la capture, ou None s'il est inconnu.
 
         Releve du 2026-11-12 : une demi-feuille se ferme par un tap sur la video au-dessus
@@ -818,28 +865,190 @@ class ExecutantReel:
         if feuille.est_feuille:
             return None  # une demi-feuille sans place au-dessus : on ne sait pas
         if self._reels(capture).barre_presente:
-            cible = self._catalogue.cible_onglet_reels
+            cible = (
+                self._fil.cible_onglet_accueil
+                if vers is Ecran.FIL
+                else self._catalogue.cible_onglet_reels
+            )
             if self._main is None:
                 return Tap((cible.x0 + cible.x1) // 2, (cible.y0 + cible.y1) // 2)
             return self._main.taper(_cadre(cible), self._interdites())
         return None
 
-    def _retablir(self, capture: Capture) -> bool:
-        """Referme l'ecran inattendu de la capture ; vrai si l'on est revenu aux Reels."""
+    def _retablir(self, capture: Capture, vers: Ecran = Ecran.REELS_ONGLET) -> bool:
+        """Referme l'ecran inattendu de la capture ; vrai si l'on est revenu sur `vers`,
+        les Reels ou le fil."""
         if self._retablissements_restants <= 0:
             return False
-        geste = self._geste_de_retablissement(capture)
+        geste = self._geste_de_retablissement(capture, vers)
         if geste is None:
             return False
         self._retablissements_restants -= 1
-        issue, _ = self._geste(
-            geste,
-            self._sur_reels(lambda ecran: ecran.est_reels),
-            "toujours hors des Reels",
-            relire=True,
+        arrivee = (
+            self._sur_le_fil
+            if vers is Ecran.FIL
+            else self._sur_reels(lambda ecran: ecran.est_reels)
         )
+        issue, _ = self._geste(geste, arrivee, f"toujours hors de {vers.value}", relire=True)
         if issue is IssueAction.ECHOUEE:
             return False
-        _journal.info("reel.retablissement", geste=repr(geste))
-        self._pile = PileEcrans(self._navigation, Ecran.REELS_ONGLET)
+        _journal.info("reel.retablissement", geste=repr(geste), vers=vers.value)
+        self._pile = PileEcrans(self._navigation, vers)
         return True
+
+    # -- F : le fil d'accueil ------------------------------------------------------
+
+    def _fil_lu(self, capture: Capture) -> EcranFil:
+        """Lit une capture comme le fil ; une capture illisible arrete tout."""
+        try:
+            return lire_ecran_fil(capture, self._fil, self._catalogue)
+        except ValueError as erreur:
+            raise SessionInterrompue(f"capture illisible : {erreur}") from erreur
+
+    def _sur_le_fil(self, capture: Capture) -> bool:
+        """Vrai si la capture montre le fil d'accueil."""
+        return self._fil_lu(capture).est_fil
+
+    def _lire_sur_le_fil(self) -> EcranFil:
+        """L'ecran avant un geste ; s'il n'est pas le fil, la session s'arrete.
+
+        Sauf devant un ecran inattendu que l'on sait refermer (une feuille, un autre
+        onglet, quitte par l'accueil), dans la limite de `RETABLISSEMENTS_MAX`.
+        """
+        capture = self._appareil.capture()
+        ecran = self._fil_lu(capture)
+        if not ecran.est_fil and self._retablir(capture, Ecran.FIL):
+            ecran = self._fil_lu(self._appareil.capture())
+        if not ecran.est_fil:
+            raise SessionInterrompue("ecran inattendu : pas sur le fil, aucun geste joue")
+        return ecran
+
+    def _aller_onglet_fil(self, demande: DemandeAction) -> IssueEtRaison:
+        """Un tap sur l'accueil, meme s'il est deja actif : le fil remonte en haut."""
+        if not self._reels(self._appareil.capture()).barre_presente:
+            return IssueAction.ECHOUEE, "pas de barre d'onglets"
+        cible = self._fil.cible_onglet_accueil
+        if self._main is None:
+            tap = Tap((cible.x0 + cible.x1) // 2, (cible.y0 + cible.y1) // 2)
+        else:
+            tap = self._main.taper(_cadre(cible), self._interdites())
+        issue, raison = self._geste(tap, self._sur_le_fil, "pas arrive sur le fil", relire=True)
+        if issue is not IssueAction.ECHOUEE:
+            self._pile = PileEcrans(self._navigation, Ecran.FIL)
+            self._surface = Ecran.FIL
+            self._reel_quitte = self._reel_a_repasser = self._reel_du_profil = None
+        return issue, raison
+
+    def _defiler_fil(self, demande: DemandeAction) -> IssueEtRaison:
+        """Le post suivant : un balayage vers le haut, loin des Follow et des menus.
+
+        L'inertie fait le reste (300 px de trait, 900 px de fil le 2026-11-13) : on
+        arrive ou l'on arrive, comme un pouce qui lance le fil. Faite si le fil a bouge.
+        """
+        avant = self._lire_sur_le_fil()
+        zone = self._fil.zone_balayage
+        if self._main is None:
+            x = (zone.x0 + zone.x1) // 2
+            balayage = Balayage(x, 950, x, 650)
+        else:
+            balayage = self._main.balayer_vers_le_haut(
+                vitesse_du_detail(demande.detail), _cadre(zone), self._interdites()
+            )
+
+        def suivant(capture: Capture) -> bool:
+            apres = self._fil_lu(capture)
+            return apres.est_fil and a_defile(avant, apres, self._fil)
+
+        return self._geste(balayage, suivant, "le fil n'a pas bouge")
+
+    def _aimer_dans_le_fil(self) -> IssueEtRaison:
+        """Le coeur du post courant : la rangee la plus basse qu'on peut toucher."""
+        avant = self._lire_sur_le_fil()
+        rangee = rangee_courante(avant, self._catalogue.zones_interdites, self._fil)
+        if rangee is None:
+            # Aucune rangee, ou seulement sous AssistiveTouch : on ne tape pas.
+            raison = "coeur hors d'atteinte" if avant.rangees else "coeur introuvable"
+            return IssueAction.ECHOUEE, raison
+        if rangee.coeur_aime:
+            return IssueAction.ECHOUEE, "deja aime"
+        if self._main is None:
+            coeur = rangee.coeur
+            tap = Tap((coeur.x0 + coeur.x1) // 2, (coeur.y0 + coeur.y1) // 2)
+        else:
+            tap = self._main.taper(_cadre(rangee.coeur), self._interdites())
+
+        def aime(capture: Capture) -> bool:
+            apres = self._fil_lu(capture)
+            return any(abs(r.y - rangee.y) <= 20 and r.coeur_aime for r in apres.rangees)
+
+        issue, raison = self._geste(tap, aime, COEUR_TOUJOURS_VIDE, relire=True)
+        if issue is IssueAction.ECHOUEE and raison == COEUR_TOUJOURS_VIDE:
+            # Comme sur les Reels : le tap est parti, le like compte dans les quotas.
+            return IssueAction.INCERTAINE, raison
+        return issue, raison
+
+    def _ouvrir_profil_depuis_le_fil(self) -> IssueEtRaison:
+        """Le premier pseudo d'en-tete lisible ; jamais un en-tete pose sur une video."""
+        avant = self._lire_sur_le_fil()
+        interdites = self._interdites()
+        pseudo = next(
+            (
+                zone
+                for zone in avant.pseudos
+                if not any(
+                    zone.x0 < x1 and x0 < zone.x1 and zone.y0 < y1 and y0 < zone.y1
+                    for x0, y0, x1, y1 in interdites
+                )
+            ),
+            None,
+        )
+        if pseudo is None:
+            return IssueAction.ECHOUEE, "pseudo introuvable"
+        if self._main is None:
+            tap = Tap((pseudo.x0 + pseudo.x1) // 2, (pseudo.y0 + pseudo.y1) // 2)
+        else:
+            tap = self._main.taper(_cadre(pseudo), interdites)
+        issue, raison = self._geste(
+            tap, self._sur_profil, "pas arrive sur le profil", relire=True
+        )
+        if issue is not IssueAction.ECHOUEE:
+            self._empiler("ouvrir_profil_auteur", Ecran.PROFIL_AUTRE)
+        return issue, raison
+
+    def _balayer_carrousel(self, demande: DemandeAction) -> IssueEtRaison:
+        """La diapositive suivante, si le post courant est un carrousel ; sinon, regarder.
+
+        Le moteur tire le format sans voir l'ecran : devant une photo ou une video, la
+        diapositive se regarde sans geste, le temps prevu. Faite si le point bleu a
+        bouge ; un carrousel deja a sa derniere diapositive ne bouge plus : echec, et
+        le moteur arrete ses repetitions.
+        """
+        debut = self._horloge()
+        avant = self._lire_sur_le_fil()
+        courante = avant.rangees[-1] if avant.rangees else None
+        if courante is None or courante.image is None or courante.point_carrousel is None:
+            self._attendre_le_reste(demande, debut)
+            return IssueAction.FAITE, "pas de carrousel a l'ecran"
+        point = courante.point_carrousel
+        if self._main is None:
+            image = courante.image
+            milieu = (image.y0 + image.y1) // 2
+            balayage = Balayage(image.x1 - 60, milieu, image.x0 + 60, milieu)
+        else:
+            balayage = self._main.balayer_vers_la_gauche(
+                _cadre(courante.image), self._interdites()
+            )
+
+        def suivante(capture: Capture) -> bool:
+            apres = self._fil_lu(capture)
+            return any(
+                abs(r.y - courante.y) <= 20
+                and r.point_carrousel is not None
+                and abs(r.point_carrousel - point) >= 8
+                for r in apres.rangees
+            )
+
+        issue, raison = self._geste(balayage, suivante, "diapositive inchangee", relire=True)
+        if issue is not IssueAction.ECHOUEE:
+            self._attendre_le_reste(demande, debut)
+        return issue, raison

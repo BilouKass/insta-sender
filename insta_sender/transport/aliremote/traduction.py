@@ -25,6 +25,7 @@ from insta_sender.transport.modeles import (
     Balayage,
     Chemin,
     Defilement,
+    FermerApplication,
     NomTouche,
     OuvrirApplication,
     Primitive,
@@ -69,6 +70,8 @@ def vers_action(primitive: Primitive) -> dict[str, Any]:
             if cible not in ADRESSES_APPLICATION:
                 raise PrimitiveNonSupportee(f"application {cible!r} non ouvrable chez ALI")
             return {"type": "app_launch", "url": ADRESSES_APPLICATION[cible]}
+        case FermerApplication():
+            return {"type": "app_close"}
         case Recentrer():
             return {"type": "calibrate"}
     raise PrimitiveNonSupportee(f"primitive inconnue : {primitive!r}")

@@ -24,6 +24,7 @@ from insta_sender.transport.modeles import (
     AppuiLong,
     Balayage,
     Defilement,
+    FermerApplication,
     NomTouche,
     Primitive,
     Recentrer,
@@ -124,6 +125,16 @@ class ActionRecentrer(_Action):
         return Recentrer()
 
 
+class ActionFermerApplication(_Action):
+    """Fermer l'application au premier plan, par le selecteur d'apps."""
+
+    type: Literal["fermer_application"]
+
+    def primitive(self) -> FermerApplication:
+        """La primitive que l'appareil joue."""
+        return FermerApplication()
+
+
 class CorpsAction(
     RootModel[
         Annotated[
@@ -133,7 +144,8 @@ class CorpsAction(
             | ActionDefilement
             | ActionTexte
             | ActionTouche
-            | ActionRecentrer,
+            | ActionRecentrer
+            | ActionFermerApplication,
             Field(discriminator="type"),
         ]
     ]
@@ -150,7 +162,8 @@ def primitive_depuis(donnees: Any) -> Primitive:
 
     Types : `tap`, `appui_long` (`appui_ms`), `balayage` (`x1`, `y1`, `x2`, `y2`),
     `defilement` (`dy`, positif vers le bas), `texte`, `touche` (`nom`),
-    `recentrer`. Les coordonnees sont en pixels de la capture.
+    `recentrer`, `fermer_application` (l'application au premier plan). Les
+    coordonnees sont en pixels de la capture.
 
     Raises:
         ErreurOperation: `argument` si l'action est mal formee ; le message nomme

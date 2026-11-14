@@ -1081,6 +1081,22 @@
         "title": "ActionDefilement",
         "description": "Faire defiler la vue de `dy` pixels a partir de (x, y), positif vers le bas."
       },
+      "ActionFermerApplication": {
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "fermer_application",
+            "title": "Type"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "type"
+        ],
+        "title": "ActionFermerApplication",
+        "description": "Fermer l'application au premier plan, par le selecteur d'apps."
+      },
       "ActionRecentrer": {
         "properties": {
           "type": {
@@ -1191,6 +1207,9 @@
           },
           {
             "$ref": "#/components/schemas/ActionRecentrer"
+          },
+          {
+            "$ref": "#/components/schemas/ActionFermerApplication"
           }
         ],
         "title": "CorpsAction",
@@ -1201,6 +1220,7 @@
             "appui_long": "#/components/schemas/ActionAppuiLong",
             "balayage": "#/components/schemas/ActionBalayage",
             "defilement": "#/components/schemas/ActionDefilement",
+            "fermer_application": "#/components/schemas/ActionFermerApplication",
             "recentrer": "#/components/schemas/ActionRecentrer",
             "tap": "#/components/schemas/ActionTap",
             "texte": "#/components/schemas/ActionTexte",

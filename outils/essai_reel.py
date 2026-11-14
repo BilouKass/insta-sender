@@ -810,6 +810,11 @@ def principal(argv: list[str] | None = None) -> int:
             journal["geste"] = {"style": _style_lisible(main.style)}
             executant = ExecutantReel(enregistre, attendre=attendre, horloge=horloge, main=main)
             with session_appareil(enregistre, ETIQUETTE):
+                if regles is not None and jour is not None and not arguments.rejeu:
+                    # Instagram se ferme a la fin de chaque session : on l'ouvre ici,
+                    # par son icone, comme une personne.
+                    enregistre.etape = "ouverture"
+                    journal["ouverture"] = executant.ouvrir_instagram()
                 if regles is not None and jour is not None:
                     maintenant = datetime.now()
                     debut = (
@@ -835,10 +840,17 @@ def principal(argv: list[str] | None = None) -> int:
                         arguments.aimer,
                         random.Random(graine),
                     )
-                # La reserve sert ici : le telephone retourne sur les Reels.
+                # La reserve sert ici : Instagram se ferme, sinon le telephone retourne
+                # sur les Reels. Le telephone de rejeu ne dessine pas l'ecran d'accueil :
+                # il ne fait que la remise en ordre.
                 enregistre.budget = None
-                enregistre.etape = "remise_en_ordre"
-                journal["remise_en_ordre"] = executant.ramener_aux_reels()
+                journal["fermeture"] = False
+                if not arguments.rejeu:
+                    enregistre.etape = "fermeture"
+                    journal["fermeture"] = executant.fermer_instagram()
+                if not journal["fermeture"]:
+                    enregistre.etape = "remise_en_ordre"
+                    journal["remise_en_ordre"] = executant.ramener_aux_reels()
             credits_apres = _credits(appareil)
     except ErreurPlateforme as erreur:
         session.arret = f"{erreur.code} : {erreur.message}"

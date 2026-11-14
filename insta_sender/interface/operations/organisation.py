@@ -45,7 +45,7 @@ from insta_sender.orchestration.organisateur import (
     prochain_minuit,
     verifier_telephone,
 )
-from insta_sender.perception.ecran_reels import CATALOGUE_REELS_750X1334, lire_ecran_reels
+from insta_sender.perception.ecran_reels import CATALOGUE_REELS_750X1334
 from insta_sender.persistance.affectations import Affectation
 from insta_sender.persistance.depot import DepotFichiers
 from insta_sender.persistance.journees import RegistreJournees, SessionDuJour
@@ -129,7 +129,13 @@ class PosteAppareil:
     def seance(
         self, ouverte: JourneeOuverte, session: SessionDuJour
     ) -> Iterator[ExecutantReel]:
-        """Ouvre le telephone, verifie qu'Instagram montre ses onglets, rend l'executant."""
+        """Prend le telephone, ouvre Instagram, rend l'executant ; le ferme en sortant.
+
+        Depuis le 2026-11-14, chaque session ouvre Instagram par son icone et le ferme
+        par le selecteur d'apps a la fin, quoi qu'il arrive : le telephone attend la
+        session suivante sur l'ecran d'accueil. Une fermeture ratee se rabat sur la
+        remise en ordre vers les Reels.
+        """
         catalogue = self._catalogue
         main = main_de_session(
             ouverte.etat,
@@ -142,16 +148,20 @@ class PosteAppareil:
         )
         executant = ExecutantReel(self._appareil, catalogue, main=main)
         with session_appareil(self._appareil, ETIQUETTE):
-            ecran = lire_ecran_reels(self._appareil.capture(), catalogue)
-            if not ecran.barre_presente:
+            if not executant.ouvrir_instagram():
                 raise TelephonePasPret(
-                    "pas de barre d'onglets a l'ecran : laisser Instagram ouvert sur un onglet"
+                    "Instagram ne s'ouvre pas : ni onglets a l'ecran, ni son icone sur "
+                    "l'ecran d'accueil"
                 )
             try:
                 yield executant
             finally:
-                if not executant.ramener_aux_reels():
-                    _journal.warning("organisation.pas_ramene", compte=ouverte.journal.compte)
+                if not executant.fermer_instagram():
+                    _journal.warning("organisation.pas_ferme", compte=ouverte.journal.compte)
+                    if not executant.ramener_aux_reels():
+                        _journal.warning(
+                            "organisation.pas_ramene", compte=ouverte.journal.compte
+                        )
 
     def credits_du_jour(self) -> float | None:
         """Les credits du jour selon la plateforme, ou None si elle ne les donne pas."""

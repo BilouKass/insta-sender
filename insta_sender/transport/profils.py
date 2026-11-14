@@ -71,6 +71,9 @@ CAPACITES_ALIREMOTE = CapacitesAppareil(
     texte_max=4_096,
     # `app_launch` vers `instagram://` est la seule ouverture documentee.
     applications=frozenset({"instagram"}),
+    # `app_close` : le selecteur d'apps et un lancer de la carte, au pointeur, sans
+    # l'application d'aide ; il ferme l'application au premier plan.
+    fermeture_application=True,
     variation_serveur=True,
     artefacts=(
         # Disque gris d'environ 38 px, visible juste apres un geste, masque au repos.

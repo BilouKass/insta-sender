@@ -77,6 +77,11 @@ from insta_sender.action.executant import (
     SessionInterrompue,
 )
 from insta_sender.geste.humain import Cadre, GesteImpossible, MainHumaine
+from insta_sender.perception.ecran_accueil_ios import (
+    CATALOGUE_ACCUEIL_IOS_750X1334,
+    CatalogueAccueilIos,
+    lire_accueil_ios,
+)
 from insta_sender.perception.ecran_feuille import (
     CATALOGUE_FEUILLE_750X1334,
     CatalogueFeuille,
@@ -113,7 +118,15 @@ from insta_sender.transport.erreurs import (
     ErreurPlateforme,
     PlateformeInjoignable,
 )
-from insta_sender.transport.modeles import Balayage, Capture, Primitive, Tap
+from insta_sender.transport.modeles import (
+    Balayage,
+    Capture,
+    FermerApplication,
+    NomTouche,
+    Primitive,
+    Tap,
+    Touche,
+)
 
 _journal = structlog.get_logger(sous_systeme="action.reel")
 
@@ -170,12 +183,14 @@ class ExecutantReel:
         profil: CatalogueProfil = CATALOGUE_PROFIL_750X1334,
         feuille: CatalogueFeuille = CATALOGUE_FEUILLE_750X1334,
         fil: CatalogueFil = CATALOGUE_FIL_750X1334,
+        accueil: CatalogueAccueilIos = CATALOGUE_ACCUEIL_IOS_750X1334,
     ) -> None:
         self._appareil = appareil
         self._catalogue = catalogue
         self._profil = profil
         self._feuille = feuille
         self._fil = fil
+        self._accueil = accueil
         self._surface = Ecran.REELS_ONGLET
         """L'onglet de contenu ou jouent aimer, ouvrir un profil et en revenir : les
         Reels, ou le fil depuis que l'activite du fil l'a ouvert."""
@@ -492,6 +507,75 @@ class ExecutantReel:
         except (ErreurPlateforme, SessionInterrompue):
             return False
         return False
+
+    # -- ouvrir et fermer Instagram (2026-11-14) ------------------------------------
+
+    def ouvrir_instagram(self, pages: int = 2, lectures: int = 4) -> bool:
+        """Ouvre Instagram comme une personne ; vrai s'il montre sa barre d'onglets.
+
+        Deja ouvert sur un onglet : rien n'est touche. Sinon l'icone, lue sur l'ecran
+        d'accueil d'iOS et tapee par la main ; jamais `app_launch` ni `open_url`, qui
+        passent par l'application d'aide d'ALI. Icone absente : la touche Accueil (une
+        autre application etait devant), puis jusqu'a `pages` balayages vers la page
+        suivante. Instagram met quelques secondes a s'ouvrir : `lectures` captures.
+        Une erreur de la plateforme rend faux.
+        """
+        try:
+            capture = self._appareil.capture()
+            if self._reels(capture).barre_presente:
+                return True
+            icone = lire_accueil_ios(capture, self._accueil).icone_instagram
+            essais: list[Primitive] = [Touche(NomTouche.ACCUEIL)]
+            essais += [Balayage(600, 560, 150, 560)] * pages
+            for geste in essais:
+                if icone is not None:
+                    break
+                self.dernier_geste = geste
+                self._appareil.executer(geste)
+                self._attendre(self._pause())
+                accueil = lire_accueil_ios(self._appareil.capture(), self._accueil)
+                icone = accueil.icone_instagram
+            if icone is None:
+                _journal.warning("reel.ouverture", raison="icone d'Instagram introuvable")
+                return False
+            if self._main is None:
+                tap = Tap((icone.x0 + icone.x1) // 2, (icone.y0 + icone.y1) // 2)
+            else:
+                tap = self._main.taper(_cadre(icone), self._interdites())
+            self.dernier_geste = tap
+            self._appareil.executer(tap)
+            for _ in range(lectures):
+                self._attendre(self._pause() + 1.0)
+                if self._reels(self._appareil.capture()).barre_presente:
+                    self._pile = PileEcrans(self._navigation, Ecran.FIL)
+                    self._surface = Ecran.REELS_ONGLET
+                    return True
+            _journal.warning("reel.ouverture", raison="pas de barre d'onglets apres le tap")
+            return False
+        except (ErreurPlateforme, SessionInterrompue, GesteImpossible):
+            return False
+
+    def fermer_instagram(self) -> bool:
+        """Ferme Instagram par le selecteur d'apps ; vrai si l'ecran d'accueil revient.
+
+        `FermerApplication` ferme l'application au premier plan : sur l'ecran d'accueil,
+        Instagram est deja ferme, et rien n'est touche (un lancer de carte y fermerait
+        une autre application). Une erreur de la plateforme rend faux.
+        """
+        try:
+            if lire_accueil_ios(self._appareil.capture(), self._accueil).icone_instagram:
+                return True
+            geste = FermerApplication()
+            self.dernier_geste = geste
+            self._appareil.executer(geste)
+            self._attendre(self._pause())
+            capture = self._appareil.capture()
+            if lire_accueil_ios(capture, self._accueil).icone_instagram is not None:
+                return True
+            # Une autre page de l'ecran d'accueil : pas d'icone, mais plus de barre non plus.
+            return not self._reels(capture).barre_presente
+        except (ErreurPlateforme, SessionInterrompue, ValueError):
+            return False
 
     # -- T3 : le profil en lecture -------------------------------------------------
 

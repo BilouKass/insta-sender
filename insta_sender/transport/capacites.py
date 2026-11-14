@@ -21,6 +21,7 @@ from insta_sender.transport.modeles import (
     Balayage,
     Chemin,
     Defilement,
+    FermerApplication,
     OuvrirApplication,
     Primitive,
     Recentrer,
@@ -71,6 +72,8 @@ class CapacitesAppareil:
     defilement: bool = False
     texte_max: int = 0
     applications: frozenset[str] = frozenset()
+    fermeture_application: bool = False
+    """La plateforme sait fermer l'application au premier plan (`FermerApplication`)."""
 
     variation_serveur: bool = False
     """La plateforme sait varier elle-meme un balayage ; on la coupe toujours."""
@@ -135,6 +138,9 @@ class CapacitesAppareil:
             case OuvrirApplication(cible):
                 if cible not in self.applications:
                     return f"application {cible!r} non ouvrable"
+            case FermerApplication():
+                if not self.fermeture_application:
+                    return "pas de fermeture d'application sur cette plateforme"
             case Touche() | Recentrer():
                 return None
         return None

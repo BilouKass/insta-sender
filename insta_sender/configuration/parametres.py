@@ -123,6 +123,11 @@ class Parametres(BaseSettings):
         return self.dossier_donnees / "affectations.json"
 
     @property
+    def fichier_niches(self) -> Path:
+        """Le vocabulaire des niches, a cote du fichier de regles."""
+        return self.regles.parent / "niches.yaml"
+
+    @property
     def dossier_journees(self) -> Path:
         """Le plan du jour de chaque compte et le statut de ses sessions."""
         return self.dossier_donnees / "journees"

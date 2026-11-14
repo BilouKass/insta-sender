@@ -40,6 +40,9 @@ class DemandeAction:
     """Le temps que le moteur a tire pour elle ; 0 si elle ne consomme pas de temps."""
     detail: str = ""
     """Le geste et sa categorie de vitesse, ou le rang d'une publication."""
+    terme: str | None = None
+    """Ce qu'une recherche tape, tel quel (`#jeeplife`) ; None hors recherche, ou sans
+    niche."""
 
 
 @dataclass(frozen=True)

@@ -42,6 +42,7 @@ from insta_sender.persistance.journees import (
     JournalJournee,
     RegistreJournees,
 )
+from insta_sender.scenario.niches import LexiqueNiches, RechercheNiche
 from insta_sender.scenario.placement_publications import PublicationAConsulter
 from insta_sender.scenario.schema import ReglesWarmup
 from insta_sender.simulation.moteur import CompteurQuotas, ConsultationEmise, Issue
@@ -75,12 +76,28 @@ def ouvrir_journee(
     journees: RegistreJournees,
     affectation: Affectation,
     jour: date,
+    lexique: LexiqueNiches | None = None,
 ) -> JourneeOuverte | None:
     """Prepare la journee du compte, ou la reprend si elle l'a deja ete.
 
     Rend None si le jour 0 du compte n'est pas encore venu, ou si la journee est
-    deja close. Un compte que le depot ne connait pas part d'un etat neuf.
+    deja close. Un compte que le depot ne connait pas part d'un etat neuf. Avec un
+    `lexique` et une niche a l'affectation, les recherches tapent les termes de la
+    niche (2026-11-14).
     """
+    ouverte = _ouvrir(regles, depot, journees, affectation, jour)
+    if ouverte is not None and lexique is not None and affectation.niche is not None:
+        ouverte.en_cours.recherche = RechercheNiche(lexique, affectation.niche)
+    return ouverte
+
+
+def _ouvrir(
+    regles: ReglesWarmup,
+    depot: DepotComptes,
+    journees: RegistreJournees,
+    affectation: Affectation,
+    jour: date,
+) -> JourneeOuverte | None:
     numero = affectation.numero_du_jour(jour)
     if numero < 0:
         return None

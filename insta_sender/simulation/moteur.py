@@ -61,6 +61,7 @@ from insta_sender.comportement.contraintes import tirer_sous_contrainte
 from insta_sender.compte.etat import HistoriqueQuotas
 from insta_sender.perception.perception import CaracteristiquesContenu, Perception
 from insta_sender.scenario.modeles import ModeleBase, Reference, decaler_logit, expression
+from insta_sender.scenario.niches import RechercheNiche, TermeTire, TypeTerme, tirer_terme
 from insta_sender.scenario.personnalite import AjustementsJour
 from insta_sender.scenario.placement_publications import (
     ConsultationPrevue,
@@ -350,8 +351,13 @@ class MoteurSession:
         ajustements: AjustementsJour | None = None,
         perception: Perception | None = None,
         executant: Executant | None = None,
+        recherche: RechercheNiche | None = None,
     ) -> None:
         self.regles = regles
+        self.recherche = recherche
+        """Le vocabulaire de la niche du compte ; None : les recherches ne tapent rien."""
+        self.termes_cherches: list[str] = []
+        """Les termes vraiment tapes pendant la session, pour l'historique du compte."""
         self.jour = jour
         self.alea = alea
         self.quotas = quotas
@@ -750,9 +756,20 @@ class MoteurSession:
             detail = self._detail(noeud)
             if repetitions > 1:
                 detail = f"passe {rang}/{repetitions}" + (f", {detail}" if detail else "")
+            # Un terme de la niche, tire sur son propre flux : sans niche, rien ne
+            # change, ni la demande ni les autres tirages.
+            terme = self._tirer_terme() if noeud.terme_de_niche else None
+            if terme is not None:
+                detail = f"{terme.type} {terme.saisi}" + (f", {detail}" if detail else "")
             prevue = tirage if noeud.consomme_du_temps else 0.0
-            resultat = self.executant.executer(DemandeAction(noeud.action, prevue, detail))
+            resultat = self.executant.executer(
+                DemandeAction(
+                    noeud.action, prevue, detail, terme.saisi if terme is not None else None
+                )
+            )
             issue = _ISSUE_DE[resultat.issue]
+            if terme is not None and issue is not Issue.ECHOUEE:
+                self.termes_cherches.append(terme.terme)
             # `consomme_du_temps` ne gouverne QUE l'horloge. La valeur tiree reste
             # disponible pour le contexte, ce qui permet a une action de poser la
             # longueur d'un reel sans faire avancer le temps.
@@ -782,6 +799,28 @@ class MoteurSession:
         if noeud.pause_apres is not None:
             loi = self._loi(noeud.pause_apres)
             self._minute += self.executant.attendre(loi.tirer(alea_durees)) / 60.0
+
+    def _tirer_terme(self) -> TermeTire | None:
+        """Un terme de la niche du compte, hors des recents et de ceux de la session.
+
+        Les comptes de reference attendent la capacite `rechercher_profil_connu`. Sans
+        niche, ou une niche absente du vocabulaire, rien n'est tire.
+        """
+        if self.recherche is None:
+            return None
+        types: list[TypeTerme] = ["hashtag", "mot_cle"]
+        if self.jour.autorise("rechercher_profil_connu"):
+            types.append("compte")
+        try:
+            return tirer_terme(
+                self.recherche.lexique,
+                self.recherche.niche,
+                self.alea.derive("recherche"),
+                self.recherche.exclus | set(self.termes_cherches),
+                types,
+            )
+        except KeyError:
+            return None
 
     def _mettre_a_jour_contexte(self, noeud: Noeud, duree: float) -> None:
         if noeud.variable_sortie:

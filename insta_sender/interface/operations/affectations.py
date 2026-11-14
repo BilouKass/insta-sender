@@ -11,7 +11,12 @@ from datetime import date
 from typing import Any
 
 from insta_sender.interface.operations.contexte import Contexte
-from insta_sender.persistance.affectations import Affectation, RegistreAffectations
+from insta_sender.persistance.affectations import (
+    Affectation,
+    ErreurAffectation,
+    RegistreAffectations,
+)
+from insta_sender.scenario.niches import charger_niches
 
 FUSEAU_PAR_DEFAUT = "Europe/Paris"
 
@@ -34,13 +39,26 @@ def affecter_compte(
     fuseau: str = FUSEAU_PAR_DEFAUT,
     debut: date | None = None,
     remplacer: bool = False,
+    niche: str | None = None,
 ) -> dict[str, Any]:
     """Place le compte sur un telephone ; son jour 0 est `debut`, aujourd'hui par defaut.
 
+    `niche` est une cle du vocabulaire des niches (`regles/niches.yaml`).
+
     Raises:
-        ErreurAffectation: champ impropre, compte ou pseudo deja affecte, telephone plein.
+        ErreurAffectation: champ impropre ou niche inconnue, compte ou pseudo deja
+            affecte, telephone plein.
     """
-    affectation = Affectation(compte, telephone, pseudo, fuseau, debut or date.today())
+    if niche:
+        connues = charger_niches(contexte.parametres.fichier_niches).niches
+        if niche.strip() not in connues:
+            raise ErreurAffectation(
+                "affectation.invalide",
+                f"niche inconnue : {niche!r} (connues : {', '.join(sorted(connues))})",
+            )
+    affectation = Affectation(
+        compte, telephone, pseudo, fuseau, debut or date.today(), niche or None
+    )
     return registre_affectations(contexte).affecter(affectation, remplacer).vers_dict()
 
 

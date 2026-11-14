@@ -64,6 +64,7 @@ def test_le_fichier_est_lisible_par_un_humain(registre: RegistreAffectations) ->
                 "pseudo": "ava.test",
                 "fuseau": "Europe/Paris",
                 "debut": "2026-11-13",
+                "niche": None,
             }
         ],
     }
@@ -183,3 +184,60 @@ def test_la_commande_affecte_liste_et_retire(tmp_path: Path) -> None:
     assert code == 0 and sortie["donnees"]["compte"] == "c1"
     code, sortie = _invoquer(tmp_path, "affectation", "retirer", "c1")
     assert code == 1 and sortie["erreurs"][0]["code"] == "affectation.inconnue"
+
+
+# -- la niche (recherche thematique, 2026-11-14) ---------------------------------
+
+
+def test_la_niche_s_enregistre_et_se_relit(registre: RegistreAffectations) -> None:
+    affectation = Affectation(
+        "c1", TEL, "ava.test", "Europe/Paris", date(2026, 11, 13), "campagne_americaine"
+    )
+    registre.affecter(affectation)
+    relue = registre.du_compte("c1")
+    assert relue is not None and relue.niche == "campagne_americaine"
+
+
+def test_une_affectation_d_avant_la_niche_se_relit_sans_niche(
+    registre: RegistreAffectations,
+) -> None:
+    registre.chemin.write_text(
+        json.dumps(
+            {
+                "version": 1,
+                "affectations": [
+                    {
+                        "compte": "c1",
+                        "telephone": TEL,
+                        "pseudo": "ava.test",
+                        "fuseau": "Europe/Paris",
+                        "debut": "2026-11-13",
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    relue = registre.du_compte("c1")
+    assert relue is not None and relue.niche is None
+
+
+def test_une_niche_impropre_est_refusee(registre: RegistreAffectations) -> None:
+    affectation = Affectation(
+        "c1", TEL, "ava.test", "Europe/Paris", date(2026, 11, 13), "Pas Bonne"
+    )
+    with pytest.raises(ErreurAffectation) as erreur:
+        registre.affecter(affectation)
+    assert erreur.value.code == "affectation.invalide"
+
+
+def test_la_commande_refuse_une_niche_absente_du_vocabulaire(tmp_path: Path) -> None:
+    base = ["affectation", "ajouter", "c1", "--telephone", TEL, "--pseudo", "ava.test"]
+    code, sortie = _invoquer(tmp_path, *base, "--niche", "inconnue")
+    assert code == 1
+    assert sortie["erreurs"][0]["code"] == "affectation.invalide"
+    assert "campagne_americaine" in sortie["erreurs"][0]["message"]
+
+    code, sortie = _invoquer(tmp_path, *base, "--niche", "campagne_americaine")
+    assert code == 0, sortie
+    assert sortie["donnees"]["niche"] == "campagne_americaine"

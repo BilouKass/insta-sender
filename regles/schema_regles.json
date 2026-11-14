@@ -2771,6 +2771,11 @@
           "default": true,
           "title": "Consomme Du Temps",
           "type": "boolean"
+        },
+        "terme_de_niche": {
+          "default": false,
+          "title": "Terme De Niche",
+          "type": "boolean"
         }
       },
       "title": "Noeud",

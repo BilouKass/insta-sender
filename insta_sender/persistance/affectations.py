@@ -11,6 +11,8 @@ jour 0. Le moteur, lui, ne connait que l'identifiant du compte.
   plusieurs comptes partageront un telephone (voir conception/changement_de_compte.md).
 - `fuseau` est un nom IANA : les heures du plan d'une journee sont celles du compte.
 - `debut` est la date du jour 0 du protocole.
+- `niche` (depuis le 2026-11-14) est une cle de `regles/niches.yaml` : le vocabulaire
+  de ses recherches ; None, il ne tape rien.
 
 Un fichier JSON unique, ecrit par remplacement atomique : il change rarement, par la
 main d'un humain, et l'organisateur ne fait que le lire. Il vit a cote du depot,
@@ -35,6 +37,7 @@ COMPTES_PAR_TELEPHONE_MAX = 5
 """Instagram tient cinq comptes connectes par application : pas un de plus par telephone."""
 
 _PSEUDO = re.compile(r"^[a-z0-9._]{1,30}$")
+_NICHE = re.compile(r"^[a-z0-9_]{1,40}$")
 _INTERDITS_IDENTIFIANT = set('/\\:*?"<>|')
 
 
@@ -55,6 +58,9 @@ class Affectation:
     pseudo: str
     fuseau: str
     debut: date
+    niche: str | None = None
+    """La niche du compte, une cle de `regles/niches.yaml` : le vocabulaire de ses
+    recherches. None : le compte ne tape rien dans la recherche."""
 
     @property
     def zone(self) -> ZoneInfo:
@@ -73,6 +79,7 @@ class Affectation:
             "pseudo": self.pseudo,
             "fuseau": self.fuseau,
             "debut": self.debut.isoformat(),
+            "niche": self.niche,
         }
 
     @classmethod
@@ -84,6 +91,8 @@ class Affectation:
             pseudo=str(donnees["pseudo"]),
             fuseau=str(donnees["fuseau"]),
             debut=date.fromisoformat(str(donnees["debut"])),
+            # Absente des affectations ecrites avant le 2026-11-14.
+            niche=None if donnees.get("niche") is None else str(donnees["niche"]),
         )
 
 
@@ -116,7 +125,13 @@ def valider(affectation: Affectation) -> Affectation:
             "affectation.invalide",
             f"fuseau inconnu : {affectation.fuseau!r} (un nom IANA, Europe/Paris par exemple)",
         ) from None
-    return replace(affectation, compte=compte, telephone=telephone, pseudo=pseudo)
+    niche = (affectation.niche or "").strip() or None
+    if niche is not None and not _NICHE.match(niche):
+        raise ErreurAffectation(
+            "affectation.invalide",
+            f"niche impropre : {affectation.niche!r} (minuscules, chiffres, soulignes)",
+        )
+    return replace(affectation, compte=compte, telephone=telephone, pseudo=pseudo, niche=niche)
 
 
 class RegistreAffectations:

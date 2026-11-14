@@ -348,6 +348,9 @@ class Noeud(Base):
     memoriser: str | None = None
     enchainer: list[Noeud] = Field(default_factory=list)
     consomme_du_temps: bool = True
+    terme_de_niche: bool = False
+    """L'action tape un terme tire du vocabulaire de la niche du compte (2026-11-14) ;
+    sans niche, elle part sans terme."""
 
     @model_validator(mode="after")
     def _une_seule_forme(self) -> Noeud:

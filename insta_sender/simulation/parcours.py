@@ -39,6 +39,7 @@ from insta_sender.contenu.moulinette import MediaPret
 from insta_sender.contenu.publicateur import Publicateur, ResultatPublication
 from insta_sender.contenu.registre import ReleveStats
 from insta_sender.contenu.source import SourceContenu
+from insta_sender.scenario.niches import RechercheNiche
 from insta_sender.scenario.personnalite import (
     AjustementsJour,
     ajustements_du_jour,
@@ -167,6 +168,9 @@ class JourneeEnCours:
     ecartees: set[int] = field(default_factory=set)
     """Les rangs des sessions qui ne se joueront pas ici : jouees avant un redemarrage
     de l'organisateur, ou manquees."""
+    recherche: RechercheNiche | None = None
+    """Le vocabulaire de la niche du compte, pose par l'organisateur ; None en
+    simulation, ou pour un compte sans niche : les recherches ne tapent rien."""
 
     def a_jouer(self) -> tuple[SessionPlanifiee, ...]:
         """Les sessions du plan ni jouees ni ecartees, dans l'ordre du plan."""
@@ -318,6 +322,12 @@ def jouer_session(
         raise ValueError(f"session {session.index} du {en_cours.date} : deja jouee ou ecartee")
 
     placement = en_cours.placement
+    recherche = en_cours.recherche
+    if recherche is not None:
+        recherche = replace(
+            recherche,
+            exclus=etat.termes_recents(en_cours.date, recherche.lexique.delai_reprise_jours),
+        )
     moteur = MoteurSession(
         regles,
         en_cours.jour,
@@ -325,6 +335,7 @@ def jouer_session(
         en_cours.quotas,
         en_cours.ajustements,
         executant=executant,
+        recherche=recherche,
     )
     # Publier passe avant la duree prevue : la session porte son allongement.
     jouee = replace(
@@ -338,6 +349,8 @@ def jouer_session(
         {p.rang for p in en_cours.emises},
     )
     simulee = SessionSimulee(jouee, tuple(journal))
+    if moteur.termes_cherches:
+        etat.noter_recherches(moteur.termes_cherches, en_cours.date)
     en_cours.sessions.append(simulee)
     en_cours.emises.extend(moteur.publications_emises)
     en_cours.consultations.extend(moteur.consultations_emises)

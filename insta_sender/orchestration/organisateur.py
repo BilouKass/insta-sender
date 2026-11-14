@@ -48,6 +48,7 @@ from insta_sender.persistance.journees import (
     RegistreJournees,
     SessionDuJour,
 )
+from insta_sender.scenario.niches import LexiqueNiches
 from insta_sender.scenario.partage_telephone import LOI_DEBORDEMENT, ordonner_sur_telephone
 from insta_sender.scenario.schema import ReglesWarmup
 
@@ -109,6 +110,9 @@ class ReglagesOrganisateur:
     echecs_de_suite_max: int = 3
     pas_attente_s: float = 60.0
     """L'attente se fait par pas, pour qu'un arret soit entendu vite."""
+    lexique: LexiqueNiches | None = None
+    """Le vocabulaire des niches : les recherches d'un compte avec niche tapent ses
+    termes ; None, elles ne tapent rien (2026-11-14)."""
 
 
 @dataclass
@@ -209,7 +213,7 @@ def organiser_jour(
         fins_creneaux={c.nom: _en_minutes(c.fin) for c in regles.creneaux_horaires},
     )
     for affectation in affectations:
-        ouverte = ouvrir_journee(regles, depot, journees, affectation, jour)
+        ouverte = ouvrir_journee(regles, depot, journees, affectation, jour, reglages.lexique)
         if ouverte is not None:
             t.ouvertes[affectation.compte] = ouverte
     _placer_sur_telephone(t, jour)

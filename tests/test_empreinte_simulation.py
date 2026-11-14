@@ -23,7 +23,9 @@ COMPTES = tuple(f"empreinte_{rang}" for rang in range(4))
 JOURS = range(0, 14)
 # Refigee le 2026-11-11 (T3) : les actions regarder_stories_a_la_une,
 # parcourir_posts_recents et consulter_abonnements ont recu une loi de duree.
-EMPREINTE = "0198ab2ac9c3d048854d83ad1095bdcab530a461ad1e14a1546a03ad731b8b17"
+# Refigee le 2026-11-14 (recherche thematique) : la recherche tape de 1 a 3 termes par
+# visite (nb_termes_par_recherche) et gagne sa sortie, quitter_recherche.
+EMPREINTE = "44ba89b0afbb91169cfba65934ada7f84b3089f66c79ec2f40cf95ca492829e4"
 """sha256 des journees simulees de reference ; a ne changer que pour un changement de modele."""
 
 

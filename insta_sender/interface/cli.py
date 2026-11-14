@@ -385,13 +385,17 @@ def affectation_ajouter(
     remplacer: Annotated[
         bool, typer.Option(help="remplacer l'affectation du compte s'il en a deja une")
     ] = False,
+    niche: Annotated[
+        str | None,
+        typer.Option(help="niche du compte, une cle de regles/niches.yaml : ses recherches"),
+    ] = None,
 ) -> None:
     """Place un compte sur un telephone : cinq comptes au plus par telephone."""
 
     def commande(contexte: Contexte) -> Any:
         jour_0 = _lire_date(debut) if debut is not None else None
         return operations.affecter_compte(
-            contexte, compte, telephone, pseudo, fuseau, jour_0, remplacer
+            contexte, compte, telephone, pseudo, fuseau, jour_0, remplacer, niche
         )
 
     _executer(ctx, commande)

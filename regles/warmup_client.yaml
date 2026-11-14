@@ -278,6 +278,12 @@ distributions:
     r: 2.2
     p: 0.30
 
+  # Combien de termes une visite de la recherche tape, comme quelqu'un qui affine sa
+  # recherche. HYPOTHESE du 2026-11-14, acceptee par Baptiste avec le plan R.
+  nb_termes_par_recherche:
+    type: categorielle
+    valeurs: {1: 0.70, 2: 0.25, 3: 0.05}
+
   # Le fil melange plusieurs formats. Une photo se regarde d'un bloc, un
   # carrousel se balaie slide par slide, un reel se boucle. Ce sont trois
   # dynamiques differentes, pas trois noms pour la meme chose.
@@ -947,24 +953,32 @@ activites:
     ecran: recherche
     entree:
       - {action: aller_onglet_recherche, requiert_capacite: rechercher_theme_general}
+    # Plusieurs termes par visite, comme quelqu'un qui affine sa recherche (2026-11-14).
+    # Chaque terme est tire du vocabulaire de la niche du compte (regles/niches.yaml) ;
+    # avant le jour 3, la saisie n'est pas debloquee : on parcourt l'onglet Explorer.
     corps:
-      sequence:
-        - action: saisir_terme_recherche
-          requiert_capacite: rechercher_hashtag_niche
-          duree: {ref: distributions.duree_recherche_s}
-        - action: parcourir_resultats
-          duree: {ref: distributions.duree_recherche_s}
-        # Les resultats de recherche sont un mur de reels. On en ouvre un, et on
-        # retrouve la meme file verticale mono-format que l'onglet Reels : meme
-        # dynamique de visionnage, mais PAS la meme surface. Observe le 2026-09-27,
-        # ce reel est en plein ecran, sans la barre de navigation du bas, et on n'en
-        # sort que par un retour. On ne repasse donc pas par l'onglet, et l'activite
-        # se termine sur le noeud reels_plein_ecran, pas sur l'ecran de recherche.
-        # Il lui manque une sortie : voir la dette de la revue du 2026-09-27.
-        - action: ouvrir_reel_depuis_resultats
-          probabilite: 0.62
-          enchainer:
-            - sous_activite: defiler_reels
+      boucle:
+        nb_iterations: {ref: distributions.nb_termes_par_recherche}
+        iteration:
+          sequence:
+            - action: saisir_terme_recherche
+              requiert_capacite: rechercher_hashtag_niche
+              terme_de_niche: true
+              duree: {ref: distributions.duree_recherche_s}
+            - action: parcourir_resultats
+              duree: {ref: distributions.duree_recherche_s}
+            # Les resultats de recherche sont un mur de contenus. On en ouvre un, et on
+            # retrouve une file verticale, mais PAS la meme surface que l'onglet Reels :
+            # plein ecran, sans la barre de navigation du bas, et on n'en sort que par
+            # un retour (observe le 2026-09-27, revu le 2026-11-14 sur le 1953).
+            - action: ouvrir_reel_depuis_resultats
+              probabilite: 0.62
+              enchainer:
+                - sous_activite: defiler_reels
+    # La sortie qui manquait (dette de la revue du 2026-09-27) : des retours jusqu'a
+    # un ecran qui porte la barre d'onglets, pour que l'activite suivante y entre.
+    sortie:
+      - {action: quitter_recherche}
 
   parcourir_fil:
     description: >-

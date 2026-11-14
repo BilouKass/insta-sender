@@ -1259,6 +1259,17 @@
             "type": "boolean",
             "title": "Remplacer",
             "default": false
+          },
+          "niche": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Niche"
           }
         },
         "additionalProperties": false,
@@ -1268,7 +1279,7 @@
           "pseudo"
         ],
         "title": "CorpsAffectation",
-        "description": "Le telephone, le pseudo, le fuseau et le jour 0 d'un compte."
+        "description": "Le telephone, le pseudo, le fuseau, le jour 0 et la niche d'un compte."
       },
       "CorpsOperations": {
         "properties": {

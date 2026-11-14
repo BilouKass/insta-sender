@@ -49,6 +49,7 @@ from insta_sender.perception.ecran_reels import CATALOGUE_REELS_750X1334
 from insta_sender.persistance.affectations import Affectation
 from insta_sender.persistance.depot import DepotFichiers
 from insta_sender.persistance.journees import RegistreJournees, SessionDuJour
+from insta_sender.scenario.niches import charger_niches
 from insta_sender.scenario.restriction import charger_regles_restreintes
 from insta_sender.scenario.schema import ReglesWarmup
 from insta_sender.transport.appareil import Appareil, session_appareil
@@ -203,7 +204,11 @@ def organiser(
     if jours < 1:
         raise ErreurOperation("argument", "--jours : au moins 1")
     regles = charger_regles_restreintes(contexte.parametres.regles)
-    reglages = ReglagesOrganisateur(plafond_credits=plafond_credits)
+    fichier_niches = contexte.parametres.fichier_niches
+    reglages = ReglagesOrganisateur(
+        plafond_credits=plafond_credits,
+        lexique=charger_niches(fichier_niches) if fichier_niches.exists() else None,
+    )
     if a_blanc:
         if accelere:
             raise ErreurOperation("argument", "--accelere ne sert qu'en reel")

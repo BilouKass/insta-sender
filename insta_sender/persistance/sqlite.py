@@ -158,8 +158,11 @@ class DepotSqlite:
                         {
                             "historique_repartition_follows": donnees[
                                 "historique_repartition_follows"
-                            ]
-                        }
+                            ],
+                            # Depuis le 2026-11-14 : relu avec le reste, sans migration.
+                            "recherches_recentes": donnees["recherches_recentes"],
+                        },
+                        ensure_ascii=False,
                     ),
                     datetime.now(UTC).isoformat(timespec="seconds"),
                     None

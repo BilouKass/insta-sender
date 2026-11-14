@@ -101,6 +101,14 @@ from insta_sender.perception.ecran_profil import (
     EcranProfil,
     lire_ecran_profil,
 )
+from insta_sender.perception.ecran_recherche import (
+    CATALOGUE_RECHERCHE_750X1334,
+    CATALOGUE_REEL_PLEIN_ECRAN_750X1334,
+    CATALOGUE_VISIONNEUSE_750X1334,
+    CatalogueRecherche,
+    EcranRecherche,
+    lire_ecran_recherche,
+)
 from insta_sender.perception.ecran_reels import (
     CATALOGUE_REELS_750X1334,
     CatalogueReels,
@@ -125,12 +133,17 @@ from insta_sender.transport.modeles import (
     NomTouche,
     Primitive,
     Tap,
+    Texte,
     Touche,
 )
 
 _journal = structlog.get_logger(sous_systeme="action.reel")
 
 INTERRUPTIONS = (ControleRepris, CanalPerdu, AppareilHorsLigne)
+
+NON_JOUE_PLEIN_ECRAN = "non joue en plein ecran"
+"""Ouvrir un profil, remonter ou repasser depuis un resultat de recherche ouvert : pas
+encore joue (2026-11-14). Echec sans geste ; le moteur coupe l'activite."""
 
 COEUR_TOUJOURS_VIDE = "coeur toujours vide"
 """Le coeur tape ne s'est pas rempli, meme a une seconde lecture : like incertain."""
@@ -184,7 +197,9 @@ class ExecutantReel:
         feuille: CatalogueFeuille = CATALOGUE_FEUILLE_750X1334,
         fil: CatalogueFil = CATALOGUE_FIL_750X1334,
         accueil: CatalogueAccueilIos = CATALOGUE_ACCUEIL_IOS_750X1334,
+        recherche: CatalogueRecherche = CATALOGUE_RECHERCHE_750X1334,
     ) -> None:
+        self._recherche = recherche
         self._appareil = appareil
         self._catalogue = catalogue
         self._profil = profil
@@ -243,6 +258,13 @@ class ExecutantReel:
             "charger_video": self._regarder,
             "regarder_video": self._regarder,
             "regarder_slide_carrousel": self._balayer_carrousel,
+            # La recherche (2026-11-14) : un terme de la niche, des resultats, un resultat
+            # ouvert en plein ecran, puis des retours jusqu'a la barre d'onglets.
+            "aller_onglet_recherche": self._aller_onglet_recherche,
+            "saisir_terme_recherche": self._saisir_terme,
+            "parcourir_resultats": self._parcourir_resultats,
+            "ouvrir_reel_depuis_resultats": self._ouvrir_resultat,
+            "quitter_recherche": self._quitter_recherche,
         }
 
     @property
@@ -341,6 +363,8 @@ class ExecutantReel:
         return IssueAction.FAITE, ""
 
     def _defiler(self, demande: DemandeAction) -> IssueEtRaison:
+        if self._surface is Ecran.REELS_PLEIN_ECRAN:
+            return self._defiler_plein_ecran(demande)
         avant = self._lire_sur_les_reels()
         if self._main is None:
             x, y_depart, y_arrivee = self._catalogue.balayage
@@ -362,6 +386,8 @@ class ExecutantReel:
 
     def _remonter(self, demande: DemandeAction) -> IssueEtRaison:
         """Le reel qu'on vient de quitter : balayage vers le bas, et on doit y retomber."""
+        if self._surface is Ecran.REELS_PLEIN_ECRAN:
+            return IssueAction.ECHOUEE, NON_JOUE_PLEIN_ECRAN
         avant = self._lire_sur_les_reels()
         quitte = self._reel_quitte
         if quitte is None:
@@ -386,6 +412,8 @@ class ExecutantReel:
 
     def _repasser(self, demande: DemandeAction) -> IssueEtRaison:
         """Apres une remontee, le reel d'ou l'on venait : balayage vers le haut."""
+        if self._surface is Ecran.REELS_PLEIN_ECRAN:
+            return IssueAction.ECHOUEE, NON_JOUE_PLEIN_ECRAN
         avant = self._lire_sur_les_reels()
         cible = self._reel_a_repasser
         if cible is None:
@@ -414,6 +442,8 @@ class ExecutantReel:
         """Le profil de l'auteur : un tap sur le debut de son pseudo, lu sur l'image."""
         if self._surface is Ecran.FIL:
             return self._ouvrir_profil_depuis_le_fil()
+        if self._surface is Ecran.REELS_PLEIN_ECRAN:
+            return IssueAction.ECHOUEE, NON_JOUE_PLEIN_ECRAN
         avant = self._lire_sur_les_reels()
         if avant.pseudo is None:
             # Encart, feuille, reel en collaboration : le pseudo ouvrirait autre chose.
@@ -753,6 +783,8 @@ class ExecutantReel:
     def _aimer(self, demande: DemandeAction) -> IssueEtRaison:
         if self._surface is Ecran.FIL:
             return self._aimer_dans_le_fil()
+        if self._surface is Ecran.REELS_PLEIN_ECRAN:
+            return self._aimer_plein_ecran()
         avant = self._lire_sur_les_reels()
         if avant.decalage is None:
             # Pas de colonne (encart, feuille ouverte) : on ne sait pas ou est le coeur.
@@ -979,6 +1011,210 @@ class ExecutantReel:
         _journal.info("reel.retablissement", geste=repr(geste), vers=vers.value)
         self._pile = PileEcrans(self._navigation, vers)
         return True
+
+    # -- R : la recherche (2026-11-14) -----------------------------------------------
+
+    def _recherche_lue(self, capture: Capture) -> EcranRecherche:
+        try:
+            return lire_ecran_recherche(capture, self._recherche, self._catalogue)
+        except ValueError as erreur:
+            raise SessionInterrompue(f"capture illisible : {erreur}") from erreur
+
+    def _plein_ecran_lu(self, capture: Capture) -> tuple[EcranReels, CatalogueReels] | None:
+        """Un resultat ouvert : la visionneuse, ou un reel plein ecran ; None sinon.
+
+        Il faut la colonne de droite et pas de barre d'onglets : un ecran sombre sans
+        colonne (le centre de notifications) n'en est pas un.
+        """
+        for catalogue in (CATALOGUE_VISIONNEUSE_750X1334, CATALOGUE_REEL_PLEIN_ECRAN_750X1334):
+            try:
+                ecran = lire_ecran_reels(capture, catalogue)
+            except ValueError as erreur:
+                raise SessionInterrompue(f"capture illisible : {erreur}") from erreur
+            if not ecran.barre_presente and ecran.decalage is not None:
+                return ecran, catalogue
+        return None
+
+    def _tap_dans(self, zone: Zone) -> Tap:
+        """Un tap dans la zone : tire par la main, sinon en son centre."""
+        if self._main is None:
+            return Tap((zone.x0 + zone.x1) // 2, (zone.y0 + zone.y1) // 2)
+        return self._main.taper(_cadre(zone), self._interdites())
+
+    def _revenir_vers(self, but: Callable[[Capture], bool], retours: int = 3) -> bool:
+        """Des retours par le chevron jusqu'a ce que `but` soit vrai ; vrai s'il l'est.
+
+        Le chevron n'est tape que la ou il est : le champ actif, les resultats, ou un
+        resultat ouvert. Ailleurs, rien n'est touche.
+        """
+        for rang in range(retours + 1):
+            capture = self._appareil.capture()
+            if but(capture):
+                return True
+            if rang == retours:
+                break
+            ecran = self._recherche_lue(capture)
+            ouvert = self._plein_ecran_lu(capture) is not None
+            if not (ecran.est_champ_actif or ecran.est_resultats or ouvert):
+                return False
+            tap = self._tap_dans(self._recherche.cible_chevron)
+            self.dernier_geste = tap
+            self._appareil.executer(tap)
+            self._attendre(self._pause())
+        return False
+
+    def _aller_onglet_recherche(self, demande: DemandeAction) -> IssueEtRaison:
+        """Un tap sur la loupe ; depuis un resultat ouvert, d'abord des retours."""
+        if not self._reels(self._appareil.capture()).barre_presente and not (
+            self._revenir_vers(lambda capture: self._reels(capture).barre_presente)
+        ):
+            return IssueAction.ECHOUEE, "pas de barre d'onglets"
+        tap = self._tap_dans(self._recherche.cible_onglet)
+        issue, raison = self._geste(
+            tap,
+            lambda capture: self._recherche_lue(capture).est_explorer,
+            "pas arrive sur la recherche",
+            relire=True,
+        )
+        if issue is not IssueAction.ECHOUEE:
+            self._pile = PileEcrans(self._navigation, Ecran.RECHERCHE)
+            self._surface = Ecran.RECHERCHE
+        return issue, raison
+
+    def _saisir_terme(self, demande: DemandeAction) -> IssueEtRaison:
+        """Le terme de la niche : le champ, le texte, Entree ; faite si les resultats viennent.
+
+        Sans terme (compte sans niche), rien n'est touche. Depuis des resultats ou un
+        resultat ouvert, d'abord des retours jusqu'a Explorer : un humain qui affine sa
+        recherche repart du champ.
+        """
+        debut = self._horloge()
+        if not demande.terme:
+            return IssueAction.ECHOUEE, "aucun terme"
+        if not self._revenir_vers(lambda capture: self._recherche_lue(capture).est_explorer):
+            return IssueAction.ECHOUEE, "pas sur la recherche"
+        issue, raison = self._geste(
+            self._tap_dans(self._recherche.cible_champ),
+            lambda capture: self._recherche_lue(capture).est_champ_actif,
+            "champ ferme",
+            relire=True,
+        )
+        if issue is IssueAction.ECHOUEE:
+            return issue, raison
+        issue, raison = self._geste(
+            Texte(demande.terme),
+            lambda capture: self._recherche_lue(capture).est_champ_actif,
+            "champ ferme",
+        )
+        if issue is IssueAction.ECHOUEE:
+            return issue, raison
+        issue, raison = self._geste(
+            Touche(NomTouche.ENTREE),
+            lambda capture: self._recherche_lue(capture).est_resultats,
+            "pas de resultats",
+            relire=True,
+        )
+        if issue is not IssueAction.ECHOUEE:
+            self._pile = PileEcrans(self._navigation, Ecran.RECHERCHE)
+            self._attendre_le_reste(demande, debut)
+        return issue, raison
+
+    def _parcourir_resultats(self, demande: DemandeAction) -> IssueEtRaison:
+        """Un balayage doux dans la grille, puis regarder ; jamais pres de Meta AI."""
+        debut = self._horloge()
+        ecran = self._recherche_lue(self._appareil.capture())
+        if not (ecran.est_resultats or ecran.est_explorer):
+            return IssueAction.ECHOUEE, "pas sur des resultats"
+        zone = self._recherche.zone_grille
+        if self._main is None:
+            x = (zone.x0 + zone.x1) // 2
+            balayage = Balayage(x, 1000, x, 720)
+        else:
+            balayage = self._main.balayer_vers_le_haut(
+                vitesse_du_detail(demande.detail), _cadre(zone), self._interdites()
+            )
+
+        def encore(capture: Capture) -> bool:
+            apres = self._recherche_lue(capture)
+            return apres.est_resultats or apres.est_explorer
+
+        issue, raison = self._geste(balayage, encore, "plus sur les resultats")
+        if issue is not IssueAction.ECHOUEE:
+            self._attendre_le_reste(demande, debut)
+        return issue, raison
+
+    def _ouvrir_resultat(self, demande: DemandeAction) -> IssueEtRaison:
+        """Un tap sur une vignette, colonne de droite ; faite si elle s'ouvre en plein ecran."""
+        ecran = self._recherche_lue(self._appareil.capture())
+        if not (ecran.est_resultats or ecran.est_explorer):
+            return IssueAction.ECHOUEE, "pas sur des resultats"
+        issue, raison = self._geste(
+            self._tap_dans(self._recherche.cible_vignette),
+            lambda capture: self._plein_ecran_lu(capture) is not None,
+            "pas ouvert en plein ecran",
+            relire=True,
+        )
+        if issue is not IssueAction.ECHOUEE:
+            self._empiler("ouvrir_reel_depuis_resultats", Ecran.REELS_PLEIN_ECRAN)
+            self._surface = Ecran.REELS_PLEIN_ECRAN
+            self._reel_quitte = self._reel_a_repasser = self._reel_du_profil = None
+        return issue, raison
+
+    def _quitter_recherche(self, demande: DemandeAction) -> IssueEtRaison:
+        """Des retours jusqu'a la barre d'onglets ; deja la, rien n'est touche."""
+        if not self._revenir_vers(
+            lambda capture: self._reels(capture).barre_presente, retours=4
+        ):
+            raise SessionInterrompue("bloque dans la recherche : pas de retour a la barre")
+        self._surface = Ecran.REELS_ONGLET
+        self._pile = PileEcrans(self._navigation, Ecran.RECHERCHE)
+        return IssueAction.FAITE, ""
+
+    def _defiler_plein_ecran(self, demande: DemandeAction) -> IssueEtRaison:
+        """Le resultat suivant : un balayage vers le haut ; faite si l'auteur a change."""
+        lu = self._plein_ecran_lu(self._appareil.capture())
+        if lu is None:
+            return IssueAction.ECHOUEE, "pas en plein ecran"
+        avant, catalogue = lu
+        zone = catalogue.zone_balayage
+        if self._main is None:
+            x = (zone.x0 + zone.x1) // 2
+            balayage = Balayage(x, 900, x, 620)
+        else:
+            balayage = self._main.balayer_vers_le_haut(
+                vitesse_du_detail(demande.detail), _cadre(zone), self._interdites()
+            )
+
+        def suivant(capture: Capture) -> bool:
+            apres = self._plein_ecran_lu(capture)
+            return apres is not None and a_change_de_reel(avant, apres[0], apres[1])
+
+        return self._geste(balayage, suivant, "meme contenu")
+
+    def _aimer_plein_ecran(self) -> IssueEtRaison:
+        """Le coeur de la colonne du resultat ouvert ; jamais un coeur deja rouge."""
+        lu = self._plein_ecran_lu(self._appareil.capture())
+        if lu is None or lu[0].decalage is None:
+            return IssueAction.ECHOUEE, "coeur introuvable"
+        avant, catalogue = lu
+        if avant.coeur_aime:
+            return IssueAction.ECHOUEE, "deja aime"
+        decalage = avant.decalage or 0
+        if self._main is None:
+            tap = Tap(*catalogue.point_coeur_a(decalage))
+        else:
+            tap = self._main.taper(
+                _cadre(catalogue.cible_coeur.decaler(decalage)), self._interdites()
+            )
+
+        def aime(capture: Capture) -> bool:
+            apres = self._plein_ecran_lu(capture)
+            return apres is not None and apres[0].coeur_aime
+
+        issue, raison = self._geste(tap, aime, COEUR_TOUJOURS_VIDE, relire=True)
+        if issue is IssueAction.ECHOUEE and raison == COEUR_TOUJOURS_VIDE:
+            return IssueAction.INCERTAINE, raison
+        return issue, raison
 
     # -- F : le fil d'accueil ------------------------------------------------------
 

@@ -21,11 +21,7 @@ NON_SUPPORTEES: dict[str, str] = {
     # T4 : enregistrer, prive.
     "sauvegarder_contenu": "T4",
     # T5, le fil : joue depuis le chantier F du 2026-11-13.
-    # T6 : la recherche.
-    "aller_onglet_recherche": "T6",
-    "saisir_terme_recherche": "T6",
-    "parcourir_resultats": "T6",
-    "ouvrir_reel_depuis_resultats": "T6",
+    # T6, la recherche : jouee depuis le 2026-11-14.
     # T7 : les messages et la note.
     "aller_onglet_messages": "T7",
     "parcourir_notes": "T7",

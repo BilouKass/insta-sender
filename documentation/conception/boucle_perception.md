@@ -467,6 +467,39 @@ Quinze captures du fil (`captures/releve_1953_fil/`, hors depot), lues par
   rien a aimer ni a ouvrir : c'est le comportement voulu (retaper l'onglet), il coute
   un defilement de plus.
 
+### La recherche sur le 1953, releve du 2026-11-14
+
+Treize captures (`captures/releve_1953_recherche/`, hors depot), lues par
+`insta_sender/perception/ecran_recherche.py` et jouees par l'executant reel.
+
+- **Le champ dit « Search with Meta AI ».** Taper ouvre la liste des recherches
+  recentes du compte (celles d'avacamroll7 disaient sa niche : #jeeplife,
+  #musclecars, « country side girl »). ALI tape comme un clavier externe : pas de
+  clavier a l'ecran, pas de correction automatique, le « # » passe.
+- **Entree mene a une page de resultats** « For you » : un resume de Meta AI, des
+  puces (For you, Profiles, Audio, Tags), une grille de deux colonnes, et en bas un
+  champ « Ask a follow up » qui recouvre la barre d'onglets : zone interdite, aucun
+  geste n'y part.
+- **Un resultat s'ouvre dans une visionneuse plein ecran** sur fond noir, qui defile
+  verticalement de post en post ; sa colonne de droite ne bouge pas (decalage 0 a -2),
+  mais une photo claire derriere les icones fait tomber la correlation a 0,58 : seuil
+  a 0,45 pour elle. Un reel ouvert depuis Explorer garde la mise en page des Reels,
+  colonne plus basse de 98 px. Deux retours par le chevron ramenent a Explorer.
+- **Le vocabulaire vient de la niche du compte** (`regles/niches.yaml`) : le moteur
+  tire un type de terme puis un terme, sans reprendre un terme cherche depuis moins de
+  trois jours ; une visite tape de 1 a 3 termes. La recherche gagne sa sortie,
+  `quitter_recherche` : des retours jusqu'a la barre d'onglets.
+- **Pas encore joue en plein ecran** : ouvrir le profil de l'auteur, remonter au
+  contenu precedent. Echec sans geste, le moteur coupe l'activite.
+- **Essais du 2026-11-14** (`outils/essai_reel.py --moteur --activite
+  recherche_thematique --niche campagne_americaine --jour 7`) : le premier, 4 min et
+  352 credits, a tape #truckgirl, ouvert un carrousel, aime un post, puis s'est perdu
+  sur une photo claire (colonne lue a 0,58 sous un seuil de 0,6 : seuil abaisse a 0,45
+  pour la visionneuse). Le second, 3 min et 344 credits, a tape #jeeplife puis le
+  compte musclecars.nyc (retour par le chevron entre les deux), ouvert un resultat et
+  defile 4 fois sur 5 ; l'echec unique, une pochette musicale passagere a la place du
+  menu de la colonne. Instagram ouvert par son icone et ferme a la fin les deux fois.
+
 ### Deux surfaces pour une meme file de reels
 
 Observe par Baptiste le 2026-09-27 sur son application, a revalider sur la version

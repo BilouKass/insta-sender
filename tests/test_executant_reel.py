@@ -318,6 +318,12 @@ def test_l_executant_dit_quelles_actions_il_joue() -> None:
             "charger_video",
             "regarder_video",
             "regarder_slide_carrousel",
+            # La recherche, 2026-11-14.
+            "aller_onglet_recherche",
+            "saisir_terme_recherche",
+            "parcourir_resultats",
+            "ouvrir_reel_depuis_resultats",
+            "quitter_recherche",
         }
     )
 

@@ -64,6 +64,7 @@ from insta_sender.geste.humain import MainHumaine, StyleMoteur, tirer_style
 from insta_sender.interface.appareils import plateforme_depuis
 from insta_sender.perception.ecran_reels import CATALOGUE_REELS_750X1334, lire_ecran_reels
 from insta_sender.scenario.chargeur import charger_regles, regles_depuis_donnees
+from insta_sender.scenario.niches import RechercheNiche, charger_niches
 from insta_sender.scenario.plan_journee import SessionPlanifiee
 from insta_sender.scenario.programme import (
     JourEffectif,
@@ -569,8 +570,11 @@ def derouler_moteur(
     aimer: int,
     graine: int,
     debut_minute: float,
+    recherche: RechercheNiche | None = None,
 ) -> tuple[Session, list[Evenement]]:
     """Une session du moteur, de `minutes` minutes, jouee par l'executant reel.
+
+    `recherche` : le vocabulaire d'une niche, pour que la recherche tape ses termes.
 
     L'appareil doit etre ouvert ; rien n'est joue si la barre d'onglets n'est pas a
     l'ecran, car la session entre par l'onglet Reels.
@@ -597,6 +601,7 @@ def derouler_moteur(
         alea,
         CompteurQuotas(regles, alea.derive("quotas"), jour=jour.jour),
         executant=ExecutantEssai(executant, appareil, aimer, session),
+        recherche=recherche,
     )
     planifiee = SessionPlanifiee(
         index=0,
@@ -679,8 +684,13 @@ def analyser(argv: list[str] | None) -> argparse.Namespace:
     analyseur.add_argument(
         "--activite",
         default=ACTIVITE_REELS,
-        choices=[ACTIVITE_REELS, "parcourir_fil"],
-        help="la seule activite que le moteur enchaine : les Reels, ou le fil d'accueil",
+        choices=[ACTIVITE_REELS, "parcourir_fil", "recherche_thematique"],
+        help="la seule activite que le moteur enchaine : Reels, fil d'accueil ou recherche",
+    )
+    analyseur.add_argument(
+        "--niche",
+        default=None,
+        help="niche de regles/niches.yaml : la recherche tape ses termes",
     )
     analyseur.add_argument(
         "--probabilite-provoquee",
@@ -792,7 +802,14 @@ def principal(argv: list[str] | None = None) -> int:
             "plan": jour.plan_journee,
             "minutes": arguments.minutes,
             "activite": arguments.activite,
+            "niche": arguments.niche,
         }
+    recherche: RechercheNiche | None = None
+    if arguments.niche:
+        lexique = charger_niches(arguments.regles.parent / "niches.yaml")
+        if arguments.niche not in lexique.niches:
+            raise SystemExit(f"--niche : {arguments.niche!r} absente de niches.yaml")
+        recherche = RechercheNiche(lexique, arguments.niche)
     credits_avant = credits_apres = None
     enregistre: AppareilEnregistre | None = None
     plateforme: Plateforme | None = None
@@ -831,6 +848,7 @@ def principal(argv: list[str] | None = None) -> int:
                         arguments.aimer,
                         graine,
                         debut,
+                        recherche,
                     )
                 else:
                     session = derouler(

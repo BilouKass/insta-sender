@@ -1,8 +1,8 @@
 """Les regles reduites aux activites qu'un executant sait jouer.
 
 Chantier du 2026-11-12 (sessions reelles par compte, etape B4). L'executant reel ne
-joue pas encore toutes les activites du fichier : la recherche et les messages lui
-manquent (le fil est joue depuis le chantier F du 2026-11-13). Une session reelle qui
+joue pas encore toutes les activites du fichier : les messages lui manquent (le fil
+est joue depuis le 2026-11-13, la recherche depuis le 2026-11-14). Une session reelle qui
 les tirerait passerait son temps a echouer. On reduit donc l'enchainement de chaque
 plan de journee aux activites jouables, sans toucher au reste : budget, sessions,
 quotas, publications, lois. Le plan d'une journee ne lit pas l'enchainement : il
@@ -24,10 +24,11 @@ from ruamel.yaml import YAML
 from insta_sender.scenario.chargeur import regles_depuis_donnees
 from insta_sender.scenario.schema import ErreurRegles, ReglesWarmup
 
-ACTIVITES_REELLES = frozenset({"parcourir_reels", "parcourir_fil"})
+ACTIVITES_REELLES = frozenset({"parcourir_reels", "parcourir_fil", "recherche_thematique"})
 """Ce que l'executant reel joue de bout en bout : les Reels (2026-11-12) et le fil
 d'accueil (chantier F, 2026-11-13), d'ou partent la visite d'un profil, ses stories
-a la une, ses posts et ses abonnements. Manquent la recherche et les messages."""
+a la une, ses posts et ses abonnements, et la recherche thematique (2026-11-14). Manquent
+les messages."""
 
 
 def _garder(poids: Mapping[str, Any], activites: Collection[str]) -> dict[str, float]:

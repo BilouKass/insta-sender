@@ -332,5 +332,9 @@ def test_les_regles_restreintes_gardent_le_plan_du_jour(chemin_regles: Path) -> 
         assert a.plan == b.plan
     for plan in restreintes.plans_journee.values():
         if plan.enchainement is not None:
-            assert set(plan.enchainement.etat_initial) <= {"parcourir_reels", "parcourir_fil"}
+            assert set(plan.enchainement.etat_initial) <= {
+                "parcourir_reels",
+                "parcourir_fil",
+                "recherche_thematique",
+            }
             assert "parcourir_reels" in plan.enchainement.etat_initial

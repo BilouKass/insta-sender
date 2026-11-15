@@ -6,12 +6,15 @@ capture avant le geste, une apres, et une seconde lecture quand l'action relit.
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 import pytest
 
 from insta_sender.action.executant import DemandeAction, IssueAction, SessionInterrompue
 from insta_sender.action.reel import ExecutantReel
 from insta_sender.perception.ecran_fil import CATALOGUE_FIL_750X1334
 from insta_sender.perception.ecran_profil import CATALOGUE_PROFIL_750X1334
+from insta_sender.perception.ecran_reels import Zone
 from insta_sender.perception.ecrans import Ecran
 from insta_sender.transport.modeles import Balayage, Capture, Tap
 from insta_sender.transport.rejeu import AppareilRejeu
@@ -126,8 +129,18 @@ def test_sur_le_fil_un_like_jamais_vu_est_incertain() -> None:
 
 
 def test_un_coeur_sous_assistivetouch_n_est_pas_tape() -> None:
+    # Le bouton au bord gauche, la ou il etait du 2026-11-11 au 2026-11-15.
     sous_le_bouton = fil_synthetique(rangees=((800, False, None),))
-    executant, appareil = _sur_le_fil(sous_le_bouton)
+    appareil = _appareil(REELS, POST, sous_le_bouton)
+    horloge = Horloge()
+    executant = ExecutantReel(
+        appareil,
+        replace(CATALOGUE, zones_interdites=(Zone(0, 735, 130, 865),)),
+        attendre=horloge.attendre,
+        horloge=horloge,
+    )
+    assert executant.executer(ALLER_FIL).issue is IssueAction.FAITE
+    appareil.primitives.clear()
     resultat = executant.executer(AIMER)
     assert resultat.issue is IssueAction.ECHOUEE
     assert resultat.raison == "coeur hors d'atteinte"

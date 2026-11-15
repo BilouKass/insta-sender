@@ -172,15 +172,16 @@ def lire_ecran_recherche(
 
     loupe = part_sombre(catalogue.icone_loupe) >= catalogue.part_loupe
     accueil_vide = part_sombre(catalogue.icone_accueil) <= catalogue.part_accueil_max
-    signet = part_sombre(catalogue.signet) >= catalogue.part_signet
     pilule_poussee = moyenne(catalogue.bord_pilule) >= catalogue.seuil_bord_blanc
     noire = moyenne(catalogue.bande_noire) < catalogue.seuil_noir
     chevron = part_sombre(catalogue.cible_chevron) >= catalogue.part_chevron
     onglet = barre and loupe and accueil_vide
     return EcranRecherche(
         barre_presente=barre,
-        est_explorer=onglet and signet,
-        est_champ_actif=onglet and not signet and pilule_poussee,
+        # Le signet d'Explorer est sous AssistiveTouch depuis le 2026-11-15 : la pilule
+        # seule tranche (243 sur Explorer, 254 quand le chevron la pousse).
+        est_explorer=onglet and not pilule_poussee,
+        est_champ_actif=onglet and pilule_poussee,
         est_resultats=not barre and pilule_poussee and not noire and chevron,
         est_visionneuse=not barre and noire,
     )

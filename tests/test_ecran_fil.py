@@ -19,7 +19,7 @@ from insta_sender.perception.ecran_fil import (
     lire_ecran_fil,
     rangee_courante,
 )
-from insta_sender.perception.ecran_reels import CATALOGUE_REELS_750X1334, Zone
+from insta_sender.perception.ecran_reels import Zone
 from insta_sender.transport.modeles import Capture
 
 RELEVE_FIL = Path(__file__).resolve().parent.parent / "captures" / "releve_1953_fil"
@@ -114,8 +114,9 @@ def test_la_rangee_courante_est_la_plus_basse_hors_des_zones_interdites() -> Non
     assert [r.y for r in ecran.rangees] == [300, 800]
     courante = rangee_courante(ecran)
     assert courante is not None and courante.y == 800
-    # Le coeur du bas sous AssistiveTouch : on prend celui du haut.
-    sous_le_bouton = rangee_courante(ecran, CATALOGUE_REELS_750X1334.zones_interdites)
+    # Le coeur du bas sous AssistiveTouch, a sa place du 2026-11-11 au 2026-11-15 :
+    # on prend celui du haut.
+    sous_le_bouton = rangee_courante(ecran, (Zone(0, 735, 130, 865),))
     assert sous_le_bouton is not None and sous_le_bouton.y == 300
     assert rangee_courante(ecran, (Zone(0, 0, 750, 1334),)) is None
 

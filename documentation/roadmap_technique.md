@@ -11,7 +11,7 @@ d'iRemotech plus bas datent de la période du 2026-10-13 au 2026-11-10.
 
 ---
 
-## 0. État réel au 2026-11-14
+## 0. État réel au 2026-11-15
 
 Ce qui a changé depuis le 2026-11-10, en bref ; le détail vit dans les commits et dans
 `conception/changement_de_compte.md`.
@@ -20,7 +20,8 @@ Ce qui a changé depuis le 2026-11-10, en bref ; le détail vit dans les commits
   défiler, remonter, repasser), le profil d'un auteur (stories à la une, posts récents, abonnements,
   retour), depuis le chantier F du 2026-11-13 le fil d'accueil (aimer, défiler, carrousels, profil
   depuis un en-tête), et depuis le 2026-11-14 la recherche thématique (un terme de la niche du
-  compte, les résultats, un résultat ouvert en plein écran). Chaque geste est vérifié à l'image ; la
+  compte, les résultats, un résultat ouvert en plein écran), et depuis le 2026-11-15 l'enregistrement
+  (signet, privé) sur les trois surfaces. Chaque geste est vérifié à l'image ; la
   main humaine tire chaque tap et chaque balayage. Chaque session ouvre Instagram par son icône et le
   ferme à la fin (sélecteur d'apps, `app_close`).
 - **Niches** (2026-11-14) : `regles/niches.yaml`, un vocabulaire par niche (hashtags, mots-clés,
@@ -30,6 +31,8 @@ Ce qui a changé depuis le 2026-11-10, en bref ; le détail vit dans les commits
 - **Orchestration** : `insta organiser`, un processus par téléphone, avec un journal de journée par
   compte (reprise sans rien rejouer), des affectations compte ↔ téléphone ↔ fuseau, un plafond de
   crédits et des échecs répétés qui arrêtent le téléphone.
+- **Garde-fous** : trois échecs identiques d'affilée, ou cinq sans geste réussi entre deux, arrêtent
+  la session ; l'organisateur garde la capture de chaque échec (`donnees/echecs/`) pour le diagnostic.
 - **Ce que le réel ne joue pas encore** : les messages et la note, la publication
   (protocole J3-J11 et maintien), l'engagement public au-delà du like (follow, repost), et le
   changement de compte (un seul compte par téléphone en réel tant qu'il manque).

@@ -128,6 +128,8 @@ def test_aucun_autre_ecran_n_est_pris_pour_une_feuille() -> None:
     for chemin in sorted(CAPTURES.rglob("*.jpg")):
         if (chemin.parent.name, chemin.name) in FEUILLES_RELEVEES:
             continue
+        if chemin.parent.name.startswith("enregistrer"):
+            continue  # sondes du 2026-11-15 : enregistrer ouvre « Add to collection »
         capture = Capture(chemin.read_bytes(), 750, 1334, 0.0)
         try:
             feuille = lire_ecran_feuille(capture)

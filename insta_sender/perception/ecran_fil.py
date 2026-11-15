@@ -40,7 +40,7 @@ import json
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Final
+from typing import Final, Literal
 
 import numpy as np
 from numpy.lib.stride_tricks import sliding_window_view
@@ -87,6 +87,7 @@ def charger_signet(chemin: Path = SIGNET_750X1334) -> ModeleSignet:
 _BARRE: Final = Zone(0, 1290, 750, 1310)
 _ICONE_ACCUEIL: Final = Zone(52, 1262, 98, 1306)
 _ZONE_BALAYAGE: Final = Zone(150, 260, 480, 1150)
+_AUCUNE: Final = Zone(0, 0, 0, 0)
 
 
 @dataclass(frozen=True)
@@ -143,6 +144,8 @@ class CatalogueFil:
     zone_balayage: Zone = _ZONE_BALAYAGE
     """Ou un balayage peut partir et arriver : loin du haut (creer, notifications),
     de la colonne de droite (Follow, menus) et de la barre d'onglets."""
+    part_signet_plein: float = 0.6
+    """Part de pixels noirs de l'interieur du signet au-dela de laquelle il est plein."""
     seuil_defilement: float = 10.0
     """Ecart moyen de gris entre deux vignettes au-dela duquel le fil a bouge."""
 
@@ -164,6 +167,10 @@ class RangeeFil:
     """L'abscisse du point bleu d'un carrousel ; None si le post n'en est pas un."""
     image: Zone | None
     """Ou balayer le carrousel ; None sans carrousel ou si trop peu d'image se voit."""
+    signet: Zone = _AUCUNE
+    """Le signet (enregistrer), au bord droit de la rangee : la main y tire son tap."""
+    signet_enregistre: bool = False
+    """Le signet est plein, noir : le post est deja enregistre (2026-11-15)."""
 
 
 @dataclass(frozen=True)
@@ -224,18 +231,30 @@ def lire_ecran_fil(
 
 
 def _rangees(pixels: np.ndarray, gris: np.ndarray, catalogue: CatalogueFil) -> list[RangeeFil]:
-    """Les rangees d'actions : les pics de correlation avec le signet de reference."""
+    """Les rangees d'actions : les pics de correlation avec le signet de reference.
+
+    Deux modeles : le signet vide, et le meme rempli de noir, celui d'un post deja
+    enregistre (2026-11-15) ; sans le second, la rangee d'un post enregistre se perdait,
+    et son coeur avec elle. La meilleure des deux correlations l'emporte.
+    """
     signet = catalogue.signet
-    modele = np.asarray(signet.gris, dtype=float)
-    modele = (modele - modele.mean()) / modele.std()
+    vide = np.asarray(signet.gris, dtype=float)
+    plein = vide.copy()
+    for ligne in plein:  # chaque ligne remplie entre les deux bords du contour
+        bords = np.flatnonzero(ligne < 128)
+        if len(bords) >= 2:
+            ligne[bords[0] : bords[-1] + 1] = 20.0
     bande = gris[catalogue.haut_contenu : catalogue.bas_contenu, signet.x0 : signet.x1]
-    fenetres = sliding_window_view(bande, modele.shape)[:, 0]
+    fenetres = sliding_window_view(bande, vide.shape)[:, 0]
     moyennes = fenetres.mean(axis=(1, 2))
     ecarts = fenetres.std(axis=(1, 2))
     centres = fenetres - moyennes[:, None, None]
-    with np.errstate(divide="ignore", invalid="ignore"):
-        scores = (centres * modele).mean(axis=(1, 2)) / ecarts
-    scores = np.nan_to_num(scores, nan=0.0, posinf=0.0, neginf=0.0)
+    scores = np.zeros(len(fenetres))
+    for brut in (vide, plein):
+        modele = (brut - brut.mean()) / brut.std()
+        with np.errstate(divide="ignore", invalid="ignore"):
+            un = (centres * modele).mean(axis=(1, 2)) / ecarts
+        scores = np.maximum(scores, np.nan_to_num(un, nan=0.0, posinf=0.0, neginf=0.0))
     rangees: list[RangeeFil] = []
     rang = 0
     while rang < len(scores):
@@ -267,6 +286,11 @@ def _rangee(pixels: np.ndarray, gris: np.ndarray, y: int, catalogue: CatalogueFi
         if int(bleus.sum()) >= catalogue.pixels_point_bleu and fond >= catalogue.fond_points:
             point = bx0 + round(float(np.nonzero(bleus)[1].mean()))
 
+    # Le signet : x 685 a 719 releves ; plein et noir une fois le post enregistre.
+    signet = Zone(678, y - 28, 726, y + 28)
+    interieur = gris[y - 10 : y + 10, 694:711]
+    signet_plein = float((interieur < 60).mean()) >= catalogue.part_signet_plein
+
     image: Zone | None = None
     if point is not None:
         ix0, idy0, ix1, idy1 = catalogue.image_carrousel
@@ -279,6 +303,8 @@ def _rangee(pixels: np.ndarray, gris: np.ndarray, y: int, catalogue: CatalogueFi
         coeur_aime=part_rouge > catalogue.seuil_coeur_rouge,
         point_carrousel=point,
         image=image,
+        signet=signet,
+        signet_enregistre=signet_plein,
     )
 
 
@@ -357,19 +383,24 @@ def _touche(zone: Zone, interdites: Sequence[Zone]) -> bool:
 
 
 def rangee_courante(
-    ecran: EcranFil, interdites: Sequence[Zone] = (), catalogue: CatalogueFil | None = None
+    ecran: EcranFil,
+    interdites: Sequence[Zone] = (),
+    catalogue: CatalogueFil | None = None,
+    cible: Literal["coeur", "signet"] = "coeur",
 ) -> RangeeFil | None:
-    """La rangee du post courant : la plus basse dont le coeur se touche sans risque.
+    """La rangee du post courant : la plus basse dont la `cible` se touche sans risque.
 
-    Un coeur qui deborde du contenu, ou qui touche une zone interdite (le bouton
-    AssistiveTouch), ne compte pas : on ne tape jamais a moitie.
+    Une cible qui deborde du contenu, ou qui touche une zone interdite (le bouton
+    AssistiveTouch), ne compte pas : on ne tape jamais a moitie. Le coeur est au bord
+    gauche, le signet au bord droit : un coeur sous AssistiveTouch n'empeche pas
+    d'enregistrer (sonde du 2026-11-15).
     """
     catalogue = catalogue or CATALOGUE_FIL_750X1334
     for rangee in reversed(ecran.rangees):
-        coeur = rangee.coeur
-        if coeur.y0 < catalogue.haut_contenu or coeur.y1 > catalogue.bas_contenu:
+        zone = rangee.coeur if cible == "coeur" else rangee.signet
+        if zone.y0 < catalogue.haut_contenu or zone.y1 > catalogue.bas_contenu:
             continue
-        if _touche(coeur, interdites):
+        if _touche(zone, interdites):
             continue
         return rangee
     return None

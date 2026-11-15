@@ -18,8 +18,7 @@ from insta_sender.transport.profils import CAPACITES_ALIREMOTE, MODELE_COUT_ALIR
 from insta_sender.transport.rejeu import AppareilRejeu
 
 NON_SUPPORTEES: dict[str, str] = {
-    # T4 : enregistrer, prive.
-    "sauvegarder_contenu": "T4",
+    # T4, enregistrer : joue depuis le 2026-11-15.
     # T5, le fil : joue depuis le chantier F du 2026-11-13.
     # T6, la recherche : jouee depuis le 2026-11-14.
     # T7 : les messages et la note.

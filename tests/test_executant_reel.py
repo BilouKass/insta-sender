@@ -324,6 +324,8 @@ def test_l_executant_dit_quelles_actions_il_joue() -> None:
             "parcourir_resultats",
             "ouvrir_reel_depuis_resultats",
             "quitter_recherche",
+            # Enregistrer, 2026-11-15.
+            "sauvegarder_contenu",
         }
     )
 
@@ -362,7 +364,7 @@ def test_un_succes_entre_deux_echecs_remet_le_compte_a_zero() -> None:
 def test_une_action_non_supportee_repetee_n_arrete_pas_la_session() -> None:
     executant = _executant(_appareil())
     for _ in range(5):
-        resultat = executant.executer(DemandeAction("sauvegarder_contenu", 0.0))
+        resultat = executant.executer(DemandeAction("republier_contenu", 0.0))
         assert resultat.raison == "non supportee"
 
 

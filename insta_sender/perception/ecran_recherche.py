@@ -55,6 +55,9 @@ CATALOGUE_VISIONNEUSE_750X1334 = replace(
     coeur=Zone(676, 698, 705, 726),
     point_coeur=(690, 711),
     cible_coeur=Zone(665, 686, 716, 737),
+    # Le signet : x 670 a 708, y 1169 a 1213 (releve du 2026-11-14, capture 06).
+    cible_signet=Zone(664, 1162, 716, 1220),
+    interieur_signet=Zone(680, 1179, 698, 1202),
     colonne=charger_profil_colonne(PROFIL_VISIONNEUSE_750X1334),
     # La colonne ne bouge pas (decalage -2 a 0 sur dix captures de deux jours), mais une
     # photo claire derriere les icones fait tomber la correlation a 0,58 (essai du

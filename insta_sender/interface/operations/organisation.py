@@ -59,6 +59,9 @@ _journal = journal("interface.organisation")
 
 ETIQUETTE = "organisateur"
 """Le nom sous lequel les sessions sont declarees, lisible par l'equipe au tableau de bord."""
+RESERVE_FERMETURE = 100.0
+"""Credits au-dessus du plafond du jour, gardes pour fermer Instagram en fin de session :
+une action et deux captures, 22 credits, avec de la marge."""
 PLAFOND_PAR_DEFAUT = 6000.0
 """Credits d'un telephone par jour : le forfait d'un iPhone chez ALI, environ 6000."""
 
@@ -107,9 +110,16 @@ class HorlogeAcceleree:
 class PosteAppareil:
     """Un vrai telephone : la main du compte, l'executant reel, la session declaree."""
 
-    def __init__(self, appareil: Appareil, config: ConfigGestesHumains) -> None:
+    def __init__(
+        self,
+        appareil: Appareil,
+        config: ConfigGestesHumains,
+        dossier_echecs: Path | None = None,
+    ) -> None:
         self._appareil = appareil
         self._config = config
+        self._dossier_echecs = dossier_echecs
+        """Ou garder les captures des echecs, par jour et par compte ; None : nulle part."""
         self._catalogue = CATALOGUE_REELS_750X1334
 
     def occupe(self) -> str | None:
@@ -147,7 +157,12 @@ class PosteAppareil:
             catalogue.hauteur,
             catalogue.px_par_mm,
         )
-        executant = ExecutantReel(self._appareil, catalogue, main=main)
+        dossier = (
+            self._dossier_echecs / ouverte.journal.date.isoformat() / ouverte.journal.compte
+            if self._dossier_echecs is not None
+            else None
+        )
+        executant = ExecutantReel(self._appareil, catalogue, main=main, dossier_echecs=dossier)
         with session_appareil(self._appareil, ETIQUETTE):
             if not executant.ouvrir_instagram():
                 raise TelephonePasPret(
@@ -289,8 +304,10 @@ def _reel(
     config = charger_config_gestes()
     parametres = contexte.parametres
     if reglages.plafond_credits is not None:
+        # La butee de la plateforme laisse de quoi fermer Instagram : une session plus
+        # chere que son estimation ne doit pas le laisser ouvert (sonde du 2026-11-15).
         parametres = parametres.model_copy(
-            update={"aliremote_plafond_credits": reglages.plafond_credits}
+            update={"aliremote_plafond_credits": reglages.plafond_credits + RESERVE_FERMETURE}
         )
     rendus = []
     for rang in range(jours):
@@ -299,7 +316,12 @@ def _reel(
             horloge.attendre((prochain_minuit(maintenant) - maintenant).total_seconds())
         plateforme = plateforme_depuis(parametres)
         try:
-            poste = PosteAppareil(plateforme.appareil(affectations[0].telephone), config)
+            telephone = affectations[0].telephone
+            poste = PosteAppareil(
+                plateforme.appareil(telephone),
+                config,
+                dossier_echecs=contexte.parametres.dossier_donnees / "echecs" / telephone,
+            )
             bilan = organiser_jour(
                 regles, contexte.depot, journees, affectations, poste, horloge, reglages
             )

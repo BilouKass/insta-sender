@@ -600,6 +600,17 @@ aussi compté, donc jamais de cycle enregistrer puis retirer.
 Meta écrit qu'enregistrer un contenu recommandé « can help the system show you similar content in the
 future ». L'enregistrement niche le compte qui le fait, pas seulement le créateur qui le reçoit.
 
+**Relevé et sondes du 2026-11-15 sur le 1953** : le signet n'est plus dans un menu. Sur un reel, il est
+dans la colonne de droite, sous le partage (x 670 à 708, y 1005 à 1049 sans bannière) ; dans la
+visionneuse de la recherche, au même x, y 1169 à 1213 ; sur le fil, au bord droit de la rangée
+d'actions. Vide, c'est un contour ; enregistré, il est plein, blanc sur les Reels et la visionneuse,
+noir sur le fil. Un tap sur le signet enregistre, et ouvre aussitôt une feuille « Add to collection »
+(« Saved » cochée, puis les collections du compte) : l'exécutant la tient pour la preuve de
+l'enregistrement et la referme d'un tap au-dessus d'elle, jamais dans la feuille. Un signet déjà plein
+n'est jamais touché : un second tap retirerait l'enregistrement. Sur le fil, la rangée d'un post
+enregistré se reconnaît à un second modèle, le signet rempli ; et le fil attend 1,5 s après chaque
+balayage, l'inertie ayant fait taper un signet qui glissait encore.
+
 ### Republier
 
 Lancé le 2025-08-06. Bouton Repost sur un reel ou une publication publics. Un texte est possible, par

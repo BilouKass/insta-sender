@@ -67,6 +67,7 @@ from __future__ import annotations
 
 import time
 from collections.abc import Callable, Sequence
+from pathlib import Path
 
 import structlog
 
@@ -145,6 +146,20 @@ NON_JOUE_PLEIN_ECRAN = "non joue en plein ecran"
 """Ouvrir un profil, remonter ou repasser depuis un resultat de recherche ouvert : pas
 encore joue (2026-11-14). Echec sans geste ; le moteur coupe l'activite."""
 
+SIGNET_TOUJOURS_VIDE = "signet toujours vide"
+"""Le signet tape ne s'est pas rempli, meme a une seconde lecture : enregistrement incertain."""
+
+INERTIE_FIL_S = 1.5
+"""Le temps que le fil s'arrete apres un balayage, avant toute autre action."""
+
+ECHECS_GARDES_MAX = 300
+"""Au plus autant de captures d'echecs gardees par executant, c'est-a-dire par session."""
+
+ECHECS_SANS_PROGRES_MAX = 5
+"""Autant de fois le meme echec sans geste, sans aucun geste reussi entre deux, et la
+session s'arrete, meme si des attentes reussies les separent. Essai du 2026-11-14 : douze
+« pas en plein ecran » sur un ecran non reconnu, chacun suivi d'un « regarder »."""
+
 COEUR_TOUJOURS_VIDE = "coeur toujours vide"
 """Le coeur tape ne s'est pas rempli, meme a une seconde lecture : like incertain."""
 
@@ -198,8 +213,14 @@ class ExecutantReel:
         fil: CatalogueFil = CATALOGUE_FIL_750X1334,
         accueil: CatalogueAccueilIos = CATALOGUE_ACCUEIL_IOS_750X1334,
         recherche: CatalogueRecherche = CATALOGUE_RECHERCHE_750X1334,
+        dossier_echecs: Path | None = None,
     ) -> None:
         self._recherche = recherche
+        self._dossier_echecs = dossier_echecs
+        """Ou garder la capture de chaque echec et de chaque effet incertain, pour les
+        comprendre apres coup (2026-11-15) ; None : rien n'est garde."""
+        self._derniere_capture: Capture | None = None
+        self._echecs_gardes = 0
         self._appareil = appareil
         self._catalogue = catalogue
         self._profil = profil
@@ -233,6 +254,8 @@ class ExecutantReel:
         """La derniere action echouee sans geste, et sa raison."""
         self._echecs_a_vide = 0
         """Combien de fois de suite elle a echoue ainsi."""
+        self._sans_progres: dict[tuple[str, str], int] = {}
+        """Les echecs sans geste depuis le dernier geste reussi, par action et raison."""
         self._actions: dict[str, Callable[[DemandeAction], IssueEtRaison]] = {
             "charger_reel": self._regarder,
             "regarder_reel": self._regarder,
@@ -265,6 +288,8 @@ class ExecutantReel:
             "parcourir_resultats": self._parcourir_resultats,
             "ouvrir_reel_depuis_resultats": self._ouvrir_resultat,
             "quitter_recherche": self._quitter_recherche,
+            # Enregistrer, prive (2026-11-15) : le signet du contenu courant.
+            "sauvegarder_contenu": self._sauvegarder,
         }
 
     @property
@@ -325,8 +350,38 @@ class ExecutantReel:
                 f"{demande.nom} a dure {resultat.duree_s:.0f} s pour "
                 f"{demande.duree_prevue_s:.0f} prevues : le temps a saute (veille ?)"
             )
+        self._garder_l_echec(demande, resultat)
         self._compter_les_echecs_a_vide(demande, resultat)
         return resultat
+
+    def _capturer(self) -> Capture:
+        """Une capture de l'appareil, retenue pour garder celle d'un echec."""
+        capture = self._appareil.capture()
+        self._derniere_capture = capture
+        return capture
+
+    def _garder_l_echec(self, demande: DemandeAction, resultat: ResultatAction) -> None:
+        """Ecrit la derniere capture d'un echec ou d'un effet incertain, s'il y a un dossier.
+
+        Rien de plus a payer : la capture a deja ete prise. Au plus `ECHECS_GARDES_MAX`
+        par executant ; une erreur d'ecriture n'arrete jamais une session.
+        """
+        utile = resultat.issue is IssueAction.INCERTAINE or (
+            resultat.issue is IssueAction.ECHOUEE and resultat.raison != "non supportee"
+        )
+        capture = self._derniere_capture
+        if self._dossier_echecs is None or capture is None or not utile:
+            return
+        if self._echecs_gardes >= ECHECS_GARDES_MAX:
+            return
+        self._echecs_gardes += 1
+        raison = "".join(c if c.isalnum() else "_" for c in resultat.raison)[:40]
+        nom = f"{self._echecs_gardes:03d}_{demande.nom}_{raison}.jpg"
+        try:
+            self._dossier_echecs.mkdir(parents=True, exist_ok=True)
+            (self._dossier_echecs / nom).write_bytes(capture.donnees)
+        except OSError as erreur:
+            _journal.warning("reel.echec_non_garde", fichier=nom, erreur=str(erreur))
 
     def _compter_les_echecs_a_vide(
         self, demande: DemandeAction, resultat: ResultatAction
@@ -335,8 +390,23 @@ class ExecutantReel:
 
         Une action non supportee n'en est pas un : c'est un choix, pas un blocage. Toute
         autre issue entre deux echecs remet le compte a zero.
+
+        Et apres `ECHECS_SANS_PROGRES_MAX` fois le meme echec sans geste, sans aucun geste
+        reussi entre deux : les attentes, qui reussissent sans rien toucher, ne remettent
+        pas ce second compte a zero (un ecran non reconnu entre des « regarder »).
         """
         echec = resultat.issue is IssueAction.ECHOUEE and resultat.raison != "non supportee"
+        if resultat.issue is not IssueAction.ECHOUEE and self.dernier_geste is not None:
+            self._sans_progres.clear()
+        elif echec and self.dernier_geste is None:
+            cle_sans_progres = (demande.nom, resultat.raison)
+            fois = self._sans_progres.get(cle_sans_progres, 0) + 1
+            self._sans_progres[cle_sans_progres] = fois
+            if fois >= ECHECS_SANS_PROGRES_MAX:
+                raise SessionInterrompue(
+                    f"{demande.nom} : {resultat.raison}, {fois} fois sans geste reussi"
+                    " entre deux"
+                )
         if not echec:
             self._echec_a_vide, self._echecs_a_vide = None, 0
             return
@@ -478,7 +548,7 @@ class ExecutantReel:
         depuis_le_fil = self._surface is Ecran.FIL
         verifier = self._sur_le_fil if depuis_le_fil else self._sur_reels(revenu)
         for tentative in range(2):
-            if not self._sur_profil(self._appareil.capture()):
+            if not self._sur_profil(self._capturer()):
                 if tentative == 0:
                     return IssueAction.ECHOUEE, "pas sur un profil"
                 break
@@ -514,7 +584,7 @@ class ExecutantReel:
         """
         try:
             for _ in range(essais):
-                capture = self._appareil.capture()
+                capture = self._capturer()
                 reels = self._reels(capture)
                 if reels.est_reels and reels.barre_presente:
                     self._pile = PileEcrans(self._navigation, Ecran.REELS_ONGLET)
@@ -551,7 +621,7 @@ class ExecutantReel:
         Une erreur de la plateforme rend faux.
         """
         try:
-            capture = self._appareil.capture()
+            capture = self._capturer()
             if self._reels(capture).barre_presente:
                 return True
             icone = lire_accueil_ios(capture, self._accueil).icone_instagram
@@ -563,7 +633,7 @@ class ExecutantReel:
                 self.dernier_geste = geste
                 self._appareil.executer(geste)
                 self._attendre(self._pause())
-                accueil = lire_accueil_ios(self._appareil.capture(), self._accueil)
+                accueil = lire_accueil_ios(self._capturer(), self._accueil)
                 icone = accueil.icone_instagram
             if icone is None:
                 _journal.warning("reel.ouverture", raison="icone d'Instagram introuvable")
@@ -576,7 +646,7 @@ class ExecutantReel:
             self._appareil.executer(tap)
             for _ in range(lectures):
                 self._attendre(self._pause() + 1.0)
-                if self._reels(self._appareil.capture()).barre_presente:
+                if self._reels(self._capturer()).barre_presente:
                     self._pile = PileEcrans(self._navigation, Ecran.FIL)
                     self._surface = Ecran.REELS_ONGLET
                     return True
@@ -593,13 +663,13 @@ class ExecutantReel:
         une autre application). Une erreur de la plateforme rend faux.
         """
         try:
-            if lire_accueil_ios(self._appareil.capture(), self._accueil).icone_instagram:
+            if lire_accueil_ios(self._capturer(), self._accueil).icone_instagram:
                 return True
             geste = FermerApplication()
             self.dernier_geste = geste
             self._appareil.executer(geste)
             self._attendre(self._pause())
-            capture = self._appareil.capture()
+            capture = self._capturer()
             if lire_accueil_ios(capture, self._accueil).icone_instagram is not None:
                 return True
             # Une autre page de l'ecran d'accueil : pas d'icone, mais plus de barre non plus.
@@ -763,7 +833,7 @@ class ExecutantReel:
 
     def _lire_profil(self) -> EcranProfil:
         """Capture et lit l'ecran comme un profil, une liste ou une visionneuse."""
-        return self._profil_lu(self._appareil.capture())
+        return self._profil_lu(self._capturer())
 
     def _profil_lu(self, capture: Capture) -> EcranProfil:
         try:
@@ -895,11 +965,11 @@ class ExecutantReel:
                 raise
             return self._trancher_le_doute(verifier)
         self._attendre(self._pause())
-        if verifier(self._appareil.capture()):
+        if verifier(self._capturer()):
             return IssueAction.FAITE, ""
         if relire:
             self._attendre(self._pause())
-            if verifier(self._appareil.capture()):
+            if verifier(self._capturer()):
                 return IssueAction.FAITE, ""
         return IssueAction.ECHOUEE, raison_echec
 
@@ -928,7 +998,7 @@ class ExecutantReel:
         """Le geste est parti sans reponse : l'ecran dit s'il a agi, sinon c'est incertain."""
         try:
             self._attendre(self._pause())
-            constate = verifier(self._appareil.capture())
+            constate = verifier(self._capturer())
         except (ErreurPlateforme, SessionInterrompue):
             return IssueAction.INCERTAINE, "geste sans reponse, ecran illisible"
         if constate:
@@ -944,7 +1014,7 @@ class ExecutantReel:
 
     def _lire(self) -> EcranReels:
         """Capture et lit l'ecran des Reels."""
-        return self._reels(self._appareil.capture())
+        return self._reels(self._capturer())
 
     def _lire_sur_les_reels(self) -> EcranReels:
         """L'ecran avant un geste ; s'il n'est pas celui des Reels, la session s'arrete.
@@ -952,7 +1022,7 @@ class ExecutantReel:
         Sauf devant un ecran inattendu que l'on sait refermer (une feuille, un autre
         onglet), dans la limite de `RETABLISSEMENTS_MAX` par session.
         """
-        capture = self._appareil.capture()
+        capture = self._capturer()
         ecran = self._reels(capture)
         if not ecran.est_reels and self._retablir(capture):
             ecran = self._lire()
@@ -1012,6 +1082,93 @@ class ExecutantReel:
         self._pile = PileEcrans(self._navigation, vers)
         return True
 
+    # -- T4 : enregistrer (2026-11-15) ------------------------------------------------
+
+    def _sauvegarder(self, demande: DemandeAction) -> IssueEtRaison:
+        """Un tap sur le signet du contenu courant ; jamais sur un signet deja plein.
+
+        Comme le like : un tap sur un signet plein retirerait l'enregistrement, on n'y
+        touche pas ; un signet reste vide apres le tap est incertain, et compte.
+        """
+        if self._surface is Ecran.FIL:
+            avant_fil = self._lire_sur_le_fil()
+            rangee = rangee_courante(
+                avant_fil, self._catalogue.zones_interdites, self._fil, cible="signet"
+            )
+            if rangee is None:
+                return IssueAction.ECHOUEE, "signet introuvable"
+            if rangee.signet_enregistre:
+                return IssueAction.ECHOUEE, "deja enregistre"
+
+            def enregistre_fil(capture: Capture) -> bool:
+                return any(
+                    abs(r.y - rangee.y) <= 20 and r.signet_enregistre
+                    for r in self._fil_lu(capture).rangees
+                )
+
+            return self._taper_le_signet(rangee.signet, enregistre_fil)
+        if self._surface is Ecran.REELS_PLEIN_ECRAN:
+            lu = self._plein_ecran_lu(self._capturer())
+            if lu is None:
+                return IssueAction.ECHOUEE, "signet introuvable"
+            avant, catalogue = lu
+
+            def enregistre_plein(capture: Capture) -> bool:
+                apres = self._plein_ecran_lu(capture)
+                return apres is not None and apres[0].signet_enregistre
+
+            enregistre: Callable[[Capture], bool] = enregistre_plein
+        else:
+            avant, catalogue = self._lire_sur_les_reels(), self._catalogue
+            enregistre = self._sur_reels(lambda ecran: ecran.signet_enregistre)
+        if avant.decalage is None:
+            return IssueAction.ECHOUEE, "signet introuvable"
+        if avant.signet_enregistre:
+            return IssueAction.ECHOUEE, "deja enregistre"
+        return self._taper_le_signet(catalogue.cible_signet.decaler(avant.decalage), enregistre)
+
+    def _taper_le_signet(
+        self, cible: Zone, enregistre: Callable[[Capture], bool]
+    ) -> IssueEtRaison:
+        """Le tap, puis le signet plein ; ou la feuille « Add to collection ».
+
+        Sonde du 2026-11-15 : sur les Reels, enregistrer ouvre aussitot une feuille de
+        collections (« Saved » cochee). Elle dit que c'est enregistre, et cache la
+        colonne : on la referme d'un tap au-dessus d'elle, jamais dans la feuille.
+        """
+
+        def enregistre_ou_feuille(capture: Capture) -> bool:
+            if enregistre(capture):
+                return True
+            return lire_ecran_feuille(capture, self._feuille, self._catalogue).est_feuille
+
+        issue, raison = self._geste(
+            self._tap_dans(cible), enregistre_ou_feuille, SIGNET_TOUJOURS_VIDE, relire=True
+        )
+        if issue is not IssueAction.ECHOUEE:
+            self._refermer_la_feuille()
+        elif raison == SIGNET_TOUJOURS_VIDE:
+            return IssueAction.INCERTAINE, raison
+        return issue, raison
+
+    def _refermer_la_feuille(self) -> None:
+        """Referme la feuille ouverte par un enregistrement, d'un tap au-dessus d'elle.
+
+        Sans place au-dessus, rien n'est touche : la remise en ordre de l'action suivante
+        s'en chargera, ou la session s'arretera devant un ecran inconnu.
+        """
+        feuille = lire_ecran_feuille(self._capturer(), self._feuille, self._catalogue)
+        if not feuille.est_feuille or feuille.zone_au_dessus is None:
+            return
+        self._geste(
+            self._tap_dans(feuille.zone_au_dessus),
+            lambda capture: (
+                not lire_ecran_feuille(capture, self._feuille, self._catalogue).est_feuille
+            ),
+            "feuille toujours ouverte",
+            relire=True,
+        )
+
     # -- R : la recherche (2026-11-14) -----------------------------------------------
 
     def _recherche_lue(self, capture: Capture) -> EcranRecherche:
@@ -1048,7 +1205,7 @@ class ExecutantReel:
         resultat ouvert. Ailleurs, rien n'est touche.
         """
         for rang in range(retours + 1):
-            capture = self._appareil.capture()
+            capture = self._capturer()
             if but(capture):
                 return True
             if rang == retours:
@@ -1065,7 +1222,7 @@ class ExecutantReel:
 
     def _aller_onglet_recherche(self, demande: DemandeAction) -> IssueEtRaison:
         """Un tap sur la loupe ; depuis un resultat ouvert, d'abord des retours."""
-        if not self._reels(self._appareil.capture()).barre_presente and not (
+        if not self._reels(self._capturer()).barre_presente and not (
             self._revenir_vers(lambda capture: self._reels(capture).barre_presente)
         ):
             return IssueAction.ECHOUEE, "pas de barre d'onglets"
@@ -1122,7 +1279,7 @@ class ExecutantReel:
     def _parcourir_resultats(self, demande: DemandeAction) -> IssueEtRaison:
         """Un balayage doux dans la grille, puis regarder ; jamais pres de Meta AI."""
         debut = self._horloge()
-        ecran = self._recherche_lue(self._appareil.capture())
+        ecran = self._recherche_lue(self._capturer())
         if not (ecran.est_resultats or ecran.est_explorer):
             return IssueAction.ECHOUEE, "pas sur des resultats"
         zone = self._recherche.zone_grille
@@ -1145,7 +1302,7 @@ class ExecutantReel:
 
     def _ouvrir_resultat(self, demande: DemandeAction) -> IssueEtRaison:
         """Un tap sur une vignette, colonne de droite ; faite si elle s'ouvre en plein ecran."""
-        ecran = self._recherche_lue(self._appareil.capture())
+        ecran = self._recherche_lue(self._capturer())
         if not (ecran.est_resultats or ecran.est_explorer):
             return IssueAction.ECHOUEE, "pas sur des resultats"
         issue, raison = self._geste(
@@ -1172,7 +1329,7 @@ class ExecutantReel:
 
     def _defiler_plein_ecran(self, demande: DemandeAction) -> IssueEtRaison:
         """Le resultat suivant : un balayage vers le haut ; faite si l'auteur a change."""
-        lu = self._plein_ecran_lu(self._appareil.capture())
+        lu = self._plein_ecran_lu(self._capturer())
         if lu is None:
             return IssueAction.ECHOUEE, "pas en plein ecran"
         avant, catalogue = lu
@@ -1193,7 +1350,7 @@ class ExecutantReel:
 
     def _aimer_plein_ecran(self) -> IssueEtRaison:
         """Le coeur de la colonne du resultat ouvert ; jamais un coeur deja rouge."""
-        lu = self._plein_ecran_lu(self._appareil.capture())
+        lu = self._plein_ecran_lu(self._capturer())
         if lu is None or lu[0].decalage is None:
             return IssueAction.ECHOUEE, "coeur introuvable"
         avant, catalogue = lu
@@ -1235,17 +1392,17 @@ class ExecutantReel:
         Sauf devant un ecran inattendu que l'on sait refermer (une feuille, un autre
         onglet, quitte par l'accueil), dans la limite de `RETABLISSEMENTS_MAX`.
         """
-        capture = self._appareil.capture()
+        capture = self._capturer()
         ecran = self._fil_lu(capture)
         if not ecran.est_fil and self._retablir(capture, Ecran.FIL):
-            ecran = self._fil_lu(self._appareil.capture())
+            ecran = self._fil_lu(self._capturer())
         if not ecran.est_fil:
             raise SessionInterrompue("ecran inattendu : pas sur le fil, aucun geste joue")
         return ecran
 
     def _aller_onglet_fil(self, demande: DemandeAction) -> IssueEtRaison:
         """Un tap sur l'accueil, meme s'il est deja actif : le fil remonte en haut."""
-        if not self._reels(self._appareil.capture()).barre_presente:
+        if not self._reels(self._capturer()).barre_presente:
             return IssueAction.ECHOUEE, "pas de barre d'onglets"
         cible = self._fil.cible_onglet_accueil
         if self._main is None:
@@ -1279,7 +1436,13 @@ class ExecutantReel:
             apres = self._fil_lu(capture)
             return apres.est_fil and a_defile(avant, apres, self._fil)
 
-        return self._geste(balayage, suivant, "le fil n'a pas bouge")
+        issue, raison = self._geste(balayage, suivant, "le fil n'a pas bouge")
+        if issue is not IssueAction.ECHOUEE:
+            # L'inertie court encore apres la capture qui a vu le fil bouger : sans cette
+            # attente, l'action suivante visait une rangee qui glissait (sonde du
+            # 2026-11-15 : rangee lue en y 562, arretee en y 414, tap a cote).
+            self._attendre(INERTIE_FIL_S)
+        return issue, raison
 
     def _aimer_dans_le_fil(self) -> IssueEtRaison:
         """Le coeur du post courant : la rangee la plus basse qu'on peut toucher."""

@@ -174,6 +174,17 @@ class CatalogueReels:
     """L'avatar : x de son centre, rayons interieur et exterieur de son contour."""
     seuil_avatar: float = 0.6
     """Part de la circonference ou le contour se voit, pour dire qu'un avatar est la."""
+    cible_signet: Zone = Zone(664, 998, 716, 1056)
+    """Le signet (enregistrer) entier, dans la mise en page de reference, deplace du
+    decalage de la colonne : la main y tire son tap. Releve du 2026-11-15 sur les
+    captures du 2026-11-11 : x 670 a 708, y 1005 a 1049."""
+    interieur_signet: Zone = Zone(680, 1015, 698, 1038)
+    """L'interieur du signet : blanc plein une fois enregistre, la video sinon."""
+    seuil_signet_plein: float = 0.6
+    """Part de pixels d'un blanc pur (plus de 240) de l'interieur au-dela de laquelle le
+    signet est plein. Un fond video clair (206 a 214 sur trois captures sur 396) reste
+    sous le seuil ; une video toute blanche passerait pour plein, et l'on n'enregistre
+    pas : le cote sur, un tap sur un signet plein retirerait l'enregistrement."""
 
     def point_coeur_a(self, decalage: int) -> tuple[int, int]:
         """Ou taper pour aimer quand la colonne est decalee de `decalage` pixels."""
@@ -227,6 +238,8 @@ class EcranReels:
     signature_pseudo: tuple[bool, ...] | None = None
     """Les pixels blancs du pseudo, cales sur sa position, pour reconnaitre l'auteur
     quand la mise en page a change ; None sans pseudo lu."""
+    signet_enregistre: bool = False
+    """Le signet est plein : le contenu est deja enregistre. Faux sans colonne."""
 
 
 def _rouge_franc(pixel: tuple[int, int, int]) -> bool:
@@ -271,6 +284,13 @@ def lire_ecran_reels(capture: Capture, catalogue: CatalogueReels) -> EcranReels:
     part_rouge = sum(_rouge_franc(p) for p in coeur) / len(coeur)
     texte = tuple(min(p) > 225 for p in lire_zone(catalogue.auteur.decaler(dy), 2))
     pseudo = _zone_pseudo(pixels, catalogue)
+    interieur = catalogue.interieur_signet.decaler(dy)
+    signet = pixels[interieur.y0 : interieur.y1, interieur.x0 : interieur.x1]
+    signet_plein = (
+        decalage is not None
+        and signet.size > 0
+        and float((signet.min(axis=2) > 240).mean()) >= catalogue.seuil_signet_plein
+    )
     # Une vraie barre, icones comprises : une grille sombre en bas d'un profil
     # donnait une bande sombre sans etre les Reels (essai T3 du 2026-11-11).
     barre_presente = _barre_presente(
@@ -284,6 +304,7 @@ def lire_ecran_reels(capture: Capture, catalogue: CatalogueReels) -> EcranReels:
         texte_auteur=texte,
         pseudo=pseudo,
         signature_pseudo=_signature_pseudo(pixels, pseudo),
+        signet_enregistre=signet_plein,
     )
 
 

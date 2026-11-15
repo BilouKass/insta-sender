@@ -8,24 +8,57 @@ l'agent SSH), et echange la signature contre un jeton de session.
 Avant de signer, le client verifie que le message nomme bien le serveur contacte et
 la personne : un serveur malveillant ne peut pas lui faire signer une connexion a un
 autre serveur. Il refuse le HTTP en clair, sauf vers la machine elle-meme.
+
+Les deux requetes passent par `urllib` de la bibliotheque standard : seuls les
+adaptateurs de plateforme ont droit a `httpx` (`tests/test_architecture.py`). Les
+tests injectent leur propre `poster`.
 """
 
 from __future__ import annotations
 
+import json
 import shutil
 import subprocess
+import urllib.error
+import urllib.request
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
-
-import httpx
 
 from insta_sender.acces.ssh import ESPACE_DE_NOMS
 from insta_sender.acces.utilisateurs import ErreurAcces
 
 Signataire = Callable[[str, Path], str]
 """Signe un message avec la cle donnee, et rend la signature armee."""
+Poster = Callable[[str, dict[str, Any]], tuple[int, Any]]
+"""Envoie un corps JSON en POST a une URL ; rend le statut et le JSON de la reponse."""
+
+
+def poster_json(url: str, corps: dict[str, Any]) -> tuple[int, Any]:
+    """POST JSON par `urllib` ; une erreur HTTP rend son statut et son enveloppe.
+
+    Raises:
+        ErreurAcces: `auth.refusee` si le serveur est injoignable.
+    """
+    requete = urllib.request.Request(
+        url,
+        data=json.dumps(corps).encode("utf-8"),
+        headers={"Content-Type": "application/json", "User-Agent": "insta-sender"},
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(requete, timeout=30) as reponse:
+            statut, brut = reponse.status, reponse.read()
+    except urllib.error.HTTPError as erreur:
+        statut, brut = erreur.code, erreur.read()
+    except urllib.error.URLError as erreur:
+        raise ErreurAcces("auth.refusee", f"serveur injoignable : {erreur.reason}") from None
+    try:
+        return statut, json.loads(brut or b"null")
+    except ValueError:
+        return statut, None
+
 
 _LOCAUX = {"localhost", "127.0.0.1", "::1"}
 
@@ -67,14 +100,11 @@ def _base(serveur: str) -> tuple[str, str]:
     return f"{url.scheme}://{nom}{port}", hote
 
 
-def _donnees(reponse: httpx.Response) -> Any:
+def _donnees(reponse: tuple[int, Any]) -> Any:
     """Les donnees d'une enveloppe reussie ; l'erreur du serveur, telle quelle, sinon."""
-    try:
-        enveloppe = reponse.json()
-    except ValueError:
-        raise ErreurAcces(
-            "auth.refusee", f"reponse illisible du serveur (HTTP {reponse.status_code})"
-        ) from None
+    statut, enveloppe = reponse
+    if not isinstance(enveloppe, dict):
+        raise ErreurAcces("auth.refusee", f"reponse illisible du serveur (HTTP {statut})")
     if not enveloppe.get("ok"):
         erreur = (enveloppe.get("erreurs") or [{}])[0]
         raise ErreurAcces(
@@ -88,7 +118,7 @@ def se_connecter(
     nom: str,
     cle: Path,
     signer: Signataire = signer_avec_ssh_keygen,
-    client: httpx.Client | None = None,
+    poster: Poster = poster_json,
 ) -> dict[str, Any]:
     """Defi, signature locale, jeton : rend la session (`jeton`, `role`, `expire`...).
 
@@ -97,27 +127,19 @@ def se_connecter(
             ne nomme pas ce serveur ou cette personne.
     """
     base, hote = _base(serveur)
-    http = client or httpx.Client(timeout=30.0)
-    try:
-        defi = _donnees(http.post(f"{base}/auth/defi", json={"nom": nom}))
-        lignes = dict(
-            ligne.split(": ", 1) for ligne in str(defi["message"]).splitlines() if ": " in ligne
+    defi = _donnees(poster(f"{base}/auth/defi", {"nom": nom}))
+    lignes = dict(
+        ligne.split(": ", 1) for ligne in str(defi["message"]).splitlines() if ": " in ligne
+    )
+    if lignes.get("serveur") != hote or lignes.get("nom") != nom.strip().lower():
+        raise ErreurAcces(
+            "auth.refusee", f"le defi ne nomme pas {hote} et {nom} : refus de le signer"
         )
-        if lignes.get("serveur") != hote or lignes.get("nom") != nom.strip().lower():
-            raise ErreurAcces(
-                "auth.refusee",
-                f"le defi ne nomme pas {hote} et {nom} : refus de le signer",
-            )
-        if defi.get("espace_de_noms") != ESPACE_DE_NOMS:
-            raise ErreurAcces("auth.refusee", "espace de noms inattendu : refus de signer")
-        signature = signer(str(defi["message"]), cle)
-        session: dict[str, Any] = _donnees(
-            http.post(
-                f"{base}/auth/jeton", json={"nonce": defi["nonce"], "signature": signature}
-            )
-        )
-    finally:
-        if client is None:
-            http.close()
+    if defi.get("espace_de_noms") != ESPACE_DE_NOMS:
+        raise ErreurAcces("auth.refusee", "espace de noms inattendu : refus de signer")
+    signature = signer(str(defi["message"]), cle)
+    session: dict[str, Any] = _donnees(
+        poster(f"{base}/auth/jeton", {"nonce": defi["nonce"], "signature": signature})
+    )
     session["serveur"] = base
     return session

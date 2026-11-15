@@ -80,6 +80,11 @@ from insta_sender.interface.operations import (
     ouvrir_depot,
     une_erreur,
 )
+from insta_sender.interface.organisateurs import (
+    PiloteOrganisateurs,
+    PiloteProcessus,
+    PiloteSystemd,
+)
 from insta_sender.interface.routes import ROUTEURS
 from insta_sender.interface.routes.commun import (
     Services,
@@ -142,7 +147,8 @@ PORT_PAR_DEFAUT = 8765
 def domaine_valide(domaine: str | None) -> str:
     """Le domaine du mode distant, en minuscules ; `parametres.invalides` sinon."""
     propre = (domaine or "").strip().lower().rstrip(".")
-    if not _DOMAINE.match(propre):
+    # `localhost` : la chaine distante complete essayee sur le PC, Caddy en HTTPS local.
+    if propre != "localhost" and not _DOMAINE.match(propre):
         raise ErreurOperation(
             "parametres.invalides",
             f"INSTA_API_DOMAINE doit nommer le serveur (insta.exemple.fr), pas {domaine!r}",
@@ -178,6 +184,8 @@ class ConfigurationApi:
         "http://localhost",
         f"http://localhost:{PORT_PAR_DEFAUT}",
     )
+    pilote_organisateur: str = "processus"
+    """`processus` (un fils du serveur) ou `systemd` (un service par telephone)."""
 
     def __post_init__(self) -> None:
         if self.mode not in ("local", "distant"):
@@ -234,6 +242,7 @@ class ConfigurationApi:
                 domaine=domaine,
                 rp_id=domaine,
                 origines_webauthn=(origine,),
+                pilote_organisateur=parametres.api_pilote_organisateur,
             )
         locales = [o for o in parametres.api_origines if urlparse(o).hostname == "localhost"]
         return cls(
@@ -245,6 +254,7 @@ class ConfigurationApi:
             origines_webauthn=tuple(
                 dict.fromkeys([f"http://localhost:{parametres.api_port}", *locales])
             ),
+            pilote_organisateur=parametres.api_pilote_organisateur,
         )
 
 
@@ -355,11 +365,25 @@ def _auditer(services: Services, requete: Request, reponse: Response) -> None:
         _journal.exception("api.audit_impossible", route=route)
 
 
+def pilote_par_defaut(
+    fabrique: Callable[[], Contexte], reglages: ConfigurationApi
+) -> PiloteOrganisateurs:
+    """Le pilote des organisateurs que la configuration nomme ; les dossiers se relisent."""
+
+    def donnees() -> Path:
+        return fabrique().parametres.dossier_donnees
+
+    if reglages.pilote_organisateur == "systemd":
+        return PiloteSystemd(lambda: donnees() / "organisateurs")
+    return PiloteProcessus(lambda: donnees() / "rapports")
+
+
 def creer_application(
     fabrique: Callable[[], Contexte] = construire_contexte,
     configuration: ConfigurationApi | None = None,
     registre: Registre | None = None,
     telephones: RegistreAppareils | None = None,
+    organisateurs: PiloteOrganisateurs | None = None,
 ) -> FastAPI:
     """L'application FastAPI ; `fabrique` construit le contexte de chaque requete.
 
@@ -382,13 +406,16 @@ def creer_application(
         telephones = RegistreAppareils(
             ouvrir, duree_max_flux_s=reglages.flux_max_s, ips=IPS_FLUX_SERVEUR
         )
-    services = Services(fabrique, reglages, travaux, telephones)
+    if organisateurs is None:
+        organisateurs = pilote_par_defaut(fabrique, reglages)
+    services = Services(fabrique, reglages, travaux, telephones, organisateurs=organisateurs)
 
     @asynccontextmanager
     async def cycle_de_vie(_application: FastAPI) -> AsyncIterator[None]:
         yield
         services.travaux.fermer()
         services.appareils.fermer()
+        services.organisateurs.fermer()
 
     distant = reglages.mode == "distant"
     application = FastAPI(
@@ -510,6 +537,7 @@ def schema_openapi() -> dict[str, Any]:
     finally:
         application.state.registre.fermer()
         application.state.telephones.fermer()
+        application.state.services.organisateurs.fermer()
 
 
 def servir(

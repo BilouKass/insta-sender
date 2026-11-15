@@ -1,0 +1,28 @@
+# L'API d'insta-sender en mode distant, derriere Caddy (service utilisateur).
+#
+# Installation (utilisateur `insta`, linger active : les services tournent sans session) :
+#   cp deploiement/systemd/*.service ~/.config/systemd/user/
+#   systemctl --user daemon-reload
+#   systemctl --user enable --now insta-api
+#   journalctl --user -u insta-api -f
+#
+# La configuration vit dans ~/insta-sender/.env (droits 600) : INSTA_API_MODE=distant,
+# INSTA_API_DOMAINE, INSTA_API_JWT_SECRET, INSTA_API_PILOTE_ORGANISATEUR=systemd,
+# INSTA_PLATEFORME=aliremote, ALIREMOTE_APIKEY.
+
+[Unit]
+Description=insta-sender : API (mode distant)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+WorkingDirectory=%h/insta-sender
+ExecStart=%h/insta-sender/.venv/bin/insta api servir
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=yes
+PrivateTmp=yes
+UMask=0077
+
+[Install]
+WantedBy=default.target

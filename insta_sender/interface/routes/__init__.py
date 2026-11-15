@@ -15,6 +15,7 @@ from insta_sender.interface.routes import (
     auth,
     comptes,
     etat,
+    organisateur,
     parametres,
     regles,
     simulations,
@@ -30,6 +31,7 @@ ROUTEURS: tuple[APIRouter, ...] = (
     parametres.routeur,
     simulations.routeur,
     appareils.routeur,
+    organisateur.routeur,
     utilisateurs.routeur,
 )
 """Les routeurs de l'application, dans l'ordre ou elle les sert."""

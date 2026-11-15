@@ -1,0 +1,26 @@
+# Caddy devant l'API : HTTPS automatique (Let's Encrypt) sur le domaine du serveur.
+# Le domaine vient de l'environnement de Caddy : INSTA_DOMAINE=insta.exemple.fr
+# (dans /etc/default/caddy, ou remplacer {$INSTA_DOMAINE} par le nom).
+# Verifier avant de recharger : caddy validate --config /etc/caddy/Caddyfile
+
+{$INSTA_DOMAINE} {
+	encode zstd gzip
+
+	# Le flux d'un telephone (multipart) doit passer image par image, sans tampon.
+	reverse_proxy 127.0.0.1:8765 {
+		flush_interval -1
+	}
+
+	# Caddy ne journalise pas l'en-tete Authorization ; le ticket d'image, lui, est
+	# dans l'URL de la capture et du flux : on le masque.
+	log {
+		output file /var/log/caddy/insta.log {
+			roll_keep 10
+		}
+		format filter {
+			request>uri query {
+				replace ticket MASQUE
+			}
+		}
+	}
+}

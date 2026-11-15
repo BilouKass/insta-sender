@@ -33,6 +33,12 @@ Ce qui a changé depuis le 2026-11-10, en bref ; le détail vit dans les commits
   crédits et des échecs répétés qui arrêtent le téléphone.
 - **Garde-fous** : trois échecs identiques d'affilée, ou cinq sans geste réussi entre deux, arrêtent
   la session ; l'organisateur garde la capture de chaque échec (`donnees/echecs/`) pour le diagnostic.
+- **Mode distant de l'API** (2026-11-15, soir) : plusieurs personnes, rôles lecture, opérateur
+  et admin ; connexion par passkey dans le site ou par clé SSH en ligne de commande
+  (`insta connexion`), même jeton de 30 minutes ; HTTPS par Caddy ; journal d'audit ; organisateur
+  lancé et arrêté par l'API (service systemd sur le serveur, `--jours 0` sans fin). Écrit et testé
+  en local ; reste le serveur (VPS, domaine), prêt dans `deploiement/` et
+  `exploitation/mode_distant.md`.
 - **Ce que le réel ne joue pas encore** : les messages et la note, la publication
   (protocole J3-J11 et maintien), l'engagement public au-delà du like (follow, repost), et le
   changement de compte (un seul compte par téléphone en réel tant qu'il manque).
@@ -371,7 +377,8 @@ iPhone, et le changement de compte dans Instagram comme une action de navigation
 
 Changement de compte : ALI sait le faire (brique `warmup_switch_account`), tout est consigné dans
 `conception/changement_de_compte.md`, à relire avant de s'y mettre. L'organisateur tourne d'abord
-sur le PC de Baptiste, puis sur une machine distante pilotée par l'API (JWT et HTTPS à faire).
+sur le PC de Baptiste, puis sur une machine distante pilotée par l'API (mode distant écrit le
+2026-11-15 ; le serveur reste à louer, voir `exploitation/mode_distant.md`).
 
 Test d'acceptation : vingt comptes sur une journée sans aucun dépassement de forfait ; un processus
 tué à la main laisse un iPhone propre (canaux fermés, forfait relevé) ; `insta flotte etat` sort tout

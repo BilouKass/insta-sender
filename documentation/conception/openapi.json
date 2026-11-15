@@ -1214,6 +1214,114 @@
         }
       }
     },
+    "/organisateur": {
+      "get": {
+        "summary": "Lire Organisateurs",
+        "description": "Par telephone : l'organisateur tourne-t-il, et la journee du jour de chaque compte.",
+        "operationId": "lire_organisateurs_organisateur_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        }
+      }
+    },
+    "/organisateur/{telephone}": {
+      "post": {
+        "summary": "Lancer Organisateur",
+        "description": "Lance l'organisateur du telephone, sans fin ; il joue chaque session a son heure.",
+        "operationId": "lancer_organisateur_organisateur__telephone__post",
+        "parameters": [
+          {
+            "name": "telephone",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Telephone"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/CorpsOrganisateur"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Corps"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "summary": "Arreter Organisateur",
+        "description": "Arrete l'organisateur comme un Ctrl+C : il ferme Instagram et reprendra sa journee.",
+        "operationId": "arreter_organisateur_organisateur__telephone__delete",
+        "parameters": [
+          {
+            "name": "telephone",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Telephone"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/utilisateurs": {
       "get": {
         "summary": "Lister Utilisateurs",
@@ -1965,6 +2073,21 @@
         ],
         "title": "CorpsOperations",
         "description": "Un lot d'operations : `definir`, `ajouter`, `supprimer`, valide d'un bloc."
+      },
+      "CorpsOrganisateur": {
+        "properties": {
+          "plafond_credits": {
+            "type": "number",
+            "maximum": 50000.0,
+            "exclusiveMinimum": 0.0,
+            "title": "Plafond Credits",
+            "default": 6000.0
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "CorpsOrganisateur",
+        "description": "Le plafond de credits du telephone par jour."
       },
       "CorpsParametres": {
         "properties": {

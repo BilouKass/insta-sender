@@ -462,3 +462,18 @@ Le journal `donnees/audit.jsonl` reçoit une ligne JSON par connexion (réussie 
 raison), par écriture de l'API, par refus d'accès (401, 403, 429) et par changement d'utilisateur,
 y compris en ligne de commande (`qui` vaut alors `local`). Une lecture réussie n'y laisse rien. Une
 ligne ne porte jamais de jeton, de signature ni de corps de requête.
+
+### Organisateurs
+
+Écrit le 2026-11-15 (W4). Sur le serveur, l'organisateur de chaque téléphone tourne sans fin
+(`insta organiser --jours 0`) ; l'API le lance et l'arrête par un pilote choisi par
+`INSTA_API_PILOTE_ORGANISATEUR` : `processus` (un fils du serveur, arrêté avec lui ; en local) ou
+`systemd` (le service utilisateur `insta-organisateur@<telephone>`, qui survit au serveur).
+
+| Route | Commande | Rôle |
+|---|---|---|
+| `GET /organisateur` | aucune | par téléphone : l'organisateur tourne-t-il, et la journée du jour de chaque compte (numéro, sessions, statuts, à l'heure du compte) |
+| `POST /organisateur/{telephone}` | `organiser` | lance l'organisateur sans fin, `{"plafond_credits": 6000}` ; `organisateur.deja_lance` s'il tourne |
+| `DELETE /organisateur/{telephone}` | aucune | l'arrête comme un Ctrl+C : Instagram se ferme, la journée reprendra ; `organisateur.non_lance` s'il ne tourne pas |
+
+Le bac à sable de démonstration refuse de lancer un organisateur réel.

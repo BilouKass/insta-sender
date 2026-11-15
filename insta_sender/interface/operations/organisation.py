@@ -18,6 +18,7 @@ qui porte plusieurs comptes : on ne jouerait pas forcement le bon.
 
 from __future__ import annotations
 
+import itertools
 import shutil
 import tempfile
 import time
@@ -216,8 +217,10 @@ def organiser(
         verifier_telephone(affectations)
     except ValueError as erreur:
         raise ErreurOperation("argument", str(erreur)) from None
-    if jours < 1:
-        raise ErreurOperation("argument", "--jours : au moins 1")
+    if jours < 0 or (jours == 0 and (a_blanc or accelere)):
+        raise ErreurOperation(
+            "argument", "--jours : au moins 1 ; 0 (sans fin) seulement en reel, sans --accelere"
+        )
     regles = charger_regles_restreintes(contexte.parametres.regles)
     fichier_niches = contexte.parametres.fichier_niches
     reglages = ReglagesOrganisateur(
@@ -309,9 +312,12 @@ def _reel(
         parametres = parametres.model_copy(
             update={"aliremote_plafond_credits": reglages.plafond_credits + RESERVE_FERMETURE}
         )
-    rendus = []
-    for rang in range(jours):
+    rendus: list[dict[str, Any]] = []
+    # jours == 0 : sans fin, jour apres jour, pour le service systemd du serveur
+    # (2026-11-15) ; on ne garde que les sept derniers bilans.
+    for rang in itertools.count() if jours == 0 else range(jours):
         if rang:
+            rendus = rendus[-6:]
             maintenant = horloge.maintenant().astimezone(affectations[0].zone)
             horloge.attendre((prochain_minuit(maintenant) - maintenant).total_seconds())
         plateforme = plateforme_depuis(parametres)

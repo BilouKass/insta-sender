@@ -12,7 +12,6 @@ from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
-import httpx
 import jwt
 import pytest
 from fastapi.testclient import TestClient
@@ -74,8 +73,18 @@ def equipe(contexte: Contexte, tmp_path: Path) -> dict[str, Path]:  # noqa: F811
     return cles
 
 
+def _poster(client: TestClient) -> Any:
+    """Le `poster` de `se_connecter`, branche sur le client de test."""
+
+    def poster(url: str, corps: dict[str, Any]) -> tuple[int, Any]:
+        reponse = client.post(url, json=corps)
+        return reponse.status_code, reponse.json()
+
+    return poster
+
+
 def _jeton(client: TestClient, nom: str, cle: Path) -> str:
-    session = se_connecter(SITE, nom, cle, client=client)
+    session = se_connecter(SITE, nom, cle, poster=_poster(client))
     jeton: str = session["jeton"]
     return jeton
 
@@ -146,7 +155,7 @@ def test_la_connexion_ssh_rend_un_jeton_et_moi_dit_qui(
     equipe: dict[str, Path],
     contexte: Contexte,  # noqa: F811
 ) -> None:
-    session = se_connecter(SITE, "olive", equipe["ope"], client=client)
+    session = se_connecter(SITE, "olive", equipe["ope"], poster=_poster(client))
     assert session["role"] == "operateur" and session["type"] == "Bearer"
     assert session["methode"] == "ssh" and session["serveur"] == SITE
     moi = client.get("/moi", headers=_entetes(session["jeton"])).json()["donnees"]
@@ -202,28 +211,17 @@ def test_le_client_refuse_un_defi_qui_nomme_un_autre_serveur(
         signes.append(message)
         return ""
 
-    def relais(requete: httpx.Request) -> httpx.Response:
-        vraie = client.post(
-            requete.url.path,
-            content=requete.content,
-            headers={"Content-Type": "application/json"},
-        )
-        return httpx.Response(vraie.status_code, content=vraie.content)
+    def relais(url: str, corps: dict[str, Any]) -> tuple[int, Any]:
+        vraie = client.post(url.replace("https://faux.exemple.fr", ""), json=corps)
+        return vraie.status_code, vraie.json()
 
-    with (
-        httpx.Client(transport=httpx.MockTransport(relais)) as faux,
-        pytest.raises(ErreurAcces, match="ne nomme pas"),
-    ):
+    with pytest.raises(ErreurAcces, match="ne nomme pas"):
         se_connecter(
-            "https://faux.exemple.fr",
-            "olive",
-            equipe["ope"],
-            signer=signer,
-            client=faux,
+            "https://faux.exemple.fr", "olive", equipe["ope"], signer=signer, poster=relais
         )
     assert signes == []
     with pytest.raises(ErreurAcces, match="HTTP en clair"):
-        se_connecter(f"http://{DOMAINE}", "olive", equipe["ope"], client=client)
+        se_connecter(f"http://{DOMAINE}", "olive", equipe["ope"], poster=_poster(client))
 
 
 def test_la_limite_de_debit_arrete_les_essais_repetes(client: TestClient) -> None:

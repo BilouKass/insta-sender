@@ -56,6 +56,7 @@ supprime. État au 2026-11-10, du haut vers le bas :
 | Paquet | Peut importer |
 |---|---|
 | `interface` | tout : c'est la racine de composition, seule à choisir une plateforme |
+| `acces` | `configuration` : utilisateurs, clés SSH, jetons, passkeys et audit du mode distant (2026-11-15) ; pas de réseau, le client de connexion passe par `urllib` |
 | `simulation` | `action`, `contenu`, `compte`, `scenario`, `comportement`, `perception`, contrats de `transport`, `configuration` |
 | `contenu`, `persistance` | `compte`, `scenario`, `comportement`, `configuration` |
 | `compte` | `scenario`, `comportement`, `configuration` |

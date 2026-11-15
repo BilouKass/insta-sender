@@ -59,14 +59,14 @@ CORRESPONDANCES: dict[str, str] = {
     "utilisateur inviter": "POST /utilisateurs/{nom}/invitation",
     "utilisateur reinitialiser": "POST /utilisateurs/{nom}/reinitialisation",
     "audit": "GET /audit",
+    # Lance en fond par le serveur, sans fin (W4, 2026-11-15).
+    "organiser": "POST /organisateur/{telephone}",
 }
 """Chaque commande et la route qui fait la meme chose."""
 
 COMMANDES_SANS_ROUTE = {
     "api servir": "lance le serveur lui-meme",
     "api schema": "ecrit ce que le serveur sert deja a /openapi.json",
-    "organiser": "un processus qui vit toute la journee d'un telephone ; sa route sera un "
-    "travail de fond, comme /simulations, ecrit avec la machine distante (2026-11-12)",
     "connexion": "le client de POST /auth/defi et POST /auth/jeton : il signe le defi sur "
     "la machine de la personne (2026-11-15)",
 }
@@ -90,6 +90,8 @@ ROUTES_SANS_COMMANDE = {
     "`insta utilisateur inviter` cree le lien",
     "POST /auth/invitation/inscription": "idem",
     "POST /auth/ticket": "le ticket sert a une balise <img> du site",
+    "GET /organisateur": "l'etat des organisateurs que le serveur a lances",
+    "DELETE /organisateur/{telephone}": "en ligne de commande : Ctrl+C, ou systemctl stop",
 }
 
 

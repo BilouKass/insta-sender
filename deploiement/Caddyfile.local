@@ -1,0 +1,13 @@
+# La chaine distante complete sur le PC, avant d'avoir un serveur : Caddy sert
+# https://localhost avec sa propre autorite (caddy trust l'installe une fois), et
+# l'API tourne en mode distant avec INSTA_API_DOMAINE=localhost.
+#
+#   caddy run --config deploiement/Caddyfile.local
+#   (autre terminal) INSTA_API_MODE=distant INSTA_API_DOMAINE=localhost uv run insta api servir
+#   puis https://localhost/demo/
+
+localhost {
+	reverse_proxy 127.0.0.1:8765 {
+		flush_interval -1
+	}
+}

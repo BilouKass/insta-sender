@@ -133,6 +133,8 @@ EXCEPTIONS_NOMS: dict[str, str] = {}
 
 DEPENDANCES: dict[str, frozenset[str]] = {
     "configuration": frozenset(),
+    # Le mode distant (2026-11-15) : utilisateurs, cles, jetons, passkeys, audit.
+    "acces": frozenset({"configuration"}),
     "comportement": frozenset({"configuration"}),
     "transport": frozenset(),
     # `comportement` pour `Aleatoire`, la seule source d'aleatoire permise : la main
@@ -174,6 +176,7 @@ DEPENDANCES: dict[str, frozenset[str]] = {
     ),
     "interface": frozenset(
         {
+            "acces",
             "orchestration",
             "simulation",
             "action",

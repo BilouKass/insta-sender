@@ -47,6 +47,7 @@ DROITS: dict[str, Role] = {
     "GET /parametres": "lecture",
     "GET /simulations": "lecture",
     "GET /simulations/{identifiant}": "lecture",
+    "GET /organisateur": "lecture",
     # operateur
     "POST /simulations": "operateur",
     "GET /appareils": "operateur",
@@ -56,6 +57,8 @@ DROITS: dict[str, Role] = {
     "POST /appareils/{identifiant}/session": "operateur",
     "DELETE /appareils/{identifiant}/session": "operateur",
     "POST /appareils/{identifiant}/actions": "operateur",
+    "POST /organisateur/{telephone}": "operateur",
+    "DELETE /organisateur/{telephone}": "operateur",
     # admin
     "PATCH /regles": "admin",
     "PUT /regles/texte": "admin",

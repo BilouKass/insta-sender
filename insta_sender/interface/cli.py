@@ -338,7 +338,10 @@ def organiser(
     plafond_credits: Annotated[
         float, typer.Option(help="credits que le telephone peut depenser par jour")
     ] = 6000.0,
-    jours: Annotated[int, typer.Option(help="nombre de journees a jouer d'affilee")] = 1,
+    jours: Annotated[
+        int,
+        typer.Option(help="nombre de journees a jouer d'affilee ; 0 : sans fin (service)"),
+    ] = 1,
     accelere: Annotated[
         bool,
         typer.Option(

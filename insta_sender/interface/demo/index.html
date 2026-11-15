@@ -16,7 +16,27 @@
     <div class="puces" id="puces" aria-live="polite">
       <span class="puce">connexion…</span>
     </div>
+    <div class="groupe-boutons" id="session" hidden>
+      <span class="puce succes" id="session-nom"></span>
+      <button id="deconnexion" class="petit">Se déconnecter</button>
+    </div>
   </header>
+
+  <!-- Connexion du mode distant (2026-11-15) ------------------------------ -->
+  <section id="connexion" class="panneau connexion" hidden>
+    <h2>Connexion</h2>
+    <p class="discret">Ce serveur est en mode distant : chaque personne se connecte avec sa passkey, déverrouillée par l'empreinte, le visage ou le code de son appareil. Les scripts et la ligne de commande se connectent avec une clé SSH : <code>insta connexion --serveur … --nom …</code>.</p>
+    <div id="connexion-passkey" class="groupe-boutons">
+      <button id="connexion-bouton" class="principal">Se connecter avec une passkey</button>
+    </div>
+    <form id="invitation" class="formulaire" hidden>
+      <h3>Inscrire une passkey</h3>
+      <p>Invitation pour <strong id="invitation-nom">…</strong>. Conseil : inscrivez-en deux, sur votre téléphone et sur votre ordinateur, pour ne pas rester dehors si l'un se perd ; un admin vous enverra un second lien.</p>
+      <label>Nom de cet appareil <input id="invitation-appareil" maxlength="60" placeholder="téléphone de Léa"></label>
+      <div class="groupe-boutons"><button type="submit" class="principal">Créer la passkey</button></div>
+    </form>
+    <div id="connexion-resultat" aria-live="polite"></div>
+  </section>
 
   <nav class="onglets" role="tablist" aria-label="Sections">
     <button role="tab" data-onglet="etat" aria-selected="true">État</button>

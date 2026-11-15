@@ -57,6 +57,158 @@ async function avecAttente(bouton, travail) {
 // Appels a l'API et journal
 // ---------------------------------------------------------------------------
 
+// ---------------------------------------------------------------------------
+// Session du mode distant (2026-11-15) : jeton de 30 minutes, garde pour
+// l'onglet seulement ; en mode local, le serveur n'en demande pas.
+// ---------------------------------------------------------------------------
+
+const session = { jeton: null, nom: null, role: null };
+
+function lireSession() {
+  try {
+    Object.assign(session, JSON.parse(sessionStorage.getItem("insta-session") || "{}"));
+  } catch (_erreur) { /* stockage indisponible : on se reconnectera */ }
+  afficherSession();
+}
+
+function garderSession(donnees) {
+  Object.assign(session, { jeton: donnees.jeton, nom: donnees.nom, role: donnees.role });
+  try {
+    sessionStorage.setItem("insta-session", JSON.stringify(session));
+  } catch (_erreur) { /* le jeton vit alors jusqu'au rechargement */ }
+  afficherSession();
+}
+
+function oublierSession() {
+  Object.assign(session, { jeton: null, nom: null, role: null });
+  try { sessionStorage.removeItem("insta-session"); } catch (_erreur) { /* rien */ }
+  afficherSession();
+}
+
+function afficherSession() {
+  $("#session").hidden = !session.jeton;
+  $("#session-nom").textContent = session.jeton ? `${session.nom} · ${session.role}` : "";
+}
+
+function demanderConnexion(invitation = null) {
+  arreterFlux();
+  document.body.classList.add("deconnecte");
+  $("#connexion").hidden = false;
+  $("#connexion-passkey").hidden = Boolean(invitation);
+  $("#invitation").hidden = !invitation;
+}
+
+function finirConnexion(donnees) {
+  garderSession(donnees);
+  document.body.classList.remove("deconnecte");
+  $("#connexion").hidden = true;
+  remplir($("#connexion-resultat"));
+  chargerEtat();
+}
+
+const versOctets = (b64url) =>
+  Uint8Array.from(atob(b64url.replace(/-/g, "+").replace(/_/g, "/").padEnd(Math.ceil(b64url.length / 4) * 4, "=")), (c) => c.charCodeAt(0));
+const versB64url = (tampon) =>
+  btoa(String.fromCharCode(...new Uint8Array(tampon))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+
+async function connecterParPasskey(bouton) {
+  if (!window.PublicKeyCredential) {
+    remplir($("#connexion-resultat"), message("erreur", "Ce navigateur ne connaît pas les passkeys (WebAuthn)."));
+    return;
+  }
+  await avecAttente(bouton, async () => {
+    const r = await api("POST", "/auth/passkey/options");
+    if (!r.ok) return remplir($("#connexion-resultat"), messageErreurs(r));
+    const o = r.donnees.options;
+    let preuve;
+    try {
+      preuve = await navigator.credentials.get({
+        publicKey: {
+          ...o,
+          challenge: versOctets(o.challenge),
+          allowCredentials: (o.allowCredentials || []).map((c) => ({ ...c, id: versOctets(c.id) })),
+        },
+      });
+    } catch (erreur) {
+      return remplir($("#connexion-resultat"), message("alerte", `Connexion annulée : ${erreur.message}`));
+    }
+    const reponse = {
+      id: preuve.id,
+      rawId: versB64url(preuve.rawId),
+      type: preuve.type,
+      response: {
+        clientDataJSON: versB64url(preuve.response.clientDataJSON),
+        authenticatorData: versB64url(preuve.response.authenticatorData),
+        signature: versB64url(preuve.response.signature),
+        userHandle: preuve.response.userHandle ? versB64url(preuve.response.userHandle) : null,
+      },
+      clientExtensionResults: preuve.getClientExtensionResults(),
+    };
+    const j = await api("POST", "/auth/passkey/jeton", { corps: { ceremonie: r.donnees.ceremonie, reponse } });
+    if (!j.ok) return remplir($("#connexion-resultat"), messageErreurs(j));
+    finirConnexion(j.donnees);
+  });
+}
+
+async function preparerInvitation(jeton) {
+  demanderConnexion(jeton);
+  const r = await api("POST", "/auth/invitation/options", { corps: { jeton } });
+  if (!r.ok) {
+    $("#invitation").hidden = true;
+    $("#connexion-passkey").hidden = false;
+    return remplir($("#connexion-resultat"), messageErreurs(r, "Invitation : "));
+  }
+  $("#invitation-nom").textContent = r.donnees.nom;
+  $("#invitation").onsubmit = async (evenement) => {
+    evenement.preventDefault();
+    await inscrirePasskey(r.donnees, evenement.submitter);
+  };
+}
+
+async function inscrirePasskey({ ceremonie, options: o }, bouton) {
+  await avecAttente(bouton, async () => {
+    let creee;
+    try {
+      creee = await navigator.credentials.create({
+        publicKey: {
+          ...o,
+          challenge: versOctets(o.challenge),
+          user: { ...o.user, id: versOctets(o.user.id) },
+          excludeCredentials: (o.excludeCredentials || []).map((c) => ({ ...c, id: versOctets(c.id) })),
+        },
+      });
+    } catch (erreur) {
+      return remplir($("#connexion-resultat"), message("alerte", `Inscription annulée : ${erreur.message}`));
+    }
+    const reponse = {
+      id: creee.id,
+      rawId: versB64url(creee.rawId),
+      type: creee.type,
+      response: {
+        clientDataJSON: versB64url(creee.response.clientDataJSON),
+        attestationObject: versB64url(creee.response.attestationObject),
+        transports: creee.response.getTransports ? creee.response.getTransports() : [],
+      },
+      clientExtensionResults: creee.getClientExtensionResults(),
+    };
+    // Le jeton de l'invitation est garde dans la ceremonie, cote serveur : il ne repart pas.
+    const corps = { ceremonie, reponse, nom_passkey: $("#invitation-appareil").value };
+    const r = await api("POST", "/auth/invitation/inscription", { corps });
+    if (!r.ok) return remplir($("#connexion-resultat"), messageErreurs(r));
+    history.replaceState(null, "", location.pathname);
+    if (r.donnees.session) finirConnexion(r.donnees.session);
+    else remplir($("#connexion-resultat"), message("succes", "Passkey inscrite. Connectez-vous."));
+  });
+}
+
+async function urlImage(chemin) {
+  // Une balise <img> n'envoie pas d'en-tete Authorization : en distant, un ticket
+  // de deux minutes passe dans l'URL, et ne vaut que pour la capture et le flux.
+  if (!session.jeton) return chemin;
+  const r = await api("POST", "/auth/ticket");
+  return r.ok && r.donnees.ticket ? `${chemin}&ticket=${encodeURIComponent(r.donnees.ticket)}` : chemin;
+}
+
 async function api(methode, gabarit, options = {}) {
   const { params = {}, requete = {}, corps, entetes = {}, garderVersion = false } = options;
   let chemin = gabarit.replace(/\{(\w+)\}/g, (_, nom) => encodeURIComponent(params[nom]));
@@ -72,6 +224,7 @@ async function api(methode, gabarit, options = {}) {
     init.headers["Content-Type"] = "application/json";
     init.body = JSON.stringify(corps);
   }
+  if (session.jeton) init.headers["Authorization"] = `Bearer ${session.jeton}`;
   const debut = performance.now();
   let reponse;
   let enveloppe = null;
@@ -82,6 +235,10 @@ async function api(methode, gabarit, options = {}) {
     const resultat = { statut: 0, ok: false, donnees: null, erreurs: [{ code: "reseau", message: String(erreur) }] };
     journaliser({ methode, chemin, init, corps, resultat, duree: performance.now() - debut });
     return resultat;
+  }
+  if (reponse.status === 401 && enveloppe && enveloppe.erreurs?.[0]?.code === "auth.requise") {
+    oublierSession();
+    demanderConnexion();
   }
   const etag = reponse.headers.get("ETag");
   if (etag && !garderVersion) definirVersion(etag);
@@ -98,7 +255,12 @@ async function api(methode, gabarit, options = {}) {
 }
 
 function journaliser({ methode, chemin, init, corps, resultat, enveloppe, duree }) {
-  etat.journal.unshift({ methode, chemin, entetes: init.headers, corps, resultat, enveloppe, duree, quand: new Date() });
+  const entetes = { ...init.headers };
+  if (entetes.Authorization) entetes.Authorization = "Bearer …";
+  // Ni jeton de session, ni jeton d'invitation, ni reponse WebAuthn au journal de la page.
+  const corpsVu = chemin.startsWith("/auth/") ? "(masqué)" : corps;
+  const enveloppeVue = chemin.startsWith("/auth/") ? { ok: enveloppe?.ok, erreurs: enveloppe?.erreurs } : enveloppe;
+  etat.journal.unshift({ methode, chemin, entetes, corps: corpsVu, resultat: { ...resultat, donnees: chemin.startsWith("/auth/") ? "(masqué)" : resultat.donnees }, enveloppe: enveloppeVue, duree, quand: new Date() });
   etat.journal = etat.journal.slice(0, 200);
   $("#compteur-journal").textContent = String(etat.journal.length);
   $("#pied").textContent = `${methode} ${chemin} → ${resultat.statut} en ${Math.round(duree)} ms`;
@@ -1190,10 +1352,10 @@ function arreterFlux() {
   if (image.src.includes("/flux")) image.src = "data:,";
 }
 
-function regarderFlux() {
+async function regarderFlux() {
   if (!telephone.identifiant) return;
   arreterFlux();
-  afficherEcran(`/appareils/${encodeURIComponent(telephone.identifiant)}/flux?t=${Date.now()}`);
+  afficherEcran(await urlImage(`/appareils/${encodeURIComponent(telephone.identifiant)}/flux?t=${Date.now()}`));
   telephone.fluxDebut = Date.now();
   telephone.minuterie = setInterval(() => {
     const reste = Math.max(0, telephone.fluxMax - (Date.now() - telephone.fluxDebut) / 1000);
@@ -1203,10 +1365,10 @@ function regarderFlux() {
   setTimeout(decrireTelephone, 1500);
 }
 
-function prendreCapture() {
+async function prendreCapture() {
   if (!telephone.identifiant) return;
   arreterFlux();
-  afficherEcran(`/appareils/${encodeURIComponent(telephone.identifiant)}/capture?t=${Date.now()}`);
+  afficherEcran(await urlImage(`/appareils/${encodeURIComponent(telephone.identifiant)}/capture?t=${Date.now()}`));
 }
 
 async function prendreMain(bouton) {
@@ -1365,8 +1527,15 @@ document.addEventListener("DOMContentLoaded", () => {
   window.addEventListener("beforeunload", arreterFlux);
   brancherEcran();
 
+  $("#connexion-bouton").addEventListener("click", (e) => connecterParPasskey(e.currentTarget));
+  $("#deconnexion").addEventListener("click", () => { oublierSession(); demanderConnexion(); });
+
   rendreExemples();
   rendreLot();
   basculerValeur();
-  chargerEtat();
+  lireSession();
+  // Un lien d'invitation : https://<domaine>/demo/#invitation=<jeton>
+  const invitation = new URLSearchParams(location.hash.slice(1)).get("invitation");
+  if (invitation) preparerInvitation(invitation);
+  else chargerEtat();
 });

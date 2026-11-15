@@ -27,6 +27,8 @@ PARAMETRES_AU_DEMARRAGE = frozenset(
         "api_mode",
         "api_jwt_secret",
         "api_flux_max_minutes",
+        "api_domaine",
+        "api_pilote_organisateur",
         # Le serveur ouvre la plateforme des telephones une fois, au premier appel.
         "plateforme",
         "aliremote_cle",

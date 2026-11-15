@@ -24,8 +24,11 @@ rapport = [
 ]
 # Ajoutee le 2026-11-09 : l'API HTTP qu'un site web pilote, `insta api servir`.
 api = [
+    "cryptography>=43",
     "fastapi>=0.115",
+    "pyjwt>=2.9",
     "uvicorn>=0.30",
+    "webauthn>=2.2",
 ]
 
 [dependency-groups]
@@ -35,6 +38,9 @@ dev = [
     "ruff>=0.5",
     "mypy>=1.10",
     "fastapi>=0.115",
+    "cryptography>=43",
+    "pyjwt>=2.9",
+    "webauthn>=2.2",
 ]
 
 [project.scripts]

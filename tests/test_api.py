@@ -325,11 +325,21 @@ def test_une_variable_d_environnement_masque_le_fichier(
     ]
 
 
-def test_une_configuration_distante_ne_se_construit_pas(env: Path) -> None:
-    """Sans JWT, aucune route ne peut servir les parametres ni les telephones a distance."""
+def test_une_configuration_distante_exige_secret_et_domaine(env: Path) -> None:
+    """Depuis le 2026-11-15 : sans secret de jetons ni domaine, pas de mode distant."""
     with pytest.raises(ErreurOperation) as capture:
         ConfigurationApi(mode="distant", origines=(ORIGINE,), fichier_env=env)
-    assert capture.value.code == "non_ecrit"
+    assert capture.value.code == "auth.non_configuree"
+    with pytest.raises(ErreurOperation) as capture:
+        ConfigurationApi(mode="distant", secret="s" * 31, domaine="insta.exemple.fr")
+    assert capture.value.code == "auth.non_configuree"
+    with pytest.raises(ErreurOperation) as capture:
+        ConfigurationApi(mode="distant", secret="s" * 32, domaine="pas un domaine")
+    assert capture.value.code == "parametres.invalides"
+    configuration = ConfigurationApi(
+        mode="distant", secret="s" * 32, domaine="insta.exemple.fr"
+    )
+    assert "s" * 32 not in repr(configuration)
 
 
 # ---------------------------------------------------------------------------
@@ -343,11 +353,30 @@ def test_le_demarrage_refuse_une_configuration_dangereuse() -> None:
 
     with pytest.raises(ErreurOperation) as capture:
         ConfigurationApi.depuis_parametres(parametres(api_mode="distant"))
-    assert capture.value.code == "non_ecrit"
-    for hote in ("0.0.0.0", "192.168.1.20", "site.example"):
-        with pytest.raises(ErreurOperation) as capture:
-            ConfigurationApi.depuis_parametres(parametres(api_hote=hote))
-        assert capture.value.code == "parametres.invalides"
+    assert capture.value.code == "parametres.invalides"  # pas de domaine
+    with pytest.raises(ErreurOperation) as capture:
+        ConfigurationApi.depuis_parametres(
+            parametres(api_mode="distant", api_domaine="insta.exemple.fr")
+        )
+    assert capture.value.code == "auth.non_configuree"  # pas de secret
+    for mode in ("local", "distant"):
+        for hote in ("0.0.0.0", "192.168.1.20", "site.example"):
+            with pytest.raises(ErreurOperation) as capture:
+                ConfigurationApi.depuis_parametres(
+                    parametres(
+                        api_hote=hote,
+                        api_mode=mode,
+                        api_domaine="insta.exemple.fr",
+                        api_jwt_secret="s" * 40,
+                    )
+                )
+            assert capture.value.code == "parametres.invalides"
+    distante = ConfigurationApi.depuis_parametres(
+        parametres(api_mode="distant", api_domaine="Insta.Exemple.fr", api_jwt_secret="s" * 40)
+    )
+    assert distante.domaine == distante.rp_id == "insta.exemple.fr"
+    assert distante.origines_webauthn == ("https://insta.exemple.fr",)
+    assert "insta.exemple.fr" in distante.hotes
     for hote in ("127.0.0.1", "::1", "localhost", "127.0.0.2"):
         configuration = ConfigurationApi.depuis_parametres(parametres(api_hote=hote))
         assert configuration.mode == "local"
@@ -362,11 +391,15 @@ def test_version_exigee() -> None:
         version_exigee(None, a_blanc=False)
 
 
-def test_la_commande_servir_refuse_le_mode_distant(contexte: Contexte) -> None:
+def test_la_commande_servir_refuse_un_serveur_distant_sans_admin(contexte: Contexte) -> None:
     contexte.parametres.api_mode = "distant"
+    contexte.parametres.api_domaine = "insta.exemple.fr"
+    contexte.parametres.api_jwt_secret = SecretStr("s" * 40)
     resultat = CliRunner().invoke(cli.application, ["api", "servir"], obj=lambda: contexte)
     reponse = json.loads(resultat.stdout.strip().splitlines()[-1])
-    assert resultat.exit_code == 1 and reponse["erreurs"][0]["code"] == "non_ecrit"
+    assert resultat.exit_code == 1
+    assert reponse["erreurs"][0]["code"] == "parametres.invalides"
+    assert "admin" in reponse["erreurs"][0]["message"]
 
 
 def test_les_codes_de_l_api_ont_un_statut() -> None:

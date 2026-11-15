@@ -13,6 +13,7 @@ from typing import Any
 
 from pydantic import ValidationError
 
+from insta_sender.acces.utilisateurs import ErreurAcces
 from insta_sender.configuration.fichiers import ErreurPersistance
 from insta_sender.configuration.journalisation import journal
 from insta_sender.interface.operations.contexte import Contexte
@@ -51,6 +52,18 @@ STATUT_HTTP: dict[str, int] = {
     "regles.version_inconnue": 404,
     "regles.version_requise": 428,
     "parametres.inconnus": 400,
+    # Mode distant, ajoute le 2026-11-15 : utilisateurs, connexion, roles.
+    "utilisateur.invalide": 422,
+    "utilisateur.existant": 409,
+    "utilisateur.inconnu": 404,
+    "invitation.invalide": 410,
+    "auth.requise": 401,
+    "auth.refusee": 401,
+    "auth.limite_debit": 429,
+    "auth.non_configuree": 503,
+    "api.https_requis": 403,
+    "organisateur.deja_lance": 409,
+    "organisateur.non_lance": 409,
     "api.interdit": 403,
     "api.hote_refuse": 400,
     "api.route_inconnue": 404,
@@ -190,6 +203,8 @@ def traduire_erreur(erreur: BaseException) -> Echec:
         return une_erreur("non_ecrit", str(erreur))
     if isinstance(erreur, ErreurAffectation):
         return une_erreur(erreur.code, str(erreur))
+    if isinstance(erreur, ErreurAcces):
+        return une_erreur(erreur.code, erreur.message)
     if isinstance(erreur, ValueError):
         return une_erreur("argument", str(erreur))
     if isinstance(erreur, KeyboardInterrupt):

@@ -6,6 +6,259 @@
     "version": "0.1.0"
   },
   "paths": {
+    "/sante": {
+      "get": {
+        "summary": "Sante",
+        "description": "Le serveur repond ; sans jeton ni HTTPS, pour une sonde locale.",
+        "operationId": "sante_sante_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        }
+      }
+    },
+    "/moi": {
+      "get": {
+        "summary": "Moi",
+        "description": "Qui est connecte, avec quel role, et dans quel mode tourne le serveur.",
+        "operationId": "moi_moi_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        }
+      }
+    },
+    "/auth/defi": {
+      "post": {
+        "summary": "Demander Defi",
+        "description": "Un message a signer avec sa cle SSH : `ssh-keygen -Y sign -n insta-sender-connexion`.\n\nUn nom inconnu recoit un defi comme un autre ; la signature, elle, sera refusee.",
+        "operationId": "demander_defi_auth_defi_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CorpsDefi"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/auth/jeton": {
+      "post": {
+        "summary": "Echanger Signature",
+        "description": "Le defi signe contre un jeton de session de 30 minutes.",
+        "operationId": "echanger_signature_auth_jeton_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CorpsJeton"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/auth/passkey/options": {
+      "post": {
+        "summary": "Options Passkey",
+        "description": "Les options de `navigator.credentials.get` : un defi WebAuthn, sans nom.",
+        "operationId": "options_passkey_auth_passkey_options_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        }
+      }
+    },
+    "/auth/passkey/jeton": {
+      "post": {
+        "summary": "Connexion Par Passkey",
+        "description": "La signature de la passkey contre un jeton de session de 30 minutes.",
+        "operationId": "connexion_par_passkey_auth_passkey_jeton_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CorpsCeremonie"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/auth/invitation/options": {
+      "post": {
+        "summary": "Options Invitation",
+        "description": "Les options de `navigator.credentials.create` pour la personne invitee.",
+        "operationId": "options_invitation_auth_invitation_options_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CorpsInvitation"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/auth/invitation/inscription": {
+      "post": {
+        "summary": "Inscrire Passkey",
+        "description": "Inscrit la passkey creee, consomme l'invitation, et connecte la personne.",
+        "operationId": "inscrire_passkey_auth_invitation_inscription_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CorpsInscription"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/auth/ticket": {
+      "post": {
+        "summary": "Ticket Image",
+        "description": "Un ticket de deux minutes pour `?ticket=` sur la capture et le flux (balise `<img>`).\n\nInutile en mode local, ou les images s'ouvrent sans jeton : `ticket` vaut alors None.",
+        "operationId": "ticket_image_auth_ticket_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        }
+      }
+    },
     "/etat": {
       "get": {
         "summary": "Etat",
@@ -960,6 +1213,292 @@
           }
         }
       }
+    },
+    "/utilisateurs": {
+      "get": {
+        "summary": "Lister Utilisateurs",
+        "description": "Tous les utilisateurs : role, empreintes des cles SSH, passkeys, invitation en cours.",
+        "operationId": "lister_utilisateurs_utilisateurs_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        }
+      }
+    },
+    "/utilisateurs/{nom}": {
+      "put": {
+        "summary": "Ajouter Utilisateur",
+        "description": "Cree un utilisateur ; avec `remplacer`, change son role et ajoute des cles.",
+        "operationId": "ajouter_utilisateur_utilisateurs__nom__put",
+        "parameters": [
+          {
+            "name": "nom",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Nom"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CorpsUtilisateur"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "summary": "Retirer Utilisateur",
+        "description": "Supprime l'utilisateur ; ses jetons tombent aussitot.",
+        "operationId": "retirer_utilisateur_utilisateurs__nom__delete",
+        "parameters": [
+          {
+            "name": "nom",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Nom"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/utilisateurs/{nom}/cles": {
+      "post": {
+        "summary": "Ajouter Cle",
+        "description": "Ajoute une cle SSH publique, pour `insta connexion`.",
+        "operationId": "ajouter_cle_utilisateurs__nom__cles_post",
+        "parameters": [
+          {
+            "name": "nom",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Nom"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CorpsCle"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/utilisateurs/{nom}/invitation": {
+      "post": {
+        "summary": "Inviter",
+        "description": "Un lien a usage unique, valable 24 h, qui inscrit une passkey ; rendu une seule fois.",
+        "operationId": "inviter_utilisateurs__nom__invitation_post",
+        "parameters": [
+          {
+            "name": "nom",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Nom"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/utilisateurs/{nom}/reinitialisation": {
+      "post": {
+        "summary": "Reinitialiser",
+        "description": "Retire cles SSH, passkeys et invitation, et revoque les jetons de l'utilisateur.",
+        "operationId": "reinitialiser_utilisateurs__nom__reinitialisation_post",
+        "parameters": [
+          {
+            "name": "nom",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Nom"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/audit": {
+      "get": {
+        "summary": "Lire Audit",
+        "description": "Les dernieres lignes du journal d'audit, les plus recentes en dernier.",
+        "operationId": "lire_audit_audit_get",
+        "parameters": [
+          {
+            "name": "limite",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 10000,
+              "minimum": 1,
+              "description": "nombre de lignes",
+              "default": 100,
+              "title": "Limite"
+            },
+            "description": "nombre de lignes"
+          },
+          {
+            "name": "qui",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "seulement les actions de cette personne",
+              "title": "Qui"
+            },
+            "description": "seulement les actions de cette personne"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -1281,6 +1820,133 @@
         "title": "CorpsAffectation",
         "description": "Le telephone, le pseudo, le fuseau, le jour 0 et la niche d'un compte."
       },
+      "CorpsCeremonie": {
+        "properties": {
+          "ceremonie": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Ceremonie"
+          },
+          "reponse": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Reponse"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "ceremonie",
+          "reponse"
+        ],
+        "title": "CorpsCeremonie",
+        "description": "La ceremonie WebAuthn ouverte, et la reponse du navigateur."
+      },
+      "CorpsCle": {
+        "properties": {
+          "cle": {
+            "type": "string",
+            "maxLength": 20000,
+            "minLength": 1,
+            "title": "Cle"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "cle"
+        ],
+        "title": "CorpsCle",
+        "description": "Une cle SSH publique : `ssh-ed25519 AAAA... commentaire`."
+      },
+      "CorpsDefi": {
+        "properties": {
+          "nom": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Nom"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "nom"
+        ],
+        "title": "CorpsDefi",
+        "description": "Le nom de la personne qui veut se connecter."
+      },
+      "CorpsInscription": {
+        "properties": {
+          "ceremonie": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Ceremonie"
+          },
+          "reponse": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Reponse"
+          },
+          "nom_passkey": {
+            "type": "string",
+            "maxLength": 60,
+            "title": "Nom Passkey",
+            "default": ""
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "ceremonie",
+          "reponse"
+        ],
+        "title": "CorpsInscription",
+        "description": "Une passkey creee sur invitation, et le nom que la personne lui donne."
+      },
+      "CorpsInvitation": {
+        "properties": {
+          "jeton": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Jeton"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "jeton"
+        ],
+        "title": "CorpsInvitation",
+        "description": "Le jeton du lien d'invitation."
+      },
+      "CorpsJeton": {
+        "properties": {
+          "nonce": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Nonce"
+          },
+          "signature": {
+            "type": "string",
+            "maxLength": 20000,
+            "minLength": 1,
+            "title": "Signature"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "nonce",
+          "signature"
+        ],
+        "title": "CorpsJeton",
+        "description": "Le nonce du defi et la signature `ssh-keygen -Y sign` de son message."
+      },
       "CorpsOperations": {
         "properties": {
           "operations": {
@@ -1412,6 +2078,39 @@
         ],
         "title": "CorpsTexte",
         "description": "Le fichier de regles complet, en YAML, commentaires compris."
+      },
+      "CorpsUtilisateur": {
+        "properties": {
+          "role": {
+            "type": "string",
+            "enum": [
+              "lecture",
+              "operateur",
+              "admin"
+            ],
+            "title": "Role"
+          },
+          "cles": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 10,
+            "title": "Cles"
+          },
+          "remplacer": {
+            "type": "boolean",
+            "title": "Remplacer",
+            "default": false
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "role"
+        ],
+        "title": "CorpsUtilisateur",
+        "description": "Le role, et des cles SSH publiques (le contenu des `.pub`)."
       },
       "CorpsValider": {
         "properties": {

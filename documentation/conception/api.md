@@ -33,10 +33,12 @@ uv run insta api schema --sortie documentation/conception/openapi.json
 | `INSTA_API_HOTE` | `127.0.0.1` | adresse d'écoute ; une adresse locale en mode `local` |
 | `INSTA_API_PORT` | `8765` | port |
 | `INSTA_API_ORIGINES` | `["http://localhost:5173", "http://127.0.0.1:5173"]` | URL du site autorisées par le CORS, en JSON |
-| `INSTA_API_MODE` | `local` | `local`, sans jeton ; `distant`, JWT obligatoire, pas encore écrit |
-| `INSTA_API_JWT_SECRET` | aucun | secret des JWT du mode distant |
+| `INSTA_API_MODE` | `local` | `local`, sans jeton ; `distant`, jeton obligatoire, HTTPS derrière Caddy (section 11) |
+| `INSTA_API_JWT_SECRET` | aucun | secret des jetons de session, 32 caractères au moins |
+| `INSTA_API_DOMAINE` | aucun | domaine du serveur en mode distant ; les passkeys y sont liées |
+| `INSTA_API_PILOTE_ORGANISATEUR` | `processus` | comment l'API lance un organisateur : processus fils, ou service `systemd` |
 
-Ces cinq paramètres sont lus au démarrage : les changer demande de relancer le serveur. Tous les
+Ces paramètres sont lus au démarrage : les changer demande de relancer le serveur. Tous les
 autres, fichier de règles, dépôt, dossier des données, se relisent à chaque requête.
 
 ## 2. Sécurité
@@ -51,9 +53,8 @@ En mode `local`, l'API n'a pas de jeton. Trois protections la remplacent :
   `127.0.0.1` (DNS rebinding) et appeler l'API comme si elle était le site ;
 - **seules les origines de `INSTA_API_ORIGINES` passent le CORS** ; l'en-tête `ETag` leur est exposé.
 
-Le mode `distant` refuse de démarrer tant que le JWT n'est pas écrit (`non_ecrit`) : une
-`ConfigurationApi` distante ne se construit même pas, si bien qu'aucune route n'a à vérifier le mode.
-`api.interdit` reste réservé aux refus du futur mode distant.
+Le mode `distant` (écrit le 2026-11-15) ajoute les jetons, les rôles, le HTTPS et le journal
+d'audit : voir la section 11.
 
 ## 3. Enveloppe et codes d'erreur
 
@@ -72,7 +73,18 @@ Le code est stable, le message est pour un humain. Le statut HTTP vient du premi
 | `regles.operation` | 400 | opération mal formée ou impossible : `ajouter` sur une clé existante, position hors liste |
 | `parametres.inconnus` | 400 | paramètre qui n'existe pas |
 | `api.hote_refuse` | 400 | en-tête `Host` étranger |
-| `api.interdit` | 403 | action refusée dans ce mode (réservé au mode distant, pas encore émis) |
+| `api.interdit` | 403 | mode distant : le rôle de la personne ne suffit pas pour cette route |
+| `api.https_requis` | 403 | mode distant : requête arrivée sans HTTPS |
+| `auth.requise` | 401 | mode distant : jeton absent, faux, expiré, révoqué, ou d'un utilisateur retiré |
+| `auth.refusee` | 401 | connexion refusée ; la raison exacte ne va qu'au journal d'audit |
+| `auth.limite_debit` | 429 | trop d'essais de connexion : 30 par minute par adresse, 10 par nom |
+| `auth.non_configuree` | 503 | `INSTA_API_JWT_SECRET` absent ou trop court |
+| `invitation.invalide` | 410 | lien d'invitation inconnu, déjà utilisé ou expiré |
+| `utilisateur.inconnu` | 404 | aucun utilisateur de ce nom |
+| `utilisateur.existant` | 409 | nom déjà pris (sans `remplacer`), clé SSH ou passkey déjà enregistrée |
+| `utilisateur.invalide` | 422 | nom, rôle ou clé refusés ; dernier admin qu'on voudrait retirer ou rétrograder |
+| `organisateur.deja_lance` | 409 | un organisateur tourne déjà pour ce téléphone |
+| `organisateur.non_lance` | 409 | aucun organisateur ne tourne pour ce téléphone |
 | `fichier.introuvable` | 404 | fichier absent |
 | `compte.inconnu` | 404 | compte absent du dépôt |
 | `affectation.inconnue` | 404 | compte affecté à aucun téléphone, ou téléphone sans compte |
@@ -370,8 +382,83 @@ restent propres à l'API.
 - Supprimer le dernier élément d'une liste peut laisser seul le commentaire qui le précédait.
 - Le verrou d'écriture vaut pour un processus ; entre l'API et une commande `insta` lancée en même
   temps, seule la vérification de version, faite juste avant d'écrire, protège.
-- Le mode distant et son JWT restent à écrire.
 - La `graine` d'un compte dépasse 2⁵³ : un client JavaScript la lit arrondie. Ne jamais la
   renvoyer à l'API depuis un `JSON.parse` du navigateur.
 - Un navigateur ralentit une page masquée : le suivi d'une simulation peut y sembler lent alors que
   le serveur répond en quelques millisecondes.
+
+## 11. Mode distant
+
+Écrit le 2026-11-15, décisions de Baptiste : plusieurs personnes pilotent l'outil sur un serveur,
+en HTTPS, connectées par une **passkey** (WebAuthn) depuis le site, ou par leur **clé SSH** depuis la
+ligne de commande et les scripts. Les deux voies rendent le même jeton de session (JWT HS256 signé
+par `INSTA_API_JWT_SECRET`, 30 minutes). Le serveur ne voit jamais de clé privée. L'exploitation
+(ajouter quelqu'un, se connecter, révoquer, déployer) est décrite dans
+`documentation/exploitation/mode_distant.md`.
+
+### L'entrée
+
+- l'API écoute toujours sur la machine ; **Caddy**, devant elle, sert le HTTPS sur `INSTA_API_DOMAINE`
+  et transmet l'adresse du client (`X-Forwarded-For`), crue seulement venant de la machine ;
+- une requête arrivée sans HTTPS est refusée, `api.https_requis`, sauf `GET /sante` ;
+- l'en-tête `Host` doit nommer le domaine ; `/docs` et `/openapi.json` ne sont pas servis ;
+- toute réponse porte `Strict-Transport-Security`, `X-Frame-Options: DENY`, `nosniff`, `no-referrer` ;
+- le serveur refuse de démarrer sans secret de 32 caractères, sans domaine, ou sans admin qui ait
+  une clé, une passkey ou une invitation en cours.
+
+### Jeton et rôles
+
+Toute route exige `Authorization: Bearer <jeton>`, sauf la connexion et `GET /sante`. À chaque
+requête, la personne est relue dans `donnees/utilisateurs.json` : c'est son rôle du moment qui
+compte, et un utilisateur retiré, réinitialisé ou dont le rôle a changé perd ses jetons aussitôt.
+
+| Rôle | Peut |
+|---|---|
+| `lecture` | tout lire : règles, comptes, affectations, paramètres sans leurs secrets, simulations, organisateurs |
+| `operateur` | en plus : simuler, lancer et arrêter l'organisateur, tout ce qui touche un téléphone (même lire : chaque état, capture ou flux coûte des crédits) |
+| `admin` | en plus : écrire les règles, les affectations, les paramètres (`.env`), gérer les utilisateurs, lire le journal d'audit |
+
+La table route par route est dans `insta_sender/interface/routes/droits.py` ; une route qui n'y
+figure pas exige `admin`, et un test vérifie que chacune y est. En mode `local`, rien n'est exigé :
+la personne est `local`, admin.
+
+### Se connecter
+
+| Route | Commande | Rôle |
+|---|---|---|
+| `GET /sante` | aucune | le serveur répond ; sans jeton ni HTTPS |
+| `GET /moi` | aucune | qui est connecté, son rôle, le mode du serveur |
+| `POST /auth/defi` | `connexion` | `{"nom"}` : un message à signer, valable 60 s, à usage unique |
+| `POST /auth/jeton` | `connexion` | `{"nonce", "signature"}` : la signature `ssh-keygen -Y sign -n insta-sender-connexion` du message, contre un jeton |
+| `POST /auth/passkey/options` | aucune | un défi WebAuthn pour `navigator.credentials.get`, sans nom (passkeys découvrables) |
+| `POST /auth/passkey/jeton` | aucune | `{"ceremonie", "reponse"}` : la signature de la passkey, contre un jeton |
+| `POST /auth/invitation/options` | aucune | `{"jeton"}` du lien d'invitation : les options de `navigator.credentials.create` |
+| `POST /auth/invitation/inscription` | aucune | `{"ceremonie", "reponse", "nom_passkey"}` : inscrit la passkey, consomme l'invitation, rend un jeton |
+| `POST /auth/ticket` | aucune | un ticket de 2 minutes pour `?ticket=` sur la capture et le flux (une balise `<img>` n'envoie pas d'en-tête) |
+
+Un nom inconnu reçoit un défi comme un autre. Tout refus sort sous `auth.refusee` avec le même
+message ; la vraie raison (clé inconnue, signature fausse, défi rejoué ou expiré) va au journal
+d'audit. Avant de signer, `insta connexion` vérifie que le message nomme le serveur contacté et la
+personne : un faux serveur ne peut pas lui faire signer une connexion à un autre. Les essais sont
+limités à 30 par minute par adresse IP et 10 par nom.
+
+Les passkeys exigent la vérification de l'utilisateur (code, empreinte, visage) ; leur compteur de
+signatures est gardé. Elles sont liées au domaine : celles inscrites en local (`localhost`) ne
+valent pas sur le serveur.
+
+### Utilisateurs et audit, réservés aux admins
+
+| Route | Commande | Rôle |
+|---|---|---|
+| `GET /utilisateurs` | `utilisateur lister` | rôles, empreintes des clés SSH, passkeys, invitation en cours |
+| `PUT /utilisateurs/{nom}` | `utilisateur ajouter` | `{"role", "cles": [...], "remplacer"}` ; changer le rôle révoque les jetons |
+| `DELETE /utilisateurs/{nom}` | `utilisateur retirer` | supprime l'utilisateur ; le dernier admin ne se retire pas |
+| `POST /utilisateurs/{nom}/cles` | `utilisateur cle` | `{"cle"}` : le contenu d'un `.pub` |
+| `POST /utilisateurs/{nom}/invitation` | `utilisateur inviter` | un lien à usage unique, 24 h, qui inscrit une passkey ; rendu une seule fois |
+| `POST /utilisateurs/{nom}/reinitialisation` | `utilisateur reinitialiser` | retire clés, passkeys et invitation, révoque les jetons |
+| `GET /audit` | `audit` | les dernières lignes du journal, `?limite=&qui=` |
+
+Le journal `donnees/audit.jsonl` reçoit une ligne JSON par connexion (réussie ou refusée, avec la
+raison), par écriture de l'API, par refus d'accès (401, 403, 429) et par changement d'utilisateur,
+y compris en ligne de commande (`qui` vaut alors `local`). Une lecture réussie n'y laisse rien. Une
+ligne ne porte jamais de jeton, de signature ni de corps de requête.

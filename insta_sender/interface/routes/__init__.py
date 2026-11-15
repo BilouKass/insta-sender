@@ -12,14 +12,17 @@ from fastapi import APIRouter
 from insta_sender.interface.routes import (
     affectations,
     appareils,
+    auth,
     comptes,
     etat,
     parametres,
     regles,
     simulations,
+    utilisateurs,
 )
 
 ROUTEURS: tuple[APIRouter, ...] = (
+    auth.routeur,
     etat.routeur,
     regles.routeur,
     comptes.routeur,
@@ -27,5 +30,6 @@ ROUTEURS: tuple[APIRouter, ...] = (
     parametres.routeur,
     simulations.routeur,
     appareils.routeur,
+    utilisateurs.routeur,
 )
 """Les routeurs de l'application, dans l'ordre ou elle les sert."""

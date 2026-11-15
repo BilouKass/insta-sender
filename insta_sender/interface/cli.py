@@ -69,6 +69,11 @@ affectation_app = typer.Typer(
     help="Quel compte vit sur quel telephone, sous quel pseudo Instagram.",
 )
 application.add_typer(affectation_app, name="affectation")
+utilisateur_app = typer.Typer(
+    no_args_is_help=True,
+    help="Les utilisateurs du mode distant : role, cles SSH, passkeys, invitations.",
+)
+application.add_typer(utilisateur_app, name="utilisateur")
 
 
 def _executer(ctx: typer.Context, commande: Callable[[Contexte], Any]) -> None:
@@ -408,6 +413,138 @@ def affectation_retirer(
 ) -> None:
     """Retire un compte de son telephone ; son etat au depot reste intact."""
     _executer(ctx, lambda contexte: operations.retirer_affectation(contexte, compte))
+
+
+# ---------------------------------------------------------------------------
+# utilisateur, audit, connexion (mode distant, 2026-11-15)
+# ---------------------------------------------------------------------------
+
+
+def _texte_de_cle(valeur: str) -> str:
+    """Le contenu d'un fichier `.pub` si `valeur` en nomme un, sinon `valeur` telle quelle."""
+    chemin = Path(valeur).expanduser()
+    if len(valeur) < 400 and chemin.is_file():
+        if chemin.suffix != ".pub":
+            raise operations.ErreurOperation(
+                "utilisateur.invalide",
+                f"{chemin.name} n'est pas un .pub : seule la cle PUBLIQUE s'enregistre",
+            )
+        return chemin.read_text(encoding="utf-8")
+    return valeur
+
+
+@utilisateur_app.command("lister")
+def utilisateur_lister(ctx: typer.Context) -> None:
+    """Les utilisateurs : role, empreintes des cles SSH, passkeys, invitation en cours."""
+    from insta_sender.interface.operations import utilisateurs
+
+    _executer(ctx, utilisateurs.lister_utilisateurs)
+
+
+@utilisateur_app.command("ajouter")
+def utilisateur_ajouter(
+    ctx: typer.Context,
+    nom: Annotated[str, typer.Argument(help="nom court : minuscules, chiffres, . _ -")],
+    role: Annotated[str, typer.Option(help="lecture, operateur ou admin")],
+    cle: Annotated[
+        list[str] | None,
+        typer.Option(help="cle SSH publique : chemin du .pub ou son contenu ; repetable"),
+    ] = None,
+    remplacer: Annotated[
+        bool, typer.Option(help="changer le role d'un utilisateur existant, ajouter ses cles")
+    ] = False,
+) -> None:
+    """Cree un utilisateur du mode distant ; un changement de role revoque ses jetons."""
+    from insta_sender.interface.operations import utilisateurs
+
+    def commande(contexte: Contexte) -> Any:
+        cles = [_texte_de_cle(c) for c in cle or []]
+        return utilisateurs.ajouter_utilisateur(contexte, nom, role, cles, remplacer)
+
+    _executer(ctx, commande)
+
+
+@utilisateur_app.command("retirer")
+def utilisateur_retirer(
+    ctx: typer.Context, nom: Annotated[str, typer.Argument(help="nom de l'utilisateur")]
+) -> None:
+    """Supprime un utilisateur : ses jetons tombent aussitot. Le dernier admin reste."""
+    from insta_sender.interface.operations import utilisateurs
+
+    _executer(ctx, lambda contexte: utilisateurs.retirer_utilisateur(contexte, nom))
+
+
+@utilisateur_app.command("cle")
+def utilisateur_cle(
+    ctx: typer.Context,
+    nom: Annotated[str, typer.Argument(help="nom de l'utilisateur")],
+    cle: Annotated[
+        str, typer.Argument(help="cle SSH publique : chemin du .pub ou son contenu")
+    ],
+) -> None:
+    """Ajoute une cle SSH publique a un utilisateur, pour `insta connexion`."""
+    from insta_sender.interface.operations import utilisateurs
+
+    _executer(
+        ctx,
+        lambda contexte: utilisateurs.ajouter_cle_utilisateur(
+            contexte, nom, _texte_de_cle(cle)
+        ),
+    )
+
+
+@utilisateur_app.command("inviter")
+def utilisateur_inviter(
+    ctx: typer.Context, nom: Annotated[str, typer.Argument(help="nom de l'utilisateur")]
+) -> None:
+    """Un lien a usage unique (24 h) pour inscrire une passkey ; affiche une seule fois."""
+    from insta_sender.interface.operations import utilisateurs
+
+    _executer(ctx, lambda contexte: utilisateurs.inviter_utilisateur(contexte, nom))
+
+
+@utilisateur_app.command("reinitialiser")
+def utilisateur_reinitialiser(
+    ctx: typer.Context, nom: Annotated[str, typer.Argument(help="nom de l'utilisateur")]
+) -> None:
+    """Retire cles SSH, passkeys et invitation, et revoque les jetons (cle perdue, vol)."""
+    from insta_sender.interface.operations import utilisateurs
+
+    _executer(ctx, lambda contexte: utilisateurs.reinitialiser_utilisateur(contexte, nom))
+
+
+@application.command("audit")
+def audit(
+    ctx: typer.Context,
+    limite: Annotated[int, typer.Option(help="nombre de lignes, les plus recentes")] = 100,
+    qui: Annotated[
+        str | None, typer.Option(help="seulement les actions de cette personne")
+    ] = None,
+) -> None:
+    """Le journal d'audit : connexions, ecritures et refus, qui, quoi, quand."""
+    from insta_sender.interface.operations import utilisateurs
+
+    _executer(ctx, lambda contexte: utilisateurs.lire_audit(contexte, limite, qui))
+
+
+@application.command("connexion")
+def connexion(
+    ctx: typer.Context,
+    serveur: Annotated[str, typer.Option(help="adresse du serveur : https://insta.exemple.fr")],
+    nom: Annotated[str, typer.Option(help="votre nom d'utilisateur")],
+    cle: Annotated[
+        Path,
+        typer.Option(help="votre cle SSH privee (ou son .pub si elle est dans l'agent)"),
+    ] = Path("~/.ssh/id_ed25519"),
+) -> None:
+    """Se connecter a un serveur distant avec sa cle SSH ; rend un jeton de 30 minutes.
+
+    La cle privee ne quitte pas la machine : `ssh-keygen -Y sign` signe le defi du
+    serveur ici. Le jeton s'utilise ensuite en en-tete `Authorization: Bearer <jeton>`.
+    """
+    from insta_sender.acces.client import se_connecter
+
+    _executer(ctx, lambda _contexte: se_connecter(serveur, nom, cle.expanduser()))
 
 
 def _lire_date(texte: str) -> date:

@@ -98,7 +98,20 @@ class Parametres(BaseSettings):
     )
     api_jwt_secret: SecretStr | None = Field(
         default=None,
-        description="secret de signature des JWT du mode distant, a garder dans .env",
+        description="secret de signature des JWT du mode distant, 32 caracteres au moins,"
+        " a garder dans .env",
+    )
+    # Mode distant, ajoute le 2026-11-15 : l'API ecoute en local derriere Caddy, qui
+    # sert le HTTPS sur ce domaine ; WebAuthn lie les passkeys a ce meme domaine.
+    api_domaine: str | None = Field(
+        default=None,
+        description="nom de domaine du serveur en mode distant (insta.exemple.fr) ;"
+        " les passkeys y sont liees",
+    )
+    api_pilote_organisateur: Literal["processus", "systemd"] = Field(
+        default="processus",
+        description="comment l'API lance un organisateur : un processus fils, ou un"
+        " service systemd utilisateur insta-organisateur@<telephone> sur le serveur",
     )
 
     @field_validator("dossier_donnees", "regles", mode="after")
@@ -126,6 +139,16 @@ class Parametres(BaseSettings):
     def fichier_niches(self) -> Path:
         """Le vocabulaire des niches, a cote du fichier de regles."""
         return self.regles.parent / "niches.yaml"
+
+    @property
+    def fichier_utilisateurs(self) -> Path:
+        """Qui peut se connecter en mode distant, avec quelles cles et quel role."""
+        return self.dossier_donnees / "utilisateurs.json"
+
+    @property
+    def fichier_audit(self) -> Path:
+        """Le journal de qui a fait quoi, une ligne JSON par evenement."""
+        return self.dossier_donnees / "audit.jsonl"
 
     @property
     def dossier_journees(self) -> Path:

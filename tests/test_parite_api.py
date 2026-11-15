@@ -26,6 +26,7 @@ from insta_sender.interface.operations import (
     DemandeSimulation,
     construire_contexte,
 )
+from insta_sender.interface.routes.droits import DROITS, PUBLIQUES
 from insta_sender.interface.routes.simulations import CorpsSimulation
 
 DOCUMENTATION = Path(__file__).resolve().parent.parent / "documentation" / "conception"
@@ -50,6 +51,14 @@ CORRESPONDANCES: dict[str, str] = {
     "affectation lister": "GET /affectations",
     "affectation ajouter": "PUT /affectations/{compte}",
     "affectation retirer": "DELETE /affectations/{compte}",
+    # Mode distant, 2026-11-15.
+    "utilisateur lister": "GET /utilisateurs",
+    "utilisateur ajouter": "PUT /utilisateurs/{nom}",
+    "utilisateur retirer": "DELETE /utilisateurs/{nom}",
+    "utilisateur cle": "POST /utilisateurs/{nom}/cles",
+    "utilisateur inviter": "POST /utilisateurs/{nom}/invitation",
+    "utilisateur reinitialiser": "POST /utilisateurs/{nom}/reinitialisation",
+    "audit": "GET /audit",
 }
 """Chaque commande et la route qui fait la meme chose."""
 
@@ -58,6 +67,8 @@ COMMANDES_SANS_ROUTE = {
     "api schema": "ecrit ce que le serveur sert deja a /openapi.json",
     "organiser": "un processus qui vit toute la journee d'un telephone ; sa route sera un "
     "travail de fond, comme /simulations, ecrit avec la machine distante (2026-11-12)",
+    "connexion": "le client de POST /auth/defi et POST /auth/jeton : il signe le defi sur "
+    "la machine de la personne (2026-11-15)",
 }
 ROUTES_SANS_COMMANDE = {
     "GET /etat": "decrit le serveur lance, que la ligne de commande n'est pas",
@@ -68,6 +79,17 @@ ROUTES_SANS_COMMANDE = {
     "POST /appareils/{identifiant}/session": "`insta appareil action` prend la main et la rend "
     "le temps d'une action ; une session qui dure n'existe que dans un serveur lance",
     "DELETE /appareils/{identifiant}/session": "idem",
+    # Mode distant, 2026-11-15 : la connexion n'a de sens que face a un serveur.
+    "GET /sante": "la sonde d'un serveur lance",
+    "GET /moi": "qui est connecte au serveur ; `insta connexion` le rend a la connexion",
+    "POST /auth/defi": "`insta connexion` l'appelle",
+    "POST /auth/jeton": "`insta connexion` l'appelle",
+    "POST /auth/passkey/options": "les passkeys sont celles du navigateur, pas de la CLI",
+    "POST /auth/passkey/jeton": "idem",
+    "POST /auth/invitation/options": "l'inscription d'une passkey se fait dans le navigateur ; "
+    "`insta utilisateur inviter` cree le lien",
+    "POST /auth/invitation/inscription": "idem",
+    "POST /auth/ticket": "le ticket sert a une balise <img> du site",
 }
 
 
@@ -105,6 +127,15 @@ def test_les_correspondances_ne_nomment_rien_qui_n_existe_plus() -> None:
     commandes, routes = _commandes(), _routes()
     assert set(CORRESPONDANCES) | set(COMMANDES_SANS_ROUTE) <= commandes
     assert set(CORRESPONDANCES.values()) | set(ROUTES_SANS_COMMANDE) <= routes
+
+
+def test_chaque_route_a_son_droit_en_mode_distant() -> None:
+    """Une route absente de la table exigerait `admin` : on veut que ce soit voulu."""
+    routes = _routes()
+    sans_droit = routes - set(DROITS) - PUBLIQUES
+    assert not sans_droit, f"routes sans droit dans routes/droits.py : {sorted(sans_droit)}"
+    assert set(DROITS) | PUBLIQUES <= routes, "droits de routes qui n'existent plus"
+    assert not set(DROITS) & PUBLIQUES
 
 
 def test_la_commande_et_la_route_simulent_avec_les_memes_defauts() -> None:

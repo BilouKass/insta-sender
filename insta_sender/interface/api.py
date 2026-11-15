@@ -19,9 +19,16 @@ et n'exige pas `If-Match`.
   laisserait une page quelconque ouverte dans le navigateur appeler l'API ;
 - seules les origines de `INSTA_API_ORIGINES` passent le CORS ;
 - les parametres, `.env` compris, se modifient par `PATCH /parametres`.
-Le mode `distant` demandera un JWT ; tant qu'il n'est pas ecrit, une
-`ConfigurationApi` distante ne se construit pas, et le serveur refuse de
-demarrer.
+
+**Mode distant, ecrit le 2026-11-15.** L'API ecoute toujours sur la machine, mais
+derriere Caddy, qui sert le HTTPS sur `INSTA_API_DOMAINE` :
+- toute route exige `Authorization: Bearer <jeton>`, sauf la connexion (`/auth/...`)
+  et `/sante` ; le jeton s'obtient par une cle SSH (`insta connexion`) ou une passkey
+  (le site) ; chaque route exige un role minimal, voir `routes/droits.py` ;
+- une requete qui n'est pas arrivee en HTTPS est refusee (`api.https_requis`) ;
+- l'en-tete `Host` doit nommer le domaine ;
+- le serveur refuse de demarrer sans secret de jetons, sans domaine, ou sans admin ;
+- toute ecriture, et tout refus, laisse une ligne au journal d'audit.
 
 **Travaux longs, phase 4.** `POST /simulations` controle la demande, la met en
 file et repond 202 avec un identifiant et l'en-tete `Location` ; le site lit
@@ -36,21 +43,27 @@ asyncio dans notre code, que `stack.md` ecarte.
 from __future__ import annotations
 
 import ipaddress
+import re
 import shutil
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlparse
 
-from fastapi import FastAPI, Request, Response
+from fastapi import Depends, FastAPI, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.routing import APIRoute, iter_route_contexts
 from fastapi.staticfiles import StaticFiles
+from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException as ExceptionHttp
 
+from insta_sender.acces.audit import JournalAudit
+from insta_sender.acces.jetons import verifier_secret
+from insta_sender.acces.utilisateurs import ErreurAcces, RegistreUtilisateurs
 from insta_sender.compte.etat import nouvel_etat
 from insta_sender.configuration.journalisation import journal
 from insta_sender.configuration.parametres import Parametres, fichier_env
@@ -61,6 +74,7 @@ from insta_sender.interface.appareils import (
 )
 from insta_sender.interface.operations import (
     Contexte,
+    EchecOperation,
     ErreurOperation,
     construire_contexte,
     ouvrir_depot,
@@ -69,6 +83,9 @@ from insta_sender.interface.operations import (
 from insta_sender.interface.routes import ROUTEURS
 from insta_sender.interface.routes.commun import (
     Services,
+    autoriser,
+    nom_d_hote,
+    nom_de_route,
     rendre_echec,
     version_du_fichier,
     version_exigee,
@@ -118,24 +135,32 @@ def adresse_locale(hote: str) -> bool:
         return False
 
 
-def _refuser_le_mode_distant(mode: str) -> None:
-    if mode != "local":
+_DOMAINE = re.compile(r"^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$")
+PORT_PAR_DEFAUT = 8765
+
+
+def domaine_valide(domaine: str | None) -> str:
+    """Le domaine du mode distant, en minuscules ; `parametres.invalides` sinon."""
+    propre = (domaine or "").strip().lower().rstrip(".")
+    if not _DOMAINE.match(propre):
         raise ErreurOperation(
-            "non_ecrit",
-            "le mode distant exige un JWT, pas encore ecrit : INSTA_API_MODE=local",
+            "parametres.invalides",
+            f"INSTA_API_DOMAINE doit nommer le serveur (insta.exemple.fr), pas {domaine!r}",
         )
+    return propre
 
 
 @dataclass(frozen=True)
 class ConfigurationApi:
     """Ce que le serveur fixe a son demarrage ; le reste se relit a chaque requete.
 
-    Seul le mode `local` se construit : tant que le JWT n'existe pas, aucune
-    configuration distante ne peut servir une route, et les routes n'ont donc
-    pas a verifier le mode.
+    En mode `distant`, la configuration exige le secret des jetons et le domaine ;
+    `rp_id` et `origines_webauthn` sont ceux des passkeys (le domaine et son
+    origine HTTPS ; `localhost` en local).
 
     Raises:
-        ErreurOperation: `non_ecrit` pour tout autre mode que `local`.
+        ErreurOperation: `argument` pour un mode inconnu ; `auth.non_configuree`
+            sans secret en distant ; `parametres.invalides` sans domaine en distant.
     """
 
     mode: str = "local"
@@ -145,32 +170,81 @@ class ConfigurationApi:
     bac_a_sable: bool = False
     flux_max_s: float = 600.0
     """Duree maximale d'un flux video regarde depuis le site."""
+    secret: str | None = field(default=None, repr=False)
+    """Le secret des jetons de session, `INSTA_API_JWT_SECRET` ; jamais affiche."""
+    domaine: str | None = None
+    rp_id: str = "localhost"
+    origines_webauthn: tuple[str, ...] = (
+        "http://localhost",
+        f"http://localhost:{PORT_PAR_DEFAUT}",
+    )
 
     def __post_init__(self) -> None:
-        _refuser_le_mode_distant(self.mode)
+        if self.mode not in ("local", "distant"):
+            raise ErreurOperation("argument", f"mode inconnu : {self.mode!r} (local, distant)")
+        if self.mode == "distant":
+            try:
+                verifier_secret(self.secret)
+            except ErreurAcces as erreur:
+                raise ErreurOperation(erreur.code, erreur.message) from None
+            domaine_valide(self.domaine)
+            if self.bac_a_sable:
+                raise ErreurOperation(
+                    "argument", "le bac a sable est une demonstration locale, pas un serveur"
+                )
 
     @classmethod
     def depuis_parametres(cls, parametres: Parametres) -> ConfigurationApi:
         """La configuration des parametres, ou un refus si elle n'est pas sure.
 
+        Dans les deux modes, l'API n'ecoute que sur la machine : en local parce
+        qu'elle n'a pas de jeton, en distant parce que Caddy, devant elle, sert le
+        HTTPS.
+
         Raises:
-            ErreurOperation: `non_ecrit` en mode distant, tant que le JWT n'existe
-                pas ; `parametres.invalides` si le mode local ecoute au-dela de
-                la machine.
+            ErreurOperation: `parametres.invalides` pour une adresse d'ecoute non
+                locale ou un domaine absent en distant ; `auth.non_configuree` sans
+                secret en distant.
         """
-        _refuser_le_mode_distant(parametres.api_mode)
         if not adresse_locale(parametres.api_hote):
+            raison = (
+                "sans jeton, toute machine du reseau piloterait l'outil"
+                if parametres.api_mode == "local"
+                else "en distant, Caddy recoit le HTTPS et transmet a l'API en local"
+            )
             raise ErreurOperation(
                 "parametres.invalides",
-                f"le mode local n'ecoute que sur une adresse locale, pas "
-                f"{parametres.api_hote!r} : sans jeton, toute machine du reseau "
-                "piloterait l'outil",
+                f"l'API n'ecoute que sur une adresse locale, pas {parametres.api_hote!r} :"
+                f" {raison}",
             )
+        secret = (
+            None
+            if parametres.api_jwt_secret is None
+            else parametres.api_jwt_secret.get_secret_value()
+        )
+        if parametres.api_mode == "distant":
+            domaine = domaine_valide(parametres.api_domaine)
+            origine = f"https://{domaine}"
+            return cls(
+                mode="distant",
+                origines=tuple(dict.fromkeys([origine, *parametres.api_origines])),
+                hotes=HOTES_LOCAUX | {domaine},
+                flux_max_s=parametres.api_flux_max_minutes * 60,
+                secret=secret,
+                domaine=domaine,
+                rp_id=domaine,
+                origines_webauthn=(origine,),
+            )
+        locales = [o for o in parametres.api_origines if urlparse(o).hostname == "localhost"]
         return cls(
-            mode=parametres.api_mode,
+            mode="local",
             origines=tuple(parametres.api_origines),
             hotes=HOTES_LOCAUX | {parametres.api_hote.strip("[]")},
             flux_max_s=parametres.api_flux_max_minutes * 60,
+            secret=secret,
+            origines_webauthn=tuple(
+                dict.fromkeys([f"http://localhost:{parametres.api_port}", *locales])
+            ),
         )
 
 
@@ -246,11 +320,39 @@ def preparer_bac_a_sable(parametres: Parametres) -> BacASable:
 # ---------------------------------------------------------------------------
 
 
-def _nom_d_hote(entete: str) -> str:
-    """Le nom d'un en-tete `Host`, sans port ni crochets : `[::1]:8765` donne `::1`."""
-    if entete.startswith("["):
-        return entete[1:].split("]", 1)[0]
-    return entete.rsplit(":", 1)[0] if entete.count(":") == 1 else entete
+ENTETES_DE_SECURITE = {
+    "Strict-Transport-Security": "max-age=31536000",
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY",
+    "Referrer-Policy": "no-referrer",
+}
+"""Ajoutes a toute reponse du mode distant : HTTPS impose, pas de cadre, pas de referent."""
+
+
+def _auditer(services: Services, requete: Request, reponse: Response) -> None:
+    """Note au journal toute ecriture et tout refus d'acces ; jamais la connexion elle-meme.
+
+    Les routes `/auth/...` notent elles-memes, avec la raison d'un refus ; une lecture
+    reussie ne laisse pas de trace. Un journal illisible ne fait jamais echouer la
+    requete.
+    """
+    route = nom_de_route(requete)
+    chemin = route.split(" ", 1)[1]
+    if chemin.startswith(("/auth/", "/demo")) or chemin == "/sante":
+        return
+    lecture = requete.method in ("GET", "HEAD", "OPTIONS")
+    if lecture and reponse.status_code not in (401, 403, 429):
+        return
+    qui = getattr(requete.state, "appelant", None)
+    try:
+        JournalAudit(services.fabrique().parametres.fichier_audit).noter(
+            None if qui is None else qui.nom,
+            route,
+            statut=reponse.status_code,
+            ip=requete.client.host if requete.client is not None else None,
+        )
+    except Exception:
+        _journal.exception("api.audit_impossible", route=route)
 
 
 def creer_application(
@@ -288,24 +390,40 @@ def creer_application(
         services.travaux.fermer()
         services.appareils.fermer()
 
+    distant = reglages.mode == "distant"
     application = FastAPI(
         lifespan=cycle_de_vie,
         title="insta-sender",
         version=version_outil(),
         description="Piloter l'outil depuis un site web : regles, comptes, parametres. "
         "Enveloppe {ok, donnees, erreurs}, codes d'erreur stables.",
+        dependencies=[Depends(autoriser)],
+        # En distant, ni documentation interactive ni schema : rien sans jeton.
+        docs_url=None if distant else "/docs",
+        redoc_url=None if distant else "/redoc",
+        openapi_url=None if distant else "/openapi.json",
     )
 
     @application.middleware("http")
-    async def verifier_hote(
+    async def garder_l_entree(
         requete: Request, suivant: Callable[[Request], Awaitable[Response]]
     ) -> Response:
-        """Refuse un en-tete `Host` qui ne nomme pas la machine : DNS rebinding."""
+        """`Host` de la machine ou du domaine (DNS rebinding), HTTPS en distant, audit."""
         entete = requete.headers.get("host", "")
-        if _nom_d_hote(entete) not in reglages.hotes:
+        if nom_d_hote(entete) not in reglages.hotes:
             refus = une_erreur("api.hote_refuse", f"en-tete Host refuse : {entete!r}")
             return rendre_echec(refus)
-        return await suivant(requete)
+        if distant and requete.url.scheme != "https" and requete.url.path != "/sante":
+            refus = une_erreur(
+                "api.https_requis", "le mode distant ne repond qu'en HTTPS, par le domaine"
+            )
+            return rendre_echec(refus)
+        reponse = await suivant(requete)
+        if distant:
+            for nom, valeur in ENTETES_DE_SECURITE.items():
+                reponse.headers.setdefault(nom, valeur)
+        await run_in_threadpool(_auditer, services, requete, reponse)
+        return reponse
 
     application.add_middleware(
         CORSMiddleware,
@@ -331,6 +449,14 @@ def creer_application(
         message = "; ".join(f"{c['champ']} : {c['message']}" for c in champs)
         echec = une_erreur("argument", message or "requete invalide", {"champs": champs})
         return rendre_echec(echec)
+
+    @application.exception_handler(EchecOperation)
+    async def echec_d_acces(_requete: Request, echec: EchecOperation) -> JSONResponse:
+        """Un refus de la dependance `autoriser` : 401 avec `WWW-Authenticate`, ou 403."""
+        reponse = rendre_echec(echec.echec)
+        if reponse.status_code == 401:
+            reponse.headers["WWW-Authenticate"] = 'Bearer realm="insta-sender"'
+        return reponse
 
     @application.exception_handler(ExceptionHttp)
     async def erreur_http(_requete: Request, erreur: ExceptionHttp) -> JSONResponse:
@@ -405,6 +531,8 @@ def servir(
     if hote is not None:
         parametres = parametres.model_copy(update={"api_hote": hote})
     configuration = ConfigurationApi.depuis_parametres(parametres)
+    if configuration.mode == "distant":
+        verifier_qu_un_admin_existe(parametres)
     fabrique: Callable[[], Contexte] = construire_contexte
     if bac_a_sable:
         bac = preparer_bac_a_sable(parametres)
@@ -425,4 +553,29 @@ def servir(
         host=parametres.api_hote,
         port=port_final,
         log_level=parametres.niveau_journal.lower(),
+        # Derriere Caddy : l'adresse du client et le schema https viennent des en-tetes
+        # X-Forwarded-*, crus seulement s'ils viennent de la machine elle-meme.
+        proxy_headers=True,
+        forwarded_allow_ips="127.0.0.1,::1",
+        server_header=False,
     )
+
+
+def verifier_qu_un_admin_existe(parametres: Parametres) -> None:
+    """Refuse un serveur distant que personne ne pourrait administrer.
+
+    Raises:
+        ErreurOperation: `parametres.invalides` sans admin qui ait une cle ou une passkey.
+    """
+    admins = [
+        u
+        for u in RegistreUtilisateurs(parametres.fichier_utilisateurs).lister()
+        if u.role == "admin" and (u.cles_ssh or u.passkeys or u.invitation)
+    ]
+    if not admins:
+        raise ErreurOperation(
+            "parametres.invalides",
+            "le mode distant exige un admin avec une cle SSH, une passkey ou une invitation"
+            " en cours : insta utilisateur ajouter <nom> --role admin"
+            " --cle ~/.ssh/id_ed25519.pub",
+        )

@@ -21,14 +21,7 @@ NON_SUPPORTEES: dict[str, str] = {
     # T4, enregistrer : joue depuis le 2026-11-15.
     # T5, le fil : joue depuis le chantier F du 2026-11-13.
     # T6, la recherche : jouee depuis le 2026-11-14.
-    # T7 : les messages et la note.
-    "aller_onglet_messages": "T7",
-    "parcourir_notes": "T7",
-    "ouvrir_creation_note": "T7",
-    "ouvrir_selecteur_musique": "T7",
-    "ecouter_extrait_suggere": "T7",
-    "choisir_musique_suggeree": "T7",
-    "partager_note": "T7",
+    # T7, les messages et la note : joues depuis le chantier M du 2026-11-16.
     # T8 : l'engagement public, apres accord de Baptiste.
     "suivre_compte": "T8",
     "republier_contenu": "T8",

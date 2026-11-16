@@ -11,7 +11,7 @@ d'iRemotech plus bas datent de la période du 2026-10-13 au 2026-11-10.
 
 ---
 
-## 0. État réel au 2026-11-15
+## 0. État réel au 2026-11-16
 
 Ce qui a changé depuis le 2026-11-10, en bref ; le détail vit dans les commits et dans
 `conception/changement_de_compte.md`.
@@ -24,6 +24,14 @@ Ce qui a changé depuis le 2026-11-10, en bref ; le détail vit dans les commits
   (signet, privé) sur les trois surfaces. Chaque geste est vérifié à l'image ; la
   main humaine tire chaque tap et chaque balayage. Chaque session ouvre Instagram par son icône et le
   ferme à la fin (sélecteur d'apps, `app_close`).
+- **Messages et note musicale** (chantier M, 2026-11-16) : l'onglet Messages (l'avion de la
+  barre du bas), la rangée des notes, l'éditeur de note, le sélecteur de musique (« For you »),
+  l'écoute de deux ou trois extraits, le choix de l'extrait. Joué en réel sur le 1953 jusqu'à
+  « Share », puis abandonné par « Discard » : rien n'a été partagé. Instagram accepte une note
+  musicale sans texte. Partager est une publication : coupé tant que
+  `INSTA_PARTAGER_LES_NOTES` n'est pas vrai, et la note ne s'ouvre alors même pas (l'ouvrir
+  pour l'abandonner coûterait environ 250 crédits à chaque passage). Toutes les activités de
+  navigation du fichier de règles sont désormais jouées en réel.
 - **Niches** (2026-11-14) : `regles/niches.yaml`, un vocabulaire par niche (hashtags, mots-clés,
   comptes de référence) ; la niche d'un compte est portée par son affectation.
 - **Perception** : Reels, profil, feuilles et écrans inattendus, fil d'accueil, par zones, couleurs
@@ -39,7 +47,7 @@ Ce qui a changé depuis le 2026-11-10, en bref ; le détail vit dans les commits
   lancé et arrêté par l'API (service systemd sur le serveur, `--jours 0` sans fin). Écrit et testé
   en local ; reste le serveur (VPS, domaine), prêt dans `deploiement/` et
   `exploitation/mode_distant.md`.
-- **Ce que le réel ne joue pas encore** : les messages et la note, la publication
+- **Ce que le réel ne joue pas encore** : la publication
   (protocole J3-J11 et maintien), l'engagement public au-delà du like (follow, repost), et le
   changement de compte (un seul compte par téléphone en réel tant qu'il manque).
 - **Coût mesuré** : environ 112 crédits ALI par minute de session (essai du 2026-11-13), soit 2 à

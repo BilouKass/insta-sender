@@ -336,5 +336,6 @@ def test_les_regles_restreintes_gardent_le_plan_du_jour(chemin_regles: Path) -> 
                 "parcourir_reels",
                 "parcourir_fil",
                 "recherche_thematique",
+                "consulter_messages",
             }
             assert "parcourir_reels" in plan.enchainement.etat_initial

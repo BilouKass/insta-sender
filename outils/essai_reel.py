@@ -101,6 +101,9 @@ PROVOCATIONS = {
     "stories": "p_regarder_stories_a_la_une",
     "posts": "p_regarder_posts_recents",
     "abonnements": "p_consulter_abonnements",
+    # La note musicale (2026-11-16) : jouee jusqu'a « Share », puis abandonnee, car
+    # l'essai ne permet jamais le partage.
+    "note": "p_publier_note",
 }
 """Ce que `--provoquer` peut forcer, et le modele de probabilite qu'il remplace."""
 PROBABILITE_PROVOQUEE = 0.35
@@ -684,8 +687,8 @@ def analyser(argv: list[str] | None) -> argparse.Namespace:
     analyseur.add_argument(
         "--activite",
         default=ACTIVITE_REELS,
-        choices=[ACTIVITE_REELS, "parcourir_fil", "recherche_thematique"],
-        help="la seule activite que le moteur enchaine : Reels, fil d'accueil ou recherche",
+        choices=[ACTIVITE_REELS, "parcourir_fil", "recherche_thematique", "consulter_messages"],
+        help="la seule activite que le moteur enchaine : Reels, fil, recherche ou messages",
     )
     analyseur.add_argument(
         "--niche",
@@ -825,7 +828,10 @@ def principal(argv: list[str] | None = None) -> int:
             enregistre = AppareilEnregistre(appareil, dossier, budget)
             main = main_du_compte(graine)
             journal["geste"] = {"style": _style_lisible(main.style)}
-            executant = ExecutantReel(enregistre, attendre=attendre, horloge=horloge, main=main)
+            # La note se joue a blanc : jusqu'a « Share », puis abandonnee (2026-11-16).
+            executant = ExecutantReel(
+                enregistre, attendre=attendre, horloge=horloge, main=main, note_a_blanc=True
+            )
             with session_appareil(enregistre, ETIQUETTE):
                 if regles is not None and jour is not None and not arguments.rejeu:
                     # Instagram se ferme a la fin de chaque session : on l'ouvre ici,

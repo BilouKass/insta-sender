@@ -116,9 +116,12 @@ class PosteAppareil:
         appareil: Appareil,
         config: ConfigGestesHumains,
         dossier_echecs: Path | None = None,
+        partager_les_notes: bool = False,
     ) -> None:
         self._appareil = appareil
         self._config = config
+        self._partager_les_notes = partager_les_notes
+        """Taper « Share » sur une note prete (INSTA_PARTAGER_LES_NOTES)."""
         self._dossier_echecs = dossier_echecs
         """Ou garder les captures des echecs, par jour et par compte ; None : nulle part."""
         self._catalogue = CATALOGUE_REELS_750X1334
@@ -163,7 +166,13 @@ class PosteAppareil:
             if self._dossier_echecs is not None
             else None
         )
-        executant = ExecutantReel(self._appareil, catalogue, main=main, dossier_echecs=dossier)
+        executant = ExecutantReel(
+            self._appareil,
+            catalogue,
+            main=main,
+            dossier_echecs=dossier,
+            partager_les_notes=self._partager_les_notes,
+        )
         with session_appareil(self._appareil, ETIQUETTE):
             if not executant.ouvrir_instagram():
                 raise TelephonePasPret(
@@ -327,6 +336,7 @@ def _reel(
                 plateforme.appareil(telephone),
                 config,
                 dossier_echecs=contexte.parametres.dossier_donnees / "echecs" / telephone,
+                partager_les_notes=contexte.parametres.partager_les_notes,
             )
             bilan = organiser_jour(
                 regles, contexte.depot, journees, affectations, poste, horloge, reglages

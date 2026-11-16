@@ -74,6 +74,12 @@ class Parametres(BaseSettings):
         default=300.0,
         description="credits qu'une session de test peut depenser au plus",
     )
+    # La note musicale (2026-11-16) : la partager est une publication, que Baptiste
+    # permet ou non ; faux, l'executant abandonne la note juste avant « Share ».
+    partager_les_notes: bool = Field(
+        default=False,
+        description="taper Share sur une note prete ; faux : la note est abandonnee",
+    )
     # API HTTP, ajoutee le 2026-11-09. Decision avec Baptiste : le site tourne en
     # local d'abord, sans HTTPS, mais l'adresse reste reglable ; en local, l'API
     # modifie aussi ces parametres ; a distance, il faudra un JWT.

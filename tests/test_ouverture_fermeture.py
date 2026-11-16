@@ -81,6 +81,8 @@ ACCUEILS = {
     "releve_1953_recherche/00_depart.jpg",
     "releve_1953_recherche/12_ferme.jpg",
     "releve_1953_t4/09_accueil_ios.jpg",
+    "releve_1953_messages/01_page2.jpg",
+    "releve_1953_messages/11_ferme.jpg",
     "essai_reel/20261112T085611Z/001_initiale.jpg",
     "essai_reel/20261112T085611Z/002_remise_en_ordre.jpg",
 }

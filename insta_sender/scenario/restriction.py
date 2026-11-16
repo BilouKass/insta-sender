@@ -24,11 +24,14 @@ from ruamel.yaml import YAML
 from insta_sender.scenario.chargeur import regles_depuis_donnees
 from insta_sender.scenario.schema import ErreurRegles, ReglesWarmup
 
-ACTIVITES_REELLES = frozenset({"parcourir_reels", "parcourir_fil", "recherche_thematique"})
+ACTIVITES_REELLES = frozenset(
+    {"parcourir_reels", "parcourir_fil", "recherche_thematique", "consulter_messages"}
+)
 """Ce que l'executant reel joue de bout en bout : les Reels (2026-11-12) et le fil
 d'accueil (chantier F, 2026-11-13), d'ou partent la visite d'un profil, ses stories
-a la une, ses posts et ses abonnements, et la recherche thematique (2026-11-14). Manquent
-les messages."""
+a la une, ses posts et ses abonnements, la recherche thematique (2026-11-14), et les
+messages avec la note musicale (chantier M, 2026-11-16 ; la note n'est partagee que si
+INSTA_PARTAGER_LES_NOTES le permet)."""
 
 
 def _garder(poids: Mapping[str, Any], activites: Collection[str]) -> dict[str, float]:

@@ -326,6 +326,14 @@ def test_l_executant_dit_quelles_actions_il_joue() -> None:
             "quitter_recherche",
             # Enregistrer, 2026-11-15.
             "sauvegarder_contenu",
+            # Les messages et la note, 2026-11-16.
+            "aller_onglet_messages",
+            "parcourir_notes",
+            "ouvrir_creation_note",
+            "ouvrir_selecteur_musique",
+            "ecouter_extrait_suggere",
+            "choisir_musique_suggeree",
+            "partager_note",
         }
     )
 

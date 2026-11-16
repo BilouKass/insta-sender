@@ -1094,11 +1094,11 @@ activites:
       Client : "une note Instagram a poster rarement, avec une musique dans les
       recommandations". Note MUSICALE et sans texte : la musique est prise dans
       les suggestions d'Instagram, jamais recherchee par titre. Sans texte parce
-      qu'un texte suppose de la generation, hors perimetre V1. DEUX POINTS A
-      VALIDER SUR TELEPHONE, aucune source ne les garantit : qu'Instagram accepte
-      une note musicale au champ texte vide, et le nom de la liste de musiques
-      suggerees. Une note ne se montre qu'aux abonnes reciproques ou aux amis
-      proches : pour un compte neuf, elle n'a presque aucun public.
+      qu'un texte suppose de la generation, hors perimetre V1. Valide sur le 1953
+      le 2026-11-16 : avec une musique et sans texte, "Share" s'active ; la
+      liste suggeree est l'onglet "For you" du selecteur. Une note ne se montre
+      qu'aux abonnes reciproques ou aux amis proches : pour un compte neuf, elle
+      n'a presque aucun public. Le partage reste soumis a INSTA_PARTAGER_LES_NOTES.
     ecran: creation_note
     entree:
       - {action: ouvrir_creation_note}

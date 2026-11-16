@@ -1,7 +1,9 @@
 # Caddy devant l'API : HTTPS automatique (Let's Encrypt) sur le domaine du serveur.
 # Le domaine vient de l'environnement de Caddy : INSTA_DOMAINE=insta.exemple.fr
 # (dans /etc/default/caddy, ou remplacer {$INSTA_DOMAINE} par le nom).
-# Verifier avant de recharger : caddy validate --config /etc/caddy/Caddyfile
+# Verifier avant de recharger, sous l'utilisateur caddy (en root, le journal serait cree
+# a root et le service ne pourrait plus l'ouvrir) :
+#   sudo -u caddy env INSTA_DOMAINE=insta.exemple.fr caddy validate --config /etc/caddy/Caddyfile
 
 {$INSTA_DOMAINE} {
 	encode zstd gzip

@@ -14,6 +14,10 @@
 Description=insta-sender : API (mode distant)
 After=network-online.target
 Wants=network-online.target
+# Un refus de demarrer (pas de secret, pas de domaine, pas d'admin) sort en code 1 :
+# cinq echecs en deux minutes et systemd cesse de relancer (journalctl dit pourquoi).
+StartLimitIntervalSec=120
+StartLimitBurst=5
 
 [Service]
 WorkingDirectory=%h/insta-sender

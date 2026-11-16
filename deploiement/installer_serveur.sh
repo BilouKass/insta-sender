@@ -92,7 +92,11 @@ cat > /etc/systemd/system/caddy.service.d/insta.conf <<'FIN'
 EnvironmentFile=/etc/default/caddy
 FIN
 systemctl daemon-reload
-INSTA_DOMAINE="$DOMAINE" caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+# Valider sous l'utilisateur caddy : en root, `validate` creerait le journal
+# /var/log/caddy/insta.log a root (600), et le service ne pourrait plus l'ouvrir.
+runuser -u caddy -- env INSTA_DOMAINE="$DOMAINE" \
+  caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+chown -R caddy:caddy /var/log/caddy
 systemctl enable caddy
 systemctl restart caddy
 

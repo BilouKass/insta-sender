@@ -53,6 +53,10 @@ class EtatOrganisateur:
     pid: int | None = None
     pilote: str = ""
     journal: str | None = None
+    en_relance: bool = False
+    """Demarre mais entre deux echecs : systemd attend RestartSec avant de relancer."""
+    relances: int | None = None
+    """Relances automatiques depuis le dernier lancement (systemd seulement)."""
 
     def vers_dict(self) -> dict[str, Any]:
         """Forme JSON."""
@@ -63,6 +67,8 @@ class EtatOrganisateur:
             "pid": self.pid,
             "pilote": self.pilote,
             "journal": self.journal,
+            "en_relance": self.en_relance,
+            "relances": self.relances,
         }
 
 
@@ -274,12 +280,16 @@ class PiloteSystemd:
         return self.etat(telephone)
 
     def etat(self, telephone: str) -> EtatOrganisateur:
-        """`systemctl show` : etat actif, depuis quand, PID principal."""
+        """`systemctl show` : etat actif, depuis quand, PID principal, relances.
+
+        Une unite qui echoue reste `activating` / `auto-restart` pendant RestartSec :
+        elle compte comme active (on peut l'arreter), et `en_relance` le dit.
+        """
         resultat = self.executer(
             [
                 "show",
                 self.unite(telephone),
-                "--property=ActiveState,ActiveEnterTimestamp,MainPID",
+                "--property=ActiveState,SubState,NRestarts,ActiveEnterTimestamp,MainPID",
             ]
         )
         valeurs = dict(
@@ -287,6 +297,7 @@ class PiloteSystemd:
         )
         actif = valeurs.get("ActiveState") in ("active", "activating", "reloading")
         pid = int(valeurs.get("MainPID") or 0) or None
+        relances = valeurs.get("NRestarts", "")
         return EtatOrganisateur(
             telephone,
             actif,
@@ -294,6 +305,8 @@ class PiloteSystemd:
             pid=pid if actif else None,
             pilote=self.nom,
             journal=f"journalctl --user -u {self.unite(telephone)}",
+            en_relance=actif and valeurs.get("SubState") == "auto-restart",
+            relances=int(relances) if relances.isdigit() else None,
         )
 
     def fermer(self) -> None:

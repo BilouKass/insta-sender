@@ -75,6 +75,7 @@ class FauxSystemctl:
     def __init__(self) -> None:
         self.appels: list[list[str]] = []
         self.actives: set[str] = set()
+        self.en_relance: set[str] = set()
 
     def __call__(self, arguments: list[str]) -> subprocess.CompletedProcess[str]:
         self.appels.append(arguments)
@@ -84,10 +85,17 @@ class FauxSystemctl:
             self.actives.add(unite)
         elif verbe == "stop":
             self.actives.discard(unite)
+        elif verbe == "show" and unite in self.en_relance:
+            # Ce que systemd montre entre deux echecs, pendant RestartSec.
+            sortie = (
+                "ActiveState=activating\nSubState=auto-restart\nNRestarts=3\n"
+                "ActiveEnterTimestamp=Sun 2026-11-15 18:00:00 UTC\nMainPID=0\n"
+            )
         elif verbe == "show":
             actif = unite in self.actives
             sortie = (
                 f"ActiveState={'active' if actif else 'inactive'}\n"
+                f"SubState={'running' if actif else 'dead'}\nNRestarts=0\n"
                 f"ActiveEnterTimestamp={'Sun 2026-11-15 18:00:00 UTC' if actif else ''}\n"
                 f"MainPID={4242 if actif else 0}\n"
             )
@@ -106,6 +114,18 @@ def test_le_pilote_systemd_ecrit_le_plafond_et_demarre_l_unite(tmp_path: Path) -
     assert not pilote.arreter("ph_7868").actif
     pilote.fermer()  # les services survivent au serveur : rien n'est arrete
     assert ["stop", "insta-organisateur@ph_7868.service"] in faux.appels
+
+
+def test_un_organisateur_qui_echoue_en_boucle_se_voit(tmp_path: Path) -> None:
+    """Entre deux echecs, l'unite reste demarree (on peut l'arreter) mais en relance."""
+    faux = FauxSystemctl()
+    faux.en_relance.add("insta-organisateur@ph_7868.service")
+    pilote = PiloteSystemd(lambda: tmp_path / "organisateurs", executer=faux)
+    etat = pilote.etat("ph_7868")
+    assert etat.actif and etat.en_relance and etat.relances == 3 and etat.pid is None
+    assert etat.vers_dict()["en_relance"] is True
+    sain = PiloteSystemd(lambda: tmp_path / "organisateurs", executer=FauxSystemctl())
+    assert not sain.lancer("ph_1", 100).en_relance
 
 
 # ---------------------------------------------------------------------------

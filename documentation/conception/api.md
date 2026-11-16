@@ -476,4 +476,10 @@ ligne ne porte jamais de jeton, de signature ni de corps de requête.
 | `POST /organisateur/{telephone}` | `organiser` | lance l'organisateur sans fin, `{"plafond_credits": 6000}` ; `organisateur.deja_lance` s'il tourne |
 | `DELETE /organisateur/{telephone}` | aucune | l'arrête comme un Ctrl+C : Instagram se ferme, la journée reprendra ; `organisateur.non_lance` s'il ne tourne pas |
 
+L'état d'un organisateur : `actif`, `depuis`, `pid`, `pilote`, `journal`, et, avec systemd,
+`en_relance` (l'organisateur a échoué et systemd attend une minute avant de le relancer : il
+compte encore comme actif, on peut l'arrêter) et `relances` (relances automatiques depuis le
+lancement). Un `en_relance` qui revient est un organisateur qui échoue en boucle : lire son
+`journal`.
+
 Le bac à sable de démonstration refuse de lancer un organisateur réel.

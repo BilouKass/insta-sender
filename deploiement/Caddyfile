@@ -17,9 +17,14 @@
 		output file /var/log/caddy/insta.log {
 			roll_keep 10
 		}
+		# `wrap` et `fields` explicites : la syntaxe que comprennent les vieux Caddy
+		# (2.6 de Debian) comme les recents (depot officiel).
 		format filter {
-			request>uri query {
-				replace ticket MASQUE
+			wrap json
+			fields {
+				request>uri query {
+					replace ticket MASQUE
+				}
 			}
 		}
 	}

@@ -7,6 +7,10 @@
 #   puis https://localhost/demo/
 
 localhost {
+	# Seulement la machine elle-meme : rien d'ouvert sur le reseau local, et pas de
+	# fenetre du pare-feu Windows.
+	bind 127.0.0.1 [::1]
+
 	reverse_proxy 127.0.0.1:8765 {
 		flush_interval -1
 	}

@@ -5,7 +5,11 @@
 # A lancer en root, une fois la cle SSH de l'administrateur posee dans
 # /root/.ssh/authorized_keys (sinon il refuse de couper la connexion par mot de passe) :
 #
-#   sudo bash deploiement/installer_serveur.sh insta.exemple.fr https://github.com/BilouKass/insta-sender.git
+#   sudo bash deploiement/installer_serveur.sh insta.exemple.fr git@github.com:BilouKass/insta-sender.git
+#
+# Le depot est prive : avec une URL git@..., le premier passage cree la cle de
+# deploiement de l'utilisateur `insta`, l'affiche et s'arrete ; l'ajouter sur GitHub
+# (Settings > Deploy keys, lecture seule), puis relancer la meme commande.
 #
 # Ce qu'il fait, dans l'ordre (chaque etape se rejoue sans dommage) :
 #   1. paquets : git, ufw, caddy (depot officiel), unattended-upgrades ;
@@ -63,6 +67,26 @@ fi
 echo "== 4. utilisateur ${COMPTE}, uv, depot"
 id "$COMPTE" >/dev/null 2>&1 || adduser --disabled-password --gecos "" "$COMPTE"
 loginctl enable-linger "$COMPTE"
+if [[ "$DEPOT" == git@* ]]; then
+  # Cle de deploiement : lecture seule, propre a ce serveur, jamais une cle personnelle.
+  sudo -iu "$COMPTE" bash -euo pipefail <<'FIN'
+mkdir -p -m 700 ~/.ssh
+[[ -f ~/.ssh/id_ed25519_depot ]] \
+  || ssh-keygen -q -t ed25519 -N "" -C "insta-sender deploiement" -f ~/.ssh/id_ed25519_depot
+grep -q id_ed25519_depot ~/.ssh/config 2>/dev/null || {
+  printf 'Host github.com\n  IdentityFile ~/.ssh/id_ed25519_depot\n  IdentitiesOnly yes\n  StrictHostKeyChecking accept-new\n' >> ~/.ssh/config
+  chmod 600 ~/.ssh/config
+}
+FIN
+  if ! sudo -iu "$COMPTE" git ls-remote "$DEPOT" >/dev/null 2>&1; then
+    echo
+    echo "Le depot refuse la cle de deploiement de ${COMPTE}. L'ajouter sur GitHub"
+    echo "(Settings > Deploy keys > Add deploy key, sans droit d'ecriture), puis relancer :"
+    echo
+    cat "${MAISON}/.ssh/id_ed25519_depot.pub"
+    exit 2
+  fi
+fi
 sudo -iu "$COMPTE" bash -euo pipefail <<FIN
 command -v uv >/dev/null || curl -LsSf https://astral.sh/uv/install.sh | sh
 export PATH="\$HOME/.local/bin:\$PATH"

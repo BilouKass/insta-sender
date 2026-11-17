@@ -64,6 +64,11 @@ CATALOGUE_VISIONNEUSE_750X1334 = replace(
     # 2026-11-14) ; le second pic ne depasse jamais 0,25.
     decalages=(-30, 30),
     seuil_colonne=0.45,
+    # Son profil, plus court, n'a ni le menu ni les bandes des compteurs de celui des
+    # Reels : la colonne reste rigide, le coeur la suit.
+    compteurs=(),
+    lignes_coeur=None,
+    fin_sans_menu=None,
     # Le pseudo (y 1163) et la legende ; + 60 au plus reste dans l'ecran.
     auteur=Zone(20, 1130, 460, 1270),
     fenetre_pseudo=Zone(20, 1120, 400, 1230),
@@ -73,7 +78,9 @@ CATALOGUE_VISIONNEUSE_750X1334 = replace(
 
 CATALOGUE_REEL_PLEIN_ECRAN_750X1334 = replace(
     CATALOGUE_REELS_750X1334,
-    # +98 releve ; + 130 au plus garde la zone de l'auteur dans l'ecran.
+    # +98 releve ; + 130 au plus garde la zone de l'auteur dans l'ecran. Le decalage est
+    # celui du bas de la colonne (le menu, y 1255 a +98) ; le coeur descend de 51 px par
+    # compteur absent (kandycars_uae, 2026-11-16 : +200).
     decalages=(-40, 130),
     zone_balayage=Zone(140, 300, 600, 1050),
 )

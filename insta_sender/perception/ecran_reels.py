@@ -33,6 +33,20 @@ de texte : des zones et des couleurs relevees sur l'iPhone SE du telephone 1953
   sans colonne (feuille ouverte, encart « Boost reel »). La recherche se limite a
   [-130, +40] px : les icones se repetent tous les 146 px, un decalage d'une icone
   ferait taper le commentaire au lieu du coeur. Sans colonne, le coeur est introuvable.
+- **Un compteur peut manquer** (vraie journee du 2026-11-16) : sans repartage ou sans
+  commentaire, Instagram n'affiche pas de compteur sous l'icone. La colonne reste
+  ancree en bas, sur le menu, et tout ce qui est au-dessus du compteur absent descend
+  de 51 px : le coeur de kandycars_uae etait 102 px plus bas que la reference, la
+  correlation tombait a 0,40 et la session s'est arretee sur « pas en plein ecran ». Le
+  profil va donc jusqu'au menu, et l'on correle aussi ses variantes sans un ou
+  plusieurs des quatre compteurs du bas. Toutes se jugent sur les memes lignes : le
+  haut de la fenetre se remplit de ce qui etait au-dessus (du vide, le contour du
+  coeur), car masquer ces lignes faisait gagner a tort une variante devant un ciel
+  clair. Chacune se juge aussi sans le menu, que la vignette de la musique remplace
+  parfois. Le compteur du coeur, lui, se juge a part : sa bande ne
+  contient que des lignes masquees, la correlation ne peut pas trancher. Par defaut le
+  coeur a son compteur ; on ne le descend de 51 px que si sa place habituelle est vide
+  (ni blanc ni rouge) et qu'un coeur plein se voit plus bas.
 
 Une fonction pure : une capture et un catalogue en entree, aucun acces a l'appareil.
 """
@@ -43,6 +57,8 @@ import colorsys
 import io
 import json
 from dataclasses import dataclass
+from functools import lru_cache
+from itertools import combinations
 from pathlib import Path
 from typing import Final
 
@@ -84,6 +100,9 @@ class ProfilColonne:
     seuil_blanc: int
     """Un pixel est blanc si sa plus faible composante depasse ce seuil."""
     profil: tuple[int, ...]
+    au_dessus: tuple[int, ...] = ()
+    """Ce qu'on attend juste au-dessus de y0, qui descend dans la fenetre quand des
+    compteurs manquent : du vide et le contour du coeur."""
 
 
 def charger_profil_colonne(chemin: Path = PROFIL_COLONNE_750X1334) -> ProfilColonne:
@@ -98,6 +117,7 @@ def charger_profil_colonne(chemin: Path = PROFIL_COLONNE_750X1334) -> ProfilColo
         y0=donnees["y0"],
         seuil_blanc=donnees["seuil_blanc"],
         profil=profil,
+        au_dessus=tuple(int(v) for v in donnees.get("au_dessus", ())),
     )
 
 
@@ -140,6 +160,31 @@ class CatalogueReels:
     """Les decalages cherches, bornes comprises : moins d'une icone de part et d'autre."""
     seuil_colonne: float = 0.6
     """Correlation en dessous de laquelle la colonne est introuvable."""
+    compteurs: tuple[int, ...] = (623, 777, 917, 1063)
+    """Le haut de la bande de chaque compteur sous une icone (commentaire, repartage,
+    envoi, signet), dans la mise en page de reference : un compteur absent retire sa
+    bande, et tout ce qui est au-dessus descend de `pas_compteur`. Vide : pas de
+    variante, la colonne est rigide."""
+    pas_compteur: int = 51
+    """La hauteur d'un compteur et de son blanc : releve sur kandycars_uae le 2026-11-16,
+    le repartage 51 px plus bas, le commentaire et le coeur 102 px (deux compteurs)."""
+    marge_variantes: float = 0.02
+    """Une variante avec plus de compteurs retires ne l'emporte que si elle depasse les
+    autres de cette marge : retirer une bande masque des lignes, ce qui aide un peu."""
+    fin_sans_menu: int | None = 1110
+    """Ou couper le profil pour le juger aussi sans le menu, que la vignette de la musique
+    remplace parfois (2026-11-12) : chaque variante garde le meilleur des deux. None :
+    tout le profil seulement."""
+    lignes_coeur: tuple[int, int] | None = (423, 468)
+    """Les lignes du coeur dans la mise en page de reference, avec son compteur dessous
+    (y 498 a 514) : sans compteur, le coeur descend de `pas_compteur`. None : pas de
+    compteur du coeur a juger, le coeur suit la colonne."""
+    marge_lignes_coeur: int = 7
+    """Les lignes de bord du coeur qu'on ne lit pas, en haut et en bas."""
+    part_vide_coeur: float = 0.1
+    """Part des lignes occupees, au plus, pour dire la place habituelle du coeur vide."""
+    part_pleine_coeur: float = 0.8
+    """Part des lignes occupees, au moins, pour voir un coeur 51 px plus bas."""
     ecart_max_barre: float = 6.0
     """Ecart de luminosite a la mediane au-dela duquel un pixel n'est pas le fond de la
     barre, et ecart maximal entre les medianes des deux bandes."""
@@ -228,8 +273,9 @@ class EcranReels:
     coeur_aime: bool
     """Faux si la colonne est introuvable : sans coeur, rien a dire."""
     decalage: int | None
-    """Le deplacement vertical de la colonne de droite par rapport a la reference ;
-    None si elle est introuvable (feuille ouverte, encart sans colonne)."""
+    """Le deplacement vertical du coeur par rapport a la reference ; None si la colonne
+    est introuvable (feuille ouverte, encart sans colonne). Egal a `decalage_colonne`
+    quand aucun compteur ne manque."""
     barre_presente: bool
     """La barre d'onglets du bas est la : un onglet est a un tap."""
     texte_auteur: tuple[bool, ...]
@@ -242,6 +288,12 @@ class EcranReels:
     quand la mise en page a change ; None sans pseudo lu."""
     signet_enregistre: bool = False
     """Le signet est plein : le contenu est deja enregistre. Faux sans colonne."""
+    decalage_colonne: int | None = None
+    """Le deplacement du bas de la colonne (le menu) ; None si elle est introuvable.
+    C'est lui qui dit qu'une colonne est la."""
+    decalage_signet: int | None = None
+    """Le deplacement du signet : celui du bas, plus `pas_compteur` si son compteur
+    manque ; None sans colonne."""
 
 
 def _rouge_franc(pixel: tuple[int, int, int]) -> bool:
@@ -280,16 +332,26 @@ def lire_ecran_reels(capture: Capture, catalogue: CatalogueReels) -> EcranReels:
     barre = lire_zone(catalogue.barre, 5)
     luminosite = sum(sum(p) / 3 for p in barre) / len(barre)
     pixels = np.asarray(image)
-    decalage = _decalage_colonne(pixels, catalogue)
+    colonne = _decalage_colonne(pixels, catalogue)
+    decalage_colonne = decalage_signet = decalage = None
+    if colonne is not None:
+        decalage_colonne, retires = colonne
+        pas = catalogue.pas_compteur
+        decalage_signet = decalage_colonne + pas * sum(
+            1 for haut in retires if haut > catalogue.cible_signet.y0
+        )
+        decalage = _decalage_coeur(pixels, catalogue, decalage_colonne + pas * len(retires))
     dy = decalage or 0
     coeur = lire_zone(catalogue.coeur.decaler(dy))
     part_rouge = sum(_rouge_franc(p) for p in coeur) / len(coeur)
-    texte = tuple(min(p) > 225 for p in lire_zone(catalogue.auteur.decaler(dy), 2))
+    texte = tuple(
+        min(p) > 225 for p in lire_zone(catalogue.auteur.decaler(decalage_colonne or 0), 2)
+    )
     pseudo = _zone_pseudo(pixels, catalogue)
-    interieur = catalogue.interieur_signet.decaler(dy)
+    interieur = catalogue.interieur_signet.decaler(decalage_signet or 0)
     signet = pixels[interieur.y0 : interieur.y1, interieur.x0 : interieur.x1]
     signet_plein = (
-        decalage is not None
+        decalage_signet is not None
         and signet.size > 0
         and float((signet.min(axis=2) > 240).mean()) >= catalogue.seuil_signet_plein
     )
@@ -307,6 +369,8 @@ def lire_ecran_reels(capture: Capture, catalogue: CatalogueReels) -> EcranReels:
         pseudo=pseudo,
         signature_pseudo=_signature_pseudo(pixels, pseudo),
         signet_enregistre=signet_plein,
+        decalage_colonne=decalage_colonne,
+        decalage_signet=decalage_signet,
     )
 
 
@@ -478,32 +542,156 @@ def _avatar_a_gauche(
     return False
 
 
-def _decalage_colonne(pixels: np.ndarray, catalogue: CatalogueReels) -> int | None:
-    """Le decalage qui aligne le mieux la colonne sur sa reference, ou None.
+Variante = tuple[tuple[int, ...], np.ndarray, np.ndarray | None]
+"""Les compteurs retires, le profil de la fenetre centre reduit, et le meme coupe avant
+le menu (None si l'on ne coupe pas)."""
 
-    Correlation normalisee du nombre de pixels blancs par ligne ; le premier
-    meilleur decalage l'emporte, s'il depasse le seuil.
+
+def _reduit(profil: np.ndarray) -> np.ndarray:
+    return (profil - profil.mean()) / profil.std()
+
+
+@lru_cache(maxsize=8)
+def _variantes(
+    colonne: ProfilColonne, compteurs: tuple[int, ...], pas: int, fin_sans_menu: int | None
+) -> tuple[Variante, ...]:
+    """Le profil de reference et ses variantes sans un ou plusieurs compteurs.
+
+    Chaque variante couvre exactement la fenetre de la reference, de y0 a y1 : une
+    ligne au-dessus d'un compteur retire descend de `pas`, celles du compteur
+    disparaissent, et le haut se remplit de ce qui etait au-dessus de y0 (`au_dessus` :
+    du vide, le contour du coeur). Toutes se jugent ainsi sur les memes lignes ; un
+    masque ferait gagner a bon compte celles qui cachent un haut abime (zoeyiso devant
+    un ciel clair, 0,66 a tort contre 0,34).
+    """
+    haut = colonne.y0 - len(colonne.au_dessus)
+    source = np.asarray(colonne.au_dessus + colonne.profil, dtype=float)
+    y1 = colonne.y0 + len(colonne.profil)
+    variantes = []
+    for nombre in range(len(compteurs) + 1):
+        for retires in combinations(compteurs, nombre):
+            fenetre = np.full(y1 - colonne.y0, np.nan)
+            for y in range(haut, y1):
+                if any(debut <= y < debut + pas for debut in retires):
+                    continue
+                nouvelle = y + pas * sum(1 for debut in retires if debut > y)
+                if colonne.y0 <= nouvelle < y1:
+                    fenetre[nouvelle - colonne.y0] = source[y - haut]
+            if np.isnan(fenetre).any():
+                raise ValueError(f"variante {retires} : au_dessus trop court pour la remplir")
+            court = (
+                None
+                if fin_sans_menu is None
+                else _reduit(fenetre[: fin_sans_menu - colonne.y0])
+            )
+            variantes.append((retires, _reduit(fenetre), court))
+    return tuple(variantes)
+
+
+def _decalage_colonne(
+    pixels: np.ndarray, catalogue: CatalogueReels
+) -> tuple[int, tuple[int, ...]] | None:
+    """Le decalage du bas de la colonne et les compteurs absents, ou None.
+
+    Correlation normalisee du nombre de pixels blancs par ligne, pour chaque variante,
+    sur la fenetre entiere et sur la fenetre sans le menu ; le meilleur des deux, au
+    premier meilleur decalage. Parmi les variantes qui depassent le seuil, la meilleure,
+    ou une qui retire moins de compteurs et n'est pas a plus de `marge_variantes`
+    derriere.
     """
     colonne = catalogue.colonne
-    blancs = (pixels[:, colonne.x0 : colonne.x1].min(axis=2) > colonne.seuil_blanc).sum(axis=1)
-    reference = np.asarray(colonne.profil, dtype=float)
-    reference = (reference - reference.mean()) / reference.std()
-    longueur = len(reference)
-    meilleur: int | None = None
-    score_max = catalogue.seuil_colonne
-    bas, haut = catalogue.decalages
-    for decalage in range(bas, haut + 1):
-        debut = colonne.y0 + decalage
-        if debut < 0 or debut + longueur > len(blancs):
-            continue
-        fenetre = blancs[debut : debut + longueur].astype(float)
-        ecart = fenetre.std()
-        if ecart == 0:
-            continue
-        score = float(((fenetre - fenetre.mean()) / ecart * reference).mean())
-        if score > score_max:
-            meilleur, score_max = decalage, score
-    return meilleur
+    blancs = (
+        (pixels[:, colonne.x0 : colonne.x1].min(axis=2) > colonne.seuil_blanc)
+        .sum(axis=1)
+        .astype(float)
+    )
+    cumul = np.concatenate(([0.0], np.cumsum(blancs)))
+    cumul_carres = np.concatenate(([0.0], np.cumsum(blancs * blancs)))
+    decalages = np.arange(catalogue.decalages[0], catalogue.decalages[1] + 1)
+
+    def meilleur(profil: np.ndarray) -> tuple[float, int]:
+        """Le meilleur score et son premier decalage, le profil commencant en y0."""
+        longueur = len(profil)
+        departs = colonne.y0 + decalages
+        valides = (departs >= 0) & (departs + longueur <= len(blancs))
+        if not valides.any():
+            return -np.inf, 0
+        departs = departs[valides]
+        # Le profil est centre : le produit avec la fenetre brute suffit.
+        produits = np.correlate(blancs, profil, mode="valid")[departs]
+        moyennes = (cumul[departs + longueur] - cumul[departs]) / longueur
+        carres = (cumul_carres[departs + longueur] - cumul_carres[departs]) / longueur
+        ecarts = np.sqrt(np.maximum(carres - moyennes * moyennes, 0.0))
+        scores = np.full(len(departs), -np.inf)
+        variees = ecarts > 1e-9
+        scores[variees] = produits[variees] / (longueur * ecarts[variees])
+        rang = int(np.argmax(scores))
+        return float(scores[rang]), int(decalages[valides][rang])
+
+    candidats = []
+    for retires, complet, court in _variantes(
+        colonne, catalogue.compteurs, catalogue.pas_compteur, catalogue.fin_sans_menu
+    ):
+        score, decalage = meilleur(complet)
+        if court is not None:
+            score, decalage = max((score, decalage), meilleur(court), key=lambda s: s[0])
+        if score > catalogue.seuil_colonne:
+            candidats.append((score, decalage, retires))
+    if not candidats:
+        return None
+    plafond = max(candidat[0] for candidat in candidats)
+    proches = [c for c in candidats if c[0] >= plafond - catalogue.marge_variantes]
+    _, decalage, retires = min(proches, key=lambda c: (len(c[2]), -c[0]))
+    return decalage, retires
+
+
+def _rouges_francs(pixels: np.ndarray) -> np.ndarray:
+    """Les pixels d'un coeur aime, comme `_rouge_franc`, sur tout un tableau d'un coup."""
+    rgb = pixels.astype(float)
+    maxi, mini = rgb.max(axis=2), rgb.min(axis=2)
+    ecart = maxi - mini
+    rouge, vert, bleu = rgb[..., 0], rgb[..., 1], rgb[..., 2]
+    # Teinte de 300 a 40 degres : le rouge domine, et (vert - bleu) / ecart va de -1 a 2/3.
+    teinte = np.where(ecart > 0, (vert - bleu) / np.where(ecart > 0, ecart, 1.0), 9.0)
+    rouges: np.ndarray = (
+        (rouge == maxi)
+        & (teinte >= -1.0)
+        & (teinte <= 40 / 60)
+        & (ecart >= 0.5 * maxi)
+        & (maxi >= 0.45 * 255)
+    )
+    return rouges
+
+
+def _decalage_coeur(pixels: np.ndarray, catalogue: CatalogueReels, base: int) -> int:
+    """Le decalage du coeur : `base` s'il a son compteur, `base + pas` s'il n'en a pas.
+
+    `base` est celui du bas de la colonne, plus un pas par compteur absent en dessous.
+    Par defaut le coeur a son compteur, comme avant le 2026-11-17. On ne le descend que
+    devant un ecran net : rien (ni blanc ni rouge) au coeur de sa place habituelle, et
+    un coeur plein 51 px plus bas. Un fond rouge (une pompe a essence derriere la
+    colonne) ou clair garde la place habituelle. Se tromper ne retire jamais un like :
+    le rouge se lit la ou l'on tape.
+    """
+    if catalogue.lignes_coeur is None:
+        return base
+    pas = catalogue.pas_compteur
+    haut, bas = catalogue.lignes_coeur
+    marge = catalogue.marge_lignes_coeur
+    if haut + marge + base < 0 or bas + pas + base > pixels.shape[0]:
+        return base
+    colonne = catalogue.colonne
+
+    def part_occupee(debut: int, fin: int) -> float:
+        zone = pixels[debut + base : fin + base, colonne.x0 : colonne.x1]
+        encre = (zone.min(axis=2) > colonne.seuil_blanc) | _rouges_francs(zone)
+        return float((encre.sum(axis=1) >= 3).mean())
+
+    place_vide = part_occupee(haut + marge, bas - marge) <= catalogue.part_vide_coeur
+    plus_bas = (
+        part_occupee(haut + pas + marge, bas + pas - marge) >= catalogue.part_pleine_coeur
+    )
+    return base + pas if place_vide and plus_bas else base
 
 
 def _barre_presente(

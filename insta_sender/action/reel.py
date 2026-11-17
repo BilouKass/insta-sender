@@ -1178,11 +1178,13 @@ class ExecutantReel:
         else:
             avant, catalogue = self._lire_sur_les_reels(), self._catalogue
             enregistre = self._sur_reels(lambda ecran: ecran.signet_enregistre)
-        if avant.decalage is None:
+        if avant.decalage_signet is None:
             return IssueAction.ECHOUEE, "signet introuvable"
         if avant.signet_enregistre:
             return IssueAction.ECHOUEE, "deja enregistre"
-        return self._taper_le_signet(catalogue.cible_signet.decaler(avant.decalage), enregistre)
+        return self._taper_le_signet(
+            catalogue.cible_signet.decaler(avant.decalage_signet), enregistre
+        )
 
     def _taper_le_signet(
         self, cible: Zone, enregistre: Callable[[Capture], bool]
@@ -1245,7 +1247,7 @@ class ExecutantReel:
                 ecran = lire_ecran_reels(capture, catalogue)
             except ValueError as erreur:
                 raise SessionInterrompue(f"capture illisible : {erreur}") from erreur
-            if not ecran.barre_presente and ecran.decalage is not None:
+            if not ecran.barre_presente and ecran.decalage_colonne is not None:
                 return ecran, catalogue
         return None
 

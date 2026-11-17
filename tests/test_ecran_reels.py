@@ -13,6 +13,7 @@ from pathlib import Path
 import pytest
 from PIL import Image, ImageDraw
 
+from insta_sender.perception.ecran_recherche import CATALOGUE_REEL_PLEIN_ECRAN_750X1334
 from insta_sender.perception.ecran_reels import (
     CATALOGUE_REELS_750X1334,
     EcranReels,
@@ -36,19 +37,23 @@ def capture_synthetique(
     decalage: int | None = 0,
     pseudo_y: int | None = None,
     curseur: tuple[int, int] | None = None,
+    sans_compteurs: tuple[int, ...] = (),
 ) -> Capture:
     """Un ecran des Reels dessine : barre, colonne de droite, coeur et pseudo de l'auteur.
 
     `sans_barre` peint le bas de l'ecran en bandes, comme une grille de profil ou une
     video : la barre d'onglets n'y est pas. `decalage` deplace la colonne, le coeur et
     l'auteur, comme le fait une banniere (-96 sur le 1953) ; None retire la colonne et
-    le coeur, comme un encart publicitaire glisse dans le flux.
+    le coeur, comme un encart publicitaire glisse dans le flux. `sans_compteurs` retire
+    des compteurs de la colonne (le haut de leur bande, 483 pour celui du coeur) : ce
+    qui est au-dessus descend de 51 px, coeur compris.
     """
     image = Image.new("RGB", (750, 1334), (120, 110, 100))
     dessin = ImageDraw.Draw(image)
     if decalage is not None:
-        dessiner_colonne(dessin, decalage)
+        dessiner_colonne(dessin, decalage, sans_compteurs)
     dy = decalage or 0
+    dy_coeur = dy + CATALOGUE.pas_compteur * len(sans_compteurs)
     dessin.rectangle(
         (0, 1240, 750, 1334), fill=(20, 20, 22) if barre_sombre else (250, 250, 250)
     )
@@ -62,7 +67,7 @@ def capture_synthetique(
             dessin.rectangle((x, 1180, x + 49, 1334), fill=(teinte, teinte, 90))
     if decalage is not None:
         zone = CATALOGUE.coeur
-        x0, y0, x1, y1 = zone.x0, zone.y0 + dy, zone.x1, zone.y1 + dy
+        x0, y0, x1, y1 = zone.x0, zone.y0 + dy_coeur, zone.x1, zone.y1 + dy_coeur
         dessin.rectangle((x0 - 6, y0 - 6, x1 + 6, y1 + 6), fill=fond_coeur)
         if coeur_rouge:
             dessin.rectangle((x0, y0, x1, y1), fill=(252, 54, 87))
@@ -109,15 +114,23 @@ SIGNES_PSEUDO = 18
 """La longueur du pseudo synthetique : il s'etend de x 124 a 124 + 18 x 15."""
 
 
-def dessiner_colonne(dessin: ImageDraw.ImageDraw, decalage: int) -> None:
-    """La colonne de droite d'apres le profil de reference, deplacee de `decalage`."""
+def dessiner_colonne(
+    dessin: ImageDraw.ImageDraw, decalage: int, sans_compteurs: tuple[int, ...] = ()
+) -> None:
+    """La colonne de droite d'apres le profil de reference, deplacee de `decalage`.
+
+    Sans un compteur, sa bande de 51 px disparait et ce qui est au-dessus descend.
+    """
     colonne = CATALOGUE.colonne
+    pas = CATALOGUE.pas_compteur
     milieu = (colonne.x0 + colonne.x1) // 2
     for rang, blancs in enumerate(colonne.profil):
-        if blancs:
-            y = colonne.y0 + rang + decalage
-            gauche = milieu - blancs // 2
-            dessin.rectangle((gauche, y, gauche + blancs - 1, y), fill=(255, 255, 255))
+        source = colonne.y0 + rang
+        if not blancs or any(haut <= source < haut + pas for haut in sans_compteurs):
+            continue
+        y = source + decalage + pas * sum(1 for haut in sans_compteurs if haut > source)
+        gauche = milieu - blancs // 2
+        dessin.rectangle((gauche, y, gauche + blancs - 1, y), fill=(255, 255, 255))
 
 
 # -- regles sur images synthetiques ----------------------------------------------
@@ -168,6 +181,75 @@ def test_une_banniere_deplace_la_colonne_et_on_la_suit(decalage: int) -> None:
     assert ecran.decalage == decalage
     aime = lire_ecran_reels(capture_synthetique(decalage=decalage, coeur_rouge=True), CATALOGUE)
     assert aime.coeur_aime and not ecran.coeur_aime
+
+
+@pytest.mark.parametrize("decalage", [0, -96])
+@pytest.mark.parametrize(
+    "sans", [(623,), (777,), (623, 777), (917, 1063), (623, 777, 917, 1063)]
+)
+def test_un_compteur_absent_fait_descendre_le_haut_de_la_colonne(
+    decalage: int, sans: tuple[int, ...]
+) -> None:
+    # Vraie journee du 2026-11-16 : sans compteur sous le commentaire et le repartage,
+    # le coeur de kandycars_uae etait 102 px plus bas ; le bas, lui, ne bouge pas.
+    ecran = lire_ecran_reels(
+        capture_synthetique(decalage=decalage, sans_compteurs=sans), CATALOGUE
+    )
+    assert ecran.decalage_colonne == decalage
+    assert ecran.decalage == decalage + 51 * len(sans)
+    assert ecran.decalage_signet == decalage + (51 if 1063 in sans else 0)
+    aime = lire_ecran_reels(
+        capture_synthetique(decalage=decalage, sans_compteurs=sans, coeur_rouge=True),
+        CATALOGUE,
+    )
+    assert aime.coeur_aime and not ecran.coeur_aime
+
+
+def test_un_coeur_sans_compteur_se_voit_plus_bas() -> None:
+    # Le compteur des likes masque par l'auteur : rien a la place habituelle du coeur,
+    # le coeur 51 px plus bas.
+    ecran = lire_ecran_reels(capture_synthetique(sans_compteurs=(483,)), CATALOGUE)
+    assert ecran.decalage_colonne == 0 and ecran.decalage == 51
+
+
+def test_un_fond_clair_a_la_place_du_coeur_garde_sa_place_habituelle() -> None:
+    # Dans le doute, le coeur reste a sa place habituelle, comme avant le 2026-11-17.
+    ecran = lire_ecran_reels(capture_synthetique(fond_coeur=(250, 250, 250)), CATALOGUE)
+    assert ecran.decalage == 0
+
+
+COMPTEURS = RELEVE.parent / "releve_1953_compteurs"
+
+
+@pytest.mark.skipif(not COMPTEURS.is_dir(), reason="releve du 2026-11-17 absent")
+@pytest.mark.parametrize("nom", ["kandycars_plein_ecran.jpg", "kandycars_plein_ecran_2.jpg"])
+def test_le_reel_de_la_journee_du_16_se_lit_avec_son_coeur_102_px_plus_bas(nom: str) -> None:
+    capture = Capture((COMPTEURS / nom).read_bytes(), 750, 1334, 0.0)
+    ecran = lire_ecran_reels(capture, CATALOGUE_REEL_PLEIN_ECRAN_750X1334)
+    assert not ecran.barre_presente
+    assert ecran.decalage_colonne == 98 and ecran.decalage == 200
+    # Le coeur est releve en y 623 a 666 ; son interieur doit tomber dedans.
+    zone = CATALOGUE_REEL_PLEIN_ECRAN_750X1334.coeur.decaler(ecran.decalage)
+    assert zone.y0 >= 623 and zone.y1 <= 666
+
+
+ESSAIS_COMPTEURS = {
+    # (essai, capture) : (decalage du bas, du coeur), releves a l'oeil le 2026-11-17.
+    ("20261111T161225Z", "007_r02_scroller_reel_suivant.jpg"): (-97, -46),
+    ("20261113T093407Z", "046_r09_scroller_reel_suivant.jpg"): (0, 51),
+    ("20261111T210954Z", "003_r01_aller_onglet_reels.jpg"): (10, 61),
+}
+
+
+@pytest.mark.parametrize(("essai", "nom"), sorted(ESSAIS_COMPTEURS))
+def test_les_reels_sans_un_compteur_ont_leur_coeur_a_sa_place(essai: str, nom: str) -> None:
+    # highway.darling (envoi sans compteur), gialayn (commentaire sans compteur),
+    # brook_crapo en plein defilement (signet sans compteur).
+    chemin = RELEVE.parent / "essai_reel" / essai / nom
+    if not chemin.is_file():
+        pytest.skip("capture absente")
+    ecran = lire_ecran_reels(Capture(chemin.read_bytes(), 750, 1334, 0.0), CATALOGUE)
+    assert (ecran.decalage_colonne, ecran.decalage) == ESSAIS_COMPTEURS[(essai, nom)]
 
 
 def test_le_coeur_se_cherche_la_ou_la_colonne_l_a_mis() -> None:

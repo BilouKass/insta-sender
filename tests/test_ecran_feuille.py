@@ -118,6 +118,8 @@ FEUILLES_RELEVEES = {
     ("releve_1953_t4", "10_menu_reel_retour.jpg"),
     ("20261111T141756Z", "013_r01_aimer_contenu.jpg"),
     ("20261111T141756Z", "014_r01_scroller_reel_suivant.jpg"),
+    # Journee du 2026-11-18 : « Likes » ouverte par un like tombe sur le compteur.
+    ("releve_1953_compteurs", "feuille_likes_plein_ecran.jpg"),
 }
 
 

@@ -1352,8 +1352,13 @@ class ExecutantReel:
                 break
             ecran = self._recherche_lue(capture)
             # Une pub ouverte n'a pas de colonne lisible, mais son chevron blanc, si
-            # (journee du 2026-11-18 : bloque sans barre d'onglets).
-            ouvert = ecran.resultat_ouvert or self._plein_ecran_lu(capture) is not None
+            # (journee du 2026-11-18 : bloque sans barre d'onglets). Une colonne sans
+            # chevron ne suffit que si l'on a soi-meme ouvert un resultat : sur l'onglet
+            # Reels, une barre mal lue ferait taper en haut a gauche, le « + » de creation.
+            ouvert = ecran.resultat_ouvert or (
+                self._surface is Ecran.REELS_PLEIN_ECRAN
+                and self._plein_ecran_lu(capture) is not None
+            )
             if not (ecran.est_champ_actif or ecran.est_resultats or ouvert):
                 return False
             tap = self._tap_dans(self._recherche.cible_chevron)

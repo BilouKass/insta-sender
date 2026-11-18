@@ -114,6 +114,17 @@ def test_sur_le_fil_le_like_tape_le_coeur_de_la_rangee() -> None:
     assert 18 <= tap.x < 78 and 874 <= tap.y < 926
 
 
+def test_sur_le_fil_une_pub_n_est_ni_aimee_ni_enregistree_ni_ouverte() -> None:
+    # Consigne de Baptiste du 2026-11-17 : jamais les pubs.
+    pub = fil_synthetique(rangees=((900, False, None),), entetes=(150,), pubs=(900,))
+    for demande in (AIMER, DemandeAction("sauvegarder_contenu", 1.0), OUVRIR):
+        executant, appareil = _sur_le_fil(pub)
+        resultat = executant.executer(demande)
+        assert resultat.issue is IssueAction.ECHOUEE, demande.nom
+        assert resultat.raison in {"publicite", "pseudo introuvable"}, demande.nom
+        assert appareil.primitives == [], demande.nom
+
+
 def test_sur_le_fil_un_coeur_deja_rouge_n_est_jamais_touche() -> None:
     executant, appareil = _sur_le_fil(POST_AIME)
     resultat = executant.executer(AIMER)

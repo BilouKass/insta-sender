@@ -33,6 +33,7 @@ def fil_synthetique(
     accueil_plein: bool = True,
     fond: tuple[int, int, int] = (254, 254, 254),
     image: tuple[int, int, int, int] | None = None,
+    pubs: tuple[int, ...] = (),
 ) -> Capture:
     """Un fil dessine : barre claire, rangees d'actions, en-tetes de post.
 
@@ -45,6 +46,11 @@ def fil_synthetique(
     dessin = ImageDraw.Draw(picture)
     if image is not None:
         dessin.rectangle(image, fill=(150, 90, 60))
+    for centre in pubs:
+        # La bande « Sign up > » d'une pub, comme celle de hofstrau le 2026-11-13.
+        dessin.rectangle((0, centre - 132, 750, centre - 48), fill=(13, 53, 125))
+        dessin.rectangle((35, centre - 98, 131, centre - 82), fill=(255, 255, 255))
+        dessin.rectangle((696, centre - 100, 708, centre - 80), fill=(255, 255, 255))
     dessin.rectangle((0, 1240, 750, 1334), fill=(250, 250, 250))
     for x in (75, 225, 375, 525, 675):
         plein = x == 75 and accueil_plein
@@ -169,6 +175,27 @@ def test_le_releve_du_fil_se_lit(nom: str) -> None:
         assert not rangee.coeur_aime
         assert (rangee.point_carrousel is not None) == (y in carrousels)
     assert [p.y0 for p in ecran.pseudos] == pseudos
+
+
+def test_la_bande_sign_up_au_dessus_de_la_rangee_dit_une_pub() -> None:
+    pub = fil_synthetique(rangees=((900, False, None),), pubs=(900,))
+    (rangee,) = lire_ecran_fil(pub).rangees
+    assert rangee.est_pub
+    (rangee,) = lire_ecran_fil(fil_synthetique(rangees=((900, False, None),))).rangees
+    assert not rangee.est_pub
+    # Une video sombre unie au-dessus de la rangee, sans texte ni chevron : pas une pub.
+    sombre = fil_synthetique(rangees=((900, False, None),), image=(0, 400, 750, 852))
+    (rangee,) = lire_ecran_fil(sombre).rangees
+    assert not rangee.est_pub
+
+
+@pytest.mark.skipif(not RELEVE_FIL.is_dir(), reason="releve du fil du 2026-11-13 absent")
+def test_seule_la_pub_du_releve_du_fil_est_une_pub() -> None:
+    pubs = {}
+    for chemin in sorted(RELEVE_FIL.glob("*.jpg")):
+        ecran = lire_ecran_fil(Capture(chemin.read_bytes(), 750, 1334, 0.0))
+        pubs[chemin.name] = [r.y for r in ecran.rangees if r.est_pub]
+    assert {nom: ys for nom, ys in pubs.items() if ys} == {"14_fil.jpg": [1189]}
 
 
 RELEVE_T4 = RELEVE_FIL.parent / "releve_1953_t4"

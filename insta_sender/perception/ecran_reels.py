@@ -179,6 +179,17 @@ class CatalogueReels:
     """Les lignes du coeur dans la mise en page de reference, avec son compteur dessous
     (y 498 a 514) : sans compteur, le coeur descend de `pas_compteur`. None : pas de
     compteur du coeur a juger, le coeur suit la colonne."""
+    traits_menu: tuple[tuple[int, int], tuple[int, int]] = ((30, 44), (18, 32))
+    """La largeur blanche des deux traits du menu « ≡ », le haut puis le bas (37 et 25
+    releves), dans la colonne."""
+    ecart_traits_menu: tuple[int, int] = (13, 19)
+    """De combien de lignes le trait du bas suit celui du haut (16 releves)."""
+    ecart_libelle_pub: tuple[int, int] = (75, 105)
+    """Ou chercher le libelle « Ad » sous le trait haut du menu : 84 a 98 releves sur
+    les quatre pubs de 2026-11-12 a 2026-11-16 (kuiu, soluna, burburcare, instagram)."""
+    libelle_pub: tuple[int, int, int] = (8, 4, 20)
+    """Le libelle « Ad » : sa hauteur minimale, sa largeur blanche minimale et maximale
+    (11 a 15 lignes, 6 a 11 px releves)."""
     marge_lignes_coeur: int = 7
     """Les lignes de bord du coeur qu'on ne lit pas, en haut et en bas."""
     part_vide_coeur: float = 0.1
@@ -294,6 +305,9 @@ class EcranReels:
     decalage_signet: int | None = None
     """Le deplacement du signet : celui du bas, plus `pas_compteur` si son compteur
     manque ; None sans colonne."""
+    est_pub: bool = False
+    """Une publicite : le libelle « Ad » sous le menu de la colonne. On n'y aime, n'y
+    enregistre ni n'y ouvre rien (consigne de Baptiste, 2026-11-17)."""
 
 
 def _rouge_franc(pixel: tuple[int, int, int]) -> bool:
@@ -371,6 +385,7 @@ def lire_ecran_reels(capture: Capture, catalogue: CatalogueReels) -> EcranReels:
         signet_enregistre=signet_plein,
         decalage_colonne=decalage_colonne,
         decalage_signet=decalage_signet,
+        est_pub=_est_pub(pixels, catalogue),
     )
 
 
@@ -643,6 +658,42 @@ def _decalage_colonne(
     proches = [c for c in candidats if c[0] >= plafond - catalogue.marge_variantes]
     _, decalage, retires = min(proches, key=lambda c: (len(c[2]), -c[0]))
     return decalage, retires
+
+
+def _est_pub(pixels: np.ndarray, catalogue: CatalogueReels) -> bool:
+    """Vrai si un libelle « Ad » est sous un menu « ≡ » de la colonne de droite.
+
+    Le menu se reconnait a ses deux traits blancs, isoles ; le libelle, a un petit bloc
+    de texte etroit 75 a 105 lignes plus bas. Sous le menu d'un reel ordinaire, rien
+    jusqu'a la barre d'onglets. Un libelle coupe (capture en plein defilement) passe
+    inapercu : la capture suivante le montrera.
+    """
+    colonne = catalogue.colonne
+    blancs = (pixels[:, colonne.x0 : colonne.x1].min(axis=2) > colonne.seuil_blanc).sum(axis=1)
+    hauteur = len(blancs)
+    (haut_min, haut_max), (bas_min, bas_max) = catalogue.traits_menu
+    ecart_min, ecart_max = catalogue.ecart_traits_menu
+    libelle_min, libelle_max = catalogue.ecart_libelle_pub
+    hauteur_libelle, largeur_min, largeur_max = catalogue.libelle_pub
+    for y in np.flatnonzero((blancs >= haut_min) & (blancs <= haut_max)):
+        if y < 8 or y + ecart_max + 1 > hauteur:
+            continue
+        isole = blancs[y - 8 : y].max() <= 2 and blancs[y + 5 : y + ecart_min - 1].max() <= 2
+        bas = blancs[y + ecart_min : y + ecart_max + 1].max()
+        if not (isole and bas_min <= bas <= bas_max):
+            continue
+        dessous = blancs[y + libelle_min : min(y + libelle_max, hauteur)] >= 2
+        # Le plus long bloc de lignes occupees sous le menu, et sa largeur.
+        debut = None
+        for rang, occupee in enumerate([*dessous, False]):
+            if occupee and debut is None:
+                debut = rang
+            elif not occupee and debut is not None:
+                largeur = int(blancs[y + libelle_min + debut : y + libelle_min + rang].max())
+                if rang - debut >= hauteur_libelle and largeur_min <= largeur <= largeur_max:
+                    return True
+                debut = None
+    return False
 
 
 def _rouges_francs(pixels: np.ndarray) -> np.ndarray:

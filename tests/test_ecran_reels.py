@@ -38,6 +38,7 @@ def capture_synthetique(
     pseudo_y: int | None = None,
     curseur: tuple[int, int] | None = None,
     sans_compteurs: tuple[int, ...] = (),
+    pub: bool = False,
 ) -> Capture:
     """Un ecran des Reels dessine : barre, colonne de droite, coeur et pseudo de l'auteur.
 
@@ -54,6 +55,9 @@ def capture_synthetique(
         dessiner_colonne(dessin, decalage, sans_compteurs)
     dy = decalage or 0
     dy_coeur = dy + CATALOGUE.pas_compteur * len(sans_compteurs)
+    if pub:
+        # Le libelle « Ad », 88 px sous le trait haut du menu (y 1157 a la reference).
+        dessin.rectangle((683, 1157 + dy + 88, 693, 1157 + dy + 100), fill=(255, 255, 255))
     dessin.rectangle(
         (0, 1240, 750, 1334), fill=(20, 20, 22) if barre_sombre else (250, 250, 250)
     )
@@ -231,6 +235,39 @@ def test_le_reel_de_la_journee_du_16_se_lit_avec_son_coeur_102_px_plus_bas(nom: 
     # Le coeur est releve en y 623 a 666 ; son interieur doit tomber dedans.
     zone = CATALOGUE_REEL_PLEIN_ECRAN_750X1334.coeur.decaler(ecran.decalage)
     assert zone.y0 >= 623 and zone.y1 <= 666
+
+
+def test_le_libelle_ad_sous_le_menu_dit_une_pub() -> None:
+    # Les pubs des Reels ont la colonne plus haute (menu en y 1086 au lieu de 1157).
+    assert lire_ecran_reels(capture_synthetique(decalage=-71, pub=True), CATALOGUE).est_pub
+    assert not lire_ecran_reels(capture_synthetique(decalage=-71), CATALOGUE).est_pub
+    assert not lire_ecran_reels(capture_synthetique(), CATALOGUE).est_pub
+
+
+PUBS = {
+    ("20261112T112302Z", "001_initiale.jpg"),  # soluna.app
+    ("20261112T092926Z", "039_r03_scroller_reel_suivant.jpg"),  # soluna.app
+    ("20261113T093407Z", "001_initiale.jpg"),  # burburcare
+}
+
+
+ESSAIS_DES_PUBS = RELEVE.parent / "essai_reel"
+
+
+@pytest.mark.skipif(not ESSAIS_DES_PUBS.is_dir(), reason="captures des essais absentes")
+def test_seules_les_pubs_relevees_sont_des_pubs() -> None:
+    """Toutes les captures des essais : le libelle « Ad » sur les pubs, nulle part ailleurs."""
+    trouvees = set()
+    for chemin in sorted(ESSAIS_DES_PUBS.glob("2026111*/*.jpg")):
+        capture = Capture(chemin.read_bytes(), 750, 1334, 0.0)
+        try:
+            ecran = lire_ecran_reels(capture, CATALOGUE)
+        except ValueError:
+            continue
+        if ecran.est_pub:
+            trouvees.add((chemin.parent.name, chemin.name))
+    assert trouvees >= PUBS
+    assert {essai for essai, _ in trouvees} <= {essai for essai, _ in PUBS}
 
 
 ESSAIS_COMPTEURS = {

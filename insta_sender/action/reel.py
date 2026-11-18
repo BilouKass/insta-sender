@@ -203,7 +203,11 @@ a saute, l'ordinateur s'est sans doute endormi (essai du 2026-11-12 : un reel
 PARTAGE_DESACTIVE = "partage des notes desactive"
 """Raison d'une note jamais commencee, ou abandonnee : le partage n'est pas permis."""
 
-RAISONS_CHOISIES = frozenset({"non supportee", PARTAGE_DESACTIVE})
+PUBLICITE = "publicite"
+"""Raison d'un like, d'un enregistrement ou d'un profil refuse sur une pub : jamais les
+pubs, consigne de Baptiste du 2026-11-17."""
+
+RAISONS_CHOISIES = frozenset({"non supportee", PARTAGE_DESACTIVE, PUBLICITE})
 """Des echecs voulus, pas des blocages : ni capture gardee, ni compte d'echecs."""
 
 ECART_VIGNETTE_MIN = 10.0
@@ -572,6 +576,8 @@ class ExecutantReel:
         if self._surface is Ecran.REELS_PLEIN_ECRAN:
             return IssueAction.ECHOUEE, NON_JOUE_PLEIN_ECRAN
         avant = self._lire_sur_les_reels()
+        if avant.est_pub:
+            return IssueAction.ECHOUEE, PUBLICITE
         if avant.pseudo is None:
             # Encart, feuille, reel en collaboration : le pseudo ouvrirait autre chose.
             return IssueAction.ECHOUEE, "pseudo introuvable"
@@ -913,6 +919,8 @@ class ExecutantReel:
         if self._surface is Ecran.REELS_PLEIN_ECRAN:
             return self._aimer_plein_ecran()
         avant = self._lire_sur_les_reels()
+        if avant.est_pub:
+            return IssueAction.ECHOUEE, PUBLICITE
         if avant.decalage is None:
             # Pas de colonne (encart, feuille ouverte) : on ne sait pas ou est le coeur.
             return IssueAction.ECHOUEE, "coeur introuvable"
@@ -1154,6 +1162,8 @@ class ExecutantReel:
             )
             if rangee is None:
                 return IssueAction.ECHOUEE, "signet introuvable"
+            if rangee.est_pub:
+                return IssueAction.ECHOUEE, PUBLICITE
             if rangee.signet_enregistre:
                 return IssueAction.ECHOUEE, "deja enregistre"
 
@@ -1178,6 +1188,8 @@ class ExecutantReel:
         else:
             avant, catalogue = self._lire_sur_les_reels(), self._catalogue
             enregistre = self._sur_reels(lambda ecran: ecran.signet_enregistre)
+        if avant.est_pub:
+            return IssueAction.ECHOUEE, PUBLICITE
         if avant.decalage_signet is None:
             return IssueAction.ECHOUEE, "signet introuvable"
         if avant.signet_enregistre:
@@ -1413,6 +1425,8 @@ class ExecutantReel:
         if lu is None or lu[0].decalage is None:
             return IssueAction.ECHOUEE, "coeur introuvable"
         avant, catalogue = lu
+        if avant.est_pub:
+            return IssueAction.ECHOUEE, PUBLICITE
         if avant.coeur_aime:
             return IssueAction.ECHOUEE, "deja aime"
         decalage = avant.decalage or 0
@@ -1511,6 +1525,8 @@ class ExecutantReel:
             # Aucune rangee, ou seulement sous AssistiveTouch : on ne tape pas.
             raison = "coeur hors d'atteinte" if avant.rangees else "coeur introuvable"
             return IssueAction.ECHOUEE, raison
+        if rangee.est_pub:
+            return IssueAction.ECHOUEE, PUBLICITE
         if rangee.coeur_aime:
             return IssueAction.ECHOUEE, "deja aime"
         if self._main is None:
@@ -1533,6 +1549,13 @@ class ExecutantReel:
         """Le premier pseudo d'en-tete lisible ; jamais un en-tete pose sur une video."""
         avant = self._lire_sur_le_fil()
         interdites = self._interdites()
+
+        def d_une_pub(zone: Zone) -> bool:
+            # L'en-tete d'une pub : la premiere rangee sous lui est celle d'une pub. Si
+            # elle est hors de l'ecran, on ne le sait pas.
+            dessous = [r for r in avant.rangees if r.y > zone.y1]
+            return bool(dessous) and min(dessous, key=lambda r: r.y).est_pub
+
         pseudo = next(
             (
                 zone
@@ -1541,6 +1564,7 @@ class ExecutantReel:
                     zone.x0 < x1 and x0 < zone.x1 and zone.y0 < y1 and y0 < zone.y1
                     for x0, y0, x1, y1 in interdites
                 )
+                and not d_une_pub(zone)
             ),
             None,
         )

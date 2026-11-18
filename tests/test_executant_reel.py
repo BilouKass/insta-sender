@@ -152,6 +152,25 @@ def test_un_coeur_remonte_par_une_banniere_est_tape_la_ou_il_est() -> None:
     assert appareil.primitives == [Tap(*CATALOGUE.point_coeur_a(-60))]
 
 
+@pytest.mark.parametrize(
+    "demande",
+    [
+        AIMER,
+        DemandeAction("sauvegarder_contenu", 1.0),
+        DemandeAction("ouvrir_profil_auteur", 1.0),
+    ],
+)
+def test_sur_une_pub_on_n_aime_n_enregistre_ni_n_ouvre_rien(demande: DemandeAction) -> None:
+    # Consigne de Baptiste du 2026-11-17 : jamais les pubs. Un refus voulu, sans geste,
+    # qui ne compte pas comme un echec.
+    sans_zone = replace(CATALOGUE, zones_interdites=())
+    appareil = _appareil(capture_synthetique(decalage=-71, pub=True))
+    executant = ExecutantReel(appareil, sans_zone, attendre=Horloge().attendre)
+    resultat = executant.executer(demande)
+    assert resultat.issue is IssueAction.ECHOUEE and resultat.raison == "publicite"
+    assert appareil.primitives == []
+
+
 def test_un_coeur_sous_assistivetouch_n_est_jamais_tape() -> None:
     # Essai du 2026-11-11 : la banniere remontait le coeur sous le bouton AssistiveTouch,
     # alors en haut a droite ; le taper ouvrirait son menu. On saute le like.

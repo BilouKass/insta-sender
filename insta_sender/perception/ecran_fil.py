@@ -146,6 +146,22 @@ class CatalogueFil:
     de la colonne de droite (Follow, menus) et de la barre d'onglets."""
     part_signet_plein: float = 0.6
     """Part de pixels noirs de l'interieur du signet au-dela de laquelle il est plein."""
+    fenetre_pub: tuple[int, int] = (-140, -30)
+    """Ou chercher la bande d'appel a l'action d'une pub, par rapport au centre de la
+    rangee : y 1057 a 1141 pour une rangee en 1189 (hofstrau, 2026-11-13)."""
+    hauteur_bande_pub: int = 60
+    """Lignes unies d'affilee, au moins (85 relevees)."""
+    ecart_uni_pub: int = 14
+    """Ecart a la mediane de la ligne en dessous duquel un pixel est le fond de la bande."""
+    part_unie_pub: float = 0.75
+    """Part d'une ligne au fond de la bande, au moins, bords compris."""
+    contraste_pub: int = 60
+    """Ecart au fond au-dela duquel un pixel est du texte ou le chevron."""
+    texte_pub_x: tuple[int, int] = (20, 300)
+    """Ou commence et finit le texte de l'appel (« Sign up » : x 35 a 131)."""
+    chevron_pub_x: tuple[int, int] = (680, 740)
+    """Ou est le chevron « > » (x 696 a 708 releves)."""
+    largeur_chevron_pub: tuple[int, int] = (6, 24)
     seuil_defilement: float = 10.0
     """Ecart moyen de gris entre deux vignettes au-dela duquel le fil a bouge."""
 
@@ -171,6 +187,9 @@ class RangeeFil:
     """Le signet (enregistrer), au bord droit de la rangee : la main y tire son tap."""
     signet_enregistre: bool = False
     """Le signet est plein, noir : le post est deja enregistre (2026-11-15)."""
+    est_pub: bool = False
+    """Une publicite : la bande d'appel a l'action (« Sign up > ») juste au-dessus de
+    la rangee. On n'y aime ni n'y enregistre rien (consigne de Baptiste, 2026-11-17)."""
 
 
 @dataclass(frozen=True)
@@ -305,6 +324,60 @@ def _rangee(pixels: np.ndarray, gris: np.ndarray, y: int, catalogue: CatalogueFi
         image=image,
         signet=signet,
         signet_enregistre=signet_plein,
+        est_pub=_bande_pub(pixels, y, catalogue),
+    )
+
+
+def _bande_pub(pixels: np.ndarray, y: int, catalogue: CatalogueFil) -> bool:
+    """Vrai si une bande d'appel a l'action est juste au-dessus de la rangee `y`.
+
+    Releve du 2026-11-13 (hofstrau, `14_fil.jpg`) : une bande unie de toute la largeur,
+    85 lignes, un texte a gauche (« Sign up », x 35 a 131), un chevron a droite (x 696 a
+    708), rien entre les deux. Une video sombre est unie aussi, mais sans texte a gauche
+    ni chevron. Se tromper vers « pub » fait seulement sauter un like.
+    """
+    haut_relatif, bas_relatif = catalogue.fenetre_pub
+    haut = max(catalogue.haut_contenu, y + haut_relatif)
+    bas = y + bas_relatif
+    if bas - haut < catalogue.hauteur_bande_pub:
+        return False
+    bande = pixels[haut:bas].astype(int)
+    medianes = np.median(bande, axis=1)
+    proches = np.abs(bande - medianes[:, None, :]).max(axis=2) <= catalogue.ecart_uni_pub
+    unies = (
+        (proches.mean(axis=1) >= catalogue.part_unie_pub)
+        & proches[:, :8].all(axis=1)
+        & proches[:, -8:].all(axis=1)
+        & (medianes.min(axis=1) < catalogue.marge_blanche)
+    )
+    # La plus longue suite de lignes unies.
+    meilleure, debut, longueur = (0, 0), 0, 0
+    for rang, unie in enumerate(unies):
+        longueur = longueur + 1 if unie else 0
+        if longueur == 1:
+            debut = rang
+        if longueur > meilleure[0]:
+            meilleure = (longueur, debut)
+    longueur, debut = meilleure
+    if longueur < catalogue.hauteur_bande_pub:
+        return False
+    bloc = bande[debut : debut + longueur]
+    fond = np.median(bloc.reshape(-1, 3), axis=0)
+    marques = (np.abs(bloc - fond).max(axis=2) > catalogue.contraste_pub).mean(axis=0) >= 0.1
+    colonnes = np.flatnonzero(marques)
+    if colonnes.size == 0:
+        return False
+    texte_x0, texte_x1 = catalogue.texte_pub_x
+    chevron_x0, chevron_x1 = catalogue.chevron_pub_x
+    texte = bool(((colonnes >= texte_x0) & (colonnes < texte_x1)).any())
+    chevron = colonnes[(colonnes >= chevron_x0) & (colonnes < chevron_x1)]
+    entre = bool(((colonnes >= texte_x1) & (colonnes < chevron_x0)).any())
+    largeur_min, largeur_max = catalogue.largeur_chevron_pub
+    return (
+        texte
+        and not entre
+        and chevron.size > 0
+        and largeur_min <= int(chevron.max() - chevron.min()) + 1 <= largeur_max
     )
 
 

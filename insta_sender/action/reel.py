@@ -178,6 +178,9 @@ INERTIE_FIL_S = 1.5
 ECHECS_GARDES_MAX = 300
 """Au plus autant de captures d'echecs gardees par executant, c'est-a-dire par session."""
 
+PUBS_GARDEES_MAX = 5
+"""Au plus autant de captures de pubs refusees gardees par executant."""
+
 ECHECS_SANS_PROGRES_MAX = 5
 """Autant de fois le meme echec sans geste, sans aucun geste reussi entre deux, et la
 session s'arrete, meme si des attentes reussies les separent. Essai du 2026-11-14 : douze
@@ -272,6 +275,7 @@ class ExecutantReel:
         comprendre apres coup (2026-11-15) ; None : rien n'est garde."""
         self._derniere_capture: Capture | None = None
         self._echecs_gardes = 0
+        self._pubs_gardees = 0
         self._appareil = appareil
         self._catalogue = catalogue
         self._profil = profil
@@ -424,9 +428,23 @@ class ExecutantReel:
 
         Rien de plus a payer : la capture a deja ete prise. Au plus `ECHECS_GARDES_MAX`
         par executant ; une erreur d'ecriture n'arrete jamais une session.
+
+        Une pub refusee est un choix, mais sa capture est gardee, au plus
+        `PUBS_GARDEES_MAX` fois : la regle du fil n'est calee que sur une seule pub, ces
+        captures diront si elle se trompe (2026-11-18).
         """
-        utile = resultat.issue is IssueAction.INCERTAINE or (
-            resultat.issue is IssueAction.ECHOUEE and resultat.raison not in RAISONS_CHOISIES
+        pub = resultat.issue is IssueAction.ECHOUEE and resultat.raison == PUBLICITE
+        if pub:
+            if self._pubs_gardees >= PUBS_GARDEES_MAX:
+                return
+            self._pubs_gardees += 1
+        utile = (
+            pub
+            or resultat.issue is IssueAction.INCERTAINE
+            or (
+                resultat.issue is IssueAction.ECHOUEE
+                and resultat.raison not in RAISONS_CHOISIES
+            )
         )
         capture = self._derniere_capture
         if self._dossier_echecs is None or capture is None or not utile:
@@ -508,7 +526,16 @@ class ExecutantReel:
             )
 
         def suivant(ecran: EcranReels) -> bool:
-            return a_change_de_reel(avant, ecran, self._catalogue)
+            # Toujours sur les Reels, mais la colonne a disparu : le flux est passe a autre
+            # chose qu'un reel, une carte « Lately you've been into » (vraie journee du
+            # 2026-11-16, lue « meme reel ») ou un encart. Se tromper vers « change » est
+            # sans danger.
+            hors_reel = (
+                avant.decalage_colonne is not None
+                and ecran.barre_presente
+                and ecran.decalage_colonne is None
+            )
+            return hors_reel or a_change_de_reel(avant, ecran, self._catalogue)
 
         issue, raison = self._geste(balayage, self._sur_reels(suivant), "meme reel")
         if issue is not IssueAction.ECHOUEE:

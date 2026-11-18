@@ -8,11 +8,12 @@ jamais touche.
 from __future__ import annotations
 
 from dataclasses import replace
+from pathlib import Path
 
 import pytest
 
 from insta_sender.action.executant import DemandeAction, IssueAction, SessionInterrompue
-from insta_sender.action.reel import ExecutantReel, vitesse_du_detail
+from insta_sender.action.reel import PUBS_GARDEES_MAX, ExecutantReel, vitesse_du_detail
 from insta_sender.comportement.aleatoire import Aleatoire
 from insta_sender.geste.configuration_humaine import charger_config_gestes
 from insta_sender.geste.humain import MainHumaine, tirer_style
@@ -169,6 +170,47 @@ def test_sur_une_pub_on_n_aime_n_enregistre_ni_n_ouvre_rien(demande: DemandeActi
     resultat = executant.executer(demande)
     assert resultat.issue is IssueAction.ECHOUEE and resultat.raison == "publicite"
     assert appareil.primitives == []
+
+
+def test_les_pubs_refusees_gardent_leur_capture_cinq_fois_au_plus(tmp_path: Path) -> None:
+    # 2026-11-18 : la regle du fil n'est calee que sur une pub ; ces captures la jugeront.
+    appareil = _appareil(capture_synthetique(decalage=-71, pub=True))
+    executant = ExecutantReel(
+        appareil,
+        replace(CATALOGUE, zones_interdites=()),
+        attendre=Horloge().attendre,
+        dossier_echecs=tmp_path,
+    )
+    for _ in range(PUBS_GARDEES_MAX + 2):
+        assert executant.executer(AIMER).raison == "publicite"
+    gardees = sorted(p.name for p in tmp_path.iterdir())
+    assert len(gardees) == PUBS_GARDEES_MAX
+    assert gardees[0] == "001_aimer_contenu_publicite.jpg"
+
+
+def test_un_defilement_vers_une_carte_sans_colonne_est_un_reel_suivant() -> None:
+    # Vraie journee du 2026-11-16 : une carte « Lately you've been into » entre deux
+    # reels, sans colonne ni pseudo, etait lue « meme reel ».
+    appareil = _appareil(capture_synthetique(), capture_synthetique(decalage=None))
+    executant = ExecutantReel(
+        appareil, replace(CATALOGUE, zones_interdites=()), attendre=Horloge().attendre
+    )
+    resultat = executant.executer(DemandeAction("scroller_reel_suivant", 1.0))
+    assert resultat.issue is IssueAction.FAITE
+
+
+CARTE = Path(__file__).resolve().parent.parent / "captures" / "releve_1953_compteurs"
+
+
+@pytest.mark.skipif(not (CARTE / "carte_interets.jpg").is_file(), reason="capture absente")
+def test_la_carte_d_interets_relevee_est_un_reel_suivant() -> None:
+    carte = Capture((CARTE / "carte_interets.jpg").read_bytes(), 750, 1334, 0.0)
+    appareil = _appareil(capture_synthetique(), carte)
+    executant = ExecutantReel(
+        appareil, replace(CATALOGUE, zones_interdites=()), attendre=Horloge().attendre
+    )
+    resultat = executant.executer(DemandeAction("scroller_reel_suivant", 1.0))
+    assert resultat.issue is IssueAction.FAITE
 
 
 def test_un_coeur_sous_assistivetouch_n_est_jamais_tape() -> None:

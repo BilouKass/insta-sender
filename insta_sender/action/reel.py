@@ -276,6 +276,7 @@ class ExecutantReel:
         self._derniere_capture: Capture | None = None
         self._echecs_gardes = 0
         self._pubs_gardees = 0
+        self._capture_avant_geste: Capture | None = None
         self._appareil = appareil
         self._catalogue = catalogue
         self._profil = profil
@@ -454,9 +455,19 @@ class ExecutantReel:
         self._echecs_gardes += 1
         raison = "".join(c if c.isalnum() else "_" for c in resultat.raison)[:40]
         nom = f"{self._echecs_gardes:03d}_{demande.nom}_{raison}.jpg"
+        # Un effet incertain : la capture d'apres montre ce que le geste a ouvert, celle
+        # d'avant ou il visait (2026-11-18 : un like tombe sur un compteur, sans l'ecran
+        # d'avant on ne sait pas pourquoi).
+        avant = self._capture_avant_geste
+        if resultat.issue is not IssueAction.INCERTAINE or avant is capture:
+            avant = None
         try:
             self._dossier_echecs.mkdir(parents=True, exist_ok=True)
             (self._dossier_echecs / nom).write_bytes(capture.donnees)
+            if avant is not None:
+                (self._dossier_echecs / nom.replace(".jpg", "_avant.jpg")).write_bytes(
+                    avant.donnees
+                )
         except OSError as erreur:
             _journal.warning("reel.echec_non_garde", fichier=nom, erreur=str(erreur))
 
@@ -975,8 +986,11 @@ class ExecutantReel:
         return issue, raison
 
     def _aller_onglet_reels(self, demande: DemandeAction) -> IssueEtRaison:
-        if not self._lire().barre_presente:
-            # Taper ici toucherait une vignette ou la video : on ne touche a rien.
+        if not self._lire().barre_presente and not self._revenir_vers(
+            lambda capture: self._reels(capture).barre_presente
+        ):
+            # Depuis un resultat ouvert, des retours par le chevron ; ailleurs, taper
+            # toucherait une vignette ou la video : on ne touche a rien.
             return IssueAction.ECHOUEE, "pas de barre d'onglets"
 
         def sur_les_reels(ecran: EcranReels) -> bool:
@@ -1050,6 +1064,7 @@ class ExecutantReel:
         if self._interdit(primitive, zones):
             return IssueAction.ECHOUEE, "geste dans une zone interdite"
         self.dernier_geste = primitive
+        self._capture_avant_geste = self._derniere_capture
         try:
             self._appareil.executer(primitive)
         except PlateformeInjoignable as erreur:
@@ -1202,7 +1217,7 @@ class ExecutantReel:
 
             return self._taper_le_signet(rangee.signet, enregistre_fil)
         if self._surface is Ecran.REELS_PLEIN_ECRAN:
-            lu = self._plein_ecran_lu(self._capturer())
+            lu = self._lire_plein_ecran()
             if lu is None:
                 return IssueAction.ECHOUEE, "signet introuvable"
             avant, catalogue = lu
@@ -1248,6 +1263,33 @@ class ExecutantReel:
         elif raison == SIGNET_TOUJOURS_VIDE:
             return IssueAction.INCERTAINE, raison
         return issue, raison
+
+    def _lire_plein_ecran(self) -> tuple[EcranReels, CatalogueReels] | None:
+        """Le resultat ouvert ; devant une feuille, on la referme d'abord, une fois.
+
+        Journee du 2026-11-18 : un tap de like tombe sur le compteur d'une photo ouverte
+        depuis la recherche ouvre la feuille « Likes », et cinq « pas en plein ecran »
+        arretaient la session. Comme sur les Reels : un tap au-dessus de la feuille,
+        dans la limite des retablissements de la session.
+        """
+        capture = self._capturer()
+        lu = self._plein_ecran_lu(capture)
+        if lu is not None or self._retablissements_restants <= 0:
+            return lu
+        feuille = lire_ecran_feuille(capture, self._feuille, self._catalogue)
+        if not feuille.est_feuille or feuille.zone_au_dessus is None:
+            return None
+        self._retablissements_restants -= 1
+        issue, _ = self._geste(
+            self._tap_dans(feuille.zone_au_dessus),
+            lambda apres: self._plein_ecran_lu(apres) is not None,
+            "feuille toujours ouverte",
+            relire=True,
+        )
+        if issue is IssueAction.ECHOUEE:
+            return None
+        _journal.info("reel.retablissement", geste="feuille refermee", vers="plein ecran")
+        return self._plein_ecran_lu(self._capturer())
 
     def _refermer_la_feuille(self) -> None:
         """Referme la feuille ouverte par un enregistrement, d'un tap au-dessus d'elle.
@@ -1309,7 +1351,9 @@ class ExecutantReel:
             if rang == retours:
                 break
             ecran = self._recherche_lue(capture)
-            ouvert = self._plein_ecran_lu(capture) is not None
+            # Une pub ouverte n'a pas de colonne lisible, mais son chevron blanc, si
+            # (journee du 2026-11-18 : bloque sans barre d'onglets).
+            ouvert = ecran.resultat_ouvert or self._plein_ecran_lu(capture) is not None
             if not (ecran.est_champ_actif or ecran.est_resultats or ouvert):
                 return False
             tap = self._tap_dans(self._recherche.cible_chevron)
@@ -1427,7 +1471,7 @@ class ExecutantReel:
 
     def _defiler_plein_ecran(self, demande: DemandeAction) -> IssueEtRaison:
         """Le resultat suivant : un balayage vers le haut ; faite si l'auteur a change."""
-        lu = self._plein_ecran_lu(self._capturer())
+        lu = self._lire_plein_ecran()
         if lu is None:
             return IssueAction.ECHOUEE, "pas en plein ecran"
         avant, catalogue = lu
@@ -1448,7 +1492,7 @@ class ExecutantReel:
 
     def _aimer_plein_ecran(self) -> IssueEtRaison:
         """Le coeur de la colonne du resultat ouvert ; jamais un coeur deja rouge."""
-        lu = self._plein_ecran_lu(self._capturer())
+        lu = self._lire_plein_ecran()
         if lu is None or lu[0].decalage is None:
             return IssueAction.ECHOUEE, "coeur introuvable"
         avant, catalogue = lu
@@ -1502,7 +1546,9 @@ class ExecutantReel:
 
     def _aller_onglet_fil(self, demande: DemandeAction) -> IssueEtRaison:
         """Un tap sur l'accueil, meme s'il est deja actif : le fil remonte en haut."""
-        if not self._reels(self._capturer()).barre_presente:
+        if not self._reels(self._capturer()).barre_presente and not self._revenir_vers(
+            lambda capture: self._reels(capture).barre_presente
+        ):
             return IssueAction.ECHOUEE, "pas de barre d'onglets"
         cible = self._fil.cible_onglet_accueil
         if self._main is None:

@@ -25,12 +25,20 @@ Explorer, et les retours.
 
 Deux retours par le chevron (x 35 a 80, y 68 a 112) ramenent d'une visionneuse a Explorer.
 
+- **Resultat ouvert, par son chevron** (2026-11-18) : une pub ouverte depuis la recherche
+  n'a ni compteurs ni signet, sa colonne ne se reconnait pas, et l'on restait bloque sans
+  barre d'onglets. Le chevron blanc de retour, lui, ne change pas : son masque
+  (`catalogue/chevron_ouvert_750x1334.json`) colle a 0,73 et plus sur les resultats
+  ouverts, a 0,2 au plus sur les 298 autres captures sans barre (stories, profils,
+  feuilles).
+
 Une fonction pure : une capture et un catalogue en entree, aucun acces a l'appareil.
 """
 
 from __future__ import annotations
 
 import io
+import json
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Final
@@ -48,6 +56,9 @@ from insta_sender.transport.modeles import Capture
 
 PROFIL_VISIONNEUSE_750X1334: Final = (
     Path(__file__).resolve().parent / "catalogue" / "colonne_visionneuse_750x1334.json"
+)
+CHEVRON_OUVERT_750X1334: Final = (
+    Path(__file__).resolve().parent / "catalogue" / "chevron_ouvert_750x1334.json"
 )
 
 CATALOGUE_VISIONNEUSE_750X1334 = replace(
@@ -119,6 +130,9 @@ class CatalogueRecherche:
     champ « Ask a follow up »."""
     cible_vignette: Zone
     """Ou ouvrir un resultat : la colonne de droite de la grille, loin d'AssistiveTouch."""
+    seuil_chevron_ouvert: float = 0.5
+    """Accord avec le chevron de reference au-dela duquel un resultat est ouvert : 0,73
+    et plus releves, 0,2 au plus ailleurs."""
 
 
 CATALOGUE_RECHERCHE_750X1334 = CatalogueRecherche(
@@ -147,6 +161,9 @@ class EcranRecherche:
     est_visionneuse: bool
     """Un ecran sans barre sur fond noir : un resultat ouvert, ou autre chose de sombre
     (le centre de notifications) ; la colonne de droite tranche, voir l'executant."""
+    resultat_ouvert: bool = False
+    """Sans barre, le chevron blanc de retour en haut a gauche : un resultat ouvert depuis
+    la recherche, colonne lisible ou non. Un tap sur le chevron y ramene aux resultats."""
 
     @property
     def dans_la_recherche(self) -> bool:
@@ -183,6 +200,8 @@ def lire_ecran_recherche(
     noire = moyenne(catalogue.bande_noire) < catalogue.seuil_noir
     chevron = part_sombre(catalogue.cible_chevron) >= catalogue.part_chevron
     onglet = barre and loupe and accueil_vide
+    accord = _accord_chevron(gris, CHEVRON_OUVERT) if not barre else 0.0
+    ouvert = accord >= catalogue.seuil_chevron_ouvert
     return EcranRecherche(
         barre_presente=barre,
         # Le signet d'Explorer est sous AssistiveTouch depuis le 2026-11-15 : la pilule
@@ -191,4 +210,49 @@ def lire_ecran_recherche(
         est_champ_actif=onglet and pilule_poussee,
         est_resultats=not barre and pilule_poussee and not noire and chevron,
         est_visionneuse=not barre and noire,
+        resultat_ouvert=ouvert,
     )
+
+
+@dataclass(frozen=True)
+class MasqueChevron:
+    """Le chevron blanc de retour d'un resultat ouvert, et ou il se trouve."""
+
+    zone: Zone
+    seuil_blanc: int
+    masque: tuple[tuple[bool, ...], ...]
+
+
+def charger_chevron(chemin: Path = CHEVRON_OUVERT_750X1334) -> MasqueChevron:
+    """Lit le masque de reference ; leve `ValueError` si sa taille ne colle pas."""
+    donnees = json.loads(chemin.read_text(encoding="utf-8"))
+    zone = Zone(donnees["x0"], donnees["y0"], donnees["x1"], donnees["y1"])
+    masque = tuple(tuple(c == "#" for c in ligne) for ligne in donnees["masque"])
+    largeur = zone.x1 - zone.x0
+    if len(masque) != zone.y1 - zone.y0 or any(len(ligne) != largeur for ligne in masque):
+        raise ValueError(f"{chemin.name} : masque de taille inattendue")
+    return MasqueChevron(zone=zone, seuil_blanc=donnees["seuil_blanc"], masque=masque)
+
+
+CHEVRON_OUVERT = charger_chevron()
+
+
+def _accord_chevron(gris: np.ndarray, chevron: MasqueChevron, glissement: int = 2) -> float:
+    """L'accord (intersection sur union) du blanc lu avec le chevron de reference, au
+    meilleur glissement de `glissement` px dans chaque sens."""
+    reference = np.asarray(chevron.masque)
+    zone = chevron.zone
+    meilleur = 0.0
+    for dy in range(-glissement, glissement + 1):
+        for dx in range(-glissement, glissement + 1):
+            y0, x0 = zone.y0 + dy, zone.x0 + dx
+            if y0 < 0 or x0 < 0:
+                continue
+            lu = gris[y0 : y0 + reference.shape[0], x0 : x0 + reference.shape[1]]
+            if lu.shape != reference.shape:
+                continue
+            blanc = lu > chevron.seuil_blanc
+            union = int((blanc | reference).sum())
+            if union:
+                meilleur = max(meilleur, int((blanc & reference).sum()) / union)
+    return meilleur

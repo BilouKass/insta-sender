@@ -297,3 +297,73 @@ def test_bloque_dans_la_recherche_la_session_s_arrete() -> None:
     executant, _ = _executant(*(visionneuse() for _ in range(8)))
     with pytest.raises(SessionInterrompue, match="bloque dans la recherche"):
         executant.executer(QUITTER)
+
+
+# -- journee du 2026-11-18 : une pub ouverte, une feuille « Likes » -------------------
+
+COMPTEURS = RELEVE.parent / "releve_1953_compteurs"
+PUB_OUVERTE = COMPTEURS / "pub_ouverte_recherche.jpg"
+FEUILLE_LIKES = COMPTEURS / "feuille_likes_plein_ecran.jpg"
+
+
+def _releve(chemin: Path) -> Capture:
+    return Capture(chemin.read_bytes(), 750, 1334, 0.0)
+
+
+@pytest.mark.skipif(not PUB_OUVERTE.is_file(), reason="releve du 2026-11-18 absent")
+def test_une_pub_ouverte_sans_colonne_lisible_se_reconnait_a_son_chevron() -> None:
+    assert lire_ecran_recherche(_releve(PUB_OUVERTE)).resultat_ouvert
+    for quoi in ("explorer", "champ", "resultats"):
+        assert not lire_ecran_recherche(ecran_recherche(quoi)).resultat_ouvert
+
+
+@pytest.mark.skipif(not PUB_OUVERTE.is_file(), reason="releve du 2026-11-18 absent")
+@pytest.mark.parametrize("onglet", ["aller_onglet_reels", "aller_onglet_fil"])
+def test_depuis_une_pub_ouverte_l_onglet_passe_par_les_retours(onglet: str) -> None:
+    # Journee du 2026-11-18 : cinq « pas de barre d'onglets » sans geste, session arretee.
+    pub = _releve(PUB_OUVERTE)
+    executant, appareil = _executant(
+        pub,
+        pub,
+        ecran_recherche("resultats"),
+        ecran_recherche("explorer"),
+        capture_synthetique(),
+    )
+    executant.executer(DemandeAction(onglet, 0.0))
+    chevron, retour, onglet_tape = appareil.primitives  # type: ignore[attr-defined]
+    assert R.cible_chevron.contient(chevron.x, chevron.y)
+    assert R.cible_chevron.contient(retour.x, retour.y)
+    assert onglet_tape.y > 1240  # la barre d'onglets
+
+
+@pytest.mark.skipif(not FEUILLE_LIKES.is_file(), reason="releve du 2026-11-18 absent")
+def test_en_plein_ecran_une_feuille_likes_se_referme_d_un_tap_au_dessus() -> None:
+    # Journee du 2026-11-18 : le like tombe sur le compteur ouvre « Likes », et cinq
+    # « pas en plein ecran » arretaient la session.
+    executant, appareil = _en_plein_ecran(
+        _releve(FEUILLE_LIKES),
+        visionneuse("spensah"),
+        visionneuse("spensah"),
+        visionneuse("godzilla"),
+    )
+    resultat = executant.executer(DemandeAction("scroller_reel_suivant", 1.0, "x / moyen"))
+    assert resultat.issue is IssueAction.FAITE
+    tap, balayage = appareil.primitives  # type: ignore[attr-defined]
+    assert isinstance(tap, Tap) and 120 <= tap.y < 370  # au-dessus de la poignee (430)
+    assert isinstance(balayage, Balayage)
+
+
+def test_un_like_incertain_garde_aussi_l_ecran_d_avant(tmp_path: Path) -> None:
+    appareil = _appareil(*(capture_synthetique() for _ in range(3)))
+    executant = ExecutantReel(
+        appareil,  # type: ignore[arg-type]
+        CATALOGUE,
+        attendre=Horloge().attendre,
+        dossier_echecs=tmp_path,
+    )
+    resultat = executant.executer(DemandeAction("aimer_contenu", 1.0))
+    assert resultat.issue is IssueAction.INCERTAINE
+    assert sorted(p.name for p in tmp_path.iterdir()) == [
+        "001_aimer_contenu_coeur_toujours_vide.jpg",
+        "001_aimer_contenu_coeur_toujours_vide_avant.jpg",
+    ]

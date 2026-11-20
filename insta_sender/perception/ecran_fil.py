@@ -38,7 +38,7 @@ import colorsys
 import io
 import json
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Final, Literal
 
@@ -162,6 +162,12 @@ class CatalogueFil:
     chevron_pub_x: tuple[int, int] = (680, 740)
     """Ou est le chevron « > » (x 696 a 708 releves)."""
     largeur_chevron_pub: tuple[int, int] = (6, 24)
+    hauteur_libelle_ad: tuple[int, int] = (12, 20)
+    """La hauteur du libelle « Ad » sous le pseudo (16 a 17 relevees)."""
+    largeur_libelle_ad: tuple[int, int] = (15, 40)
+    """Sa largeur (25 relevee) ; les autres lignes sous un pseudo font 78 px et plus."""
+    retrait_libelle_ad: int = 4
+    """De combien il peut commencer apres le bord gauche du pseudo (0 releve)."""
     seuil_defilement: float = 10.0
     """Ecart moyen de gris entre deux vignettes au-dela duquel le fil a bouge."""
 
@@ -204,6 +210,8 @@ class EcranFil:
     """Les pseudos d'en-tete lisibles, a taper pour ouvrir le profil, du haut vers le bas."""
     vignette: tuple[int, ...]
     """Le contenu en gris, sous-echantillonne, pour dire si le fil a bouge."""
+    entetes_pub: tuple[Zone, ...] = ()
+    """Les pseudos d'en-tete suivis du libelle « Ad » : des pubs, jamais ouvertes."""
 
 
 def _rouge_franc(pixel: np.ndarray) -> bool:
@@ -240,12 +248,49 @@ def lire_ecran_fil(
         and pleine >= catalogue.part_sombre_accueil
     )
     vignette = gris[catalogue.haut_contenu + 40 : catalogue.bas_contenu - 36 : 16, ::16]
+    pseudos = _pseudos(gris, catalogue)
+    entetes_pub = tuple(p for p in pseudos if _libelle_ad(gris, p, catalogue))
+    rangees = _rangees(pixels, gris, catalogue)
+    # Une rangee dont l'en-tete, entre la rangee precedente et elle, est celui d'une pub,
+    # est une pub, meme sans bande d'appel visible.
+    hauts = [catalogue.haut_contenu] + [r.y for r in rangees]
+    rangees = [
+        replace(r, est_pub=True)
+        if not r.est_pub and any(haut < p.y0 < r.y for p in entetes_pub)
+        else r
+        for r, haut in zip(rangees, hauts, strict=False)
+    ]
     return EcranFil(
         est_fil=est_fil,
         barre_presente=ecran_reels.barre_presente,
-        rangees=tuple(_rangees(pixels, gris, catalogue)),
-        pseudos=tuple(_pseudos(gris, catalogue)),
+        rangees=tuple(rangees),
+        pseudos=tuple(pseudos),
         vignette=tuple(int(v) for v in vignette.ravel()),
+        entetes_pub=entetes_pub,
+    )
+
+
+def _libelle_ad(gris: np.ndarray, pseudo: Zone, catalogue: CatalogueFil) -> bool:
+    """Vrai si la ligne sous le pseudo est le libelle court « Ad » d'une pub.
+
+    Releve du 2026-11-13 (hofstrau) : 25 px de large, 16 a 17 de haut, pile sous le
+    debut du pseudo. Ailleurs (« Suggested for you », la musique, un lieu), cette ligne
+    fait 78 px au moins, ou il n'y en a pas.
+    """
+    haut, bas = pseudo.y1 + 2, min(pseudo.y1 + 40, gris.shape[0])
+    sombre = gris[haut:bas, pseudo.x0 : catalogue.entete_x[1]] < catalogue.seuil_texte
+    lignes = np.flatnonzero(sombre.sum(axis=1) >= 2)
+    colonnes = np.flatnonzero(sombre.any(axis=0))
+    if lignes.size == 0 or colonnes.size == 0:
+        return False
+    hauteur_min, hauteur_max = catalogue.hauteur_libelle_ad
+    largeur_min, largeur_max = catalogue.largeur_libelle_ad
+    hauteur = int(lignes[-1] - lignes[0]) + 1
+    largeur = int(colonnes[-1] - colonnes[0]) + 1
+    return (
+        int(colonnes[0]) <= catalogue.retrait_libelle_ad
+        and hauteur_min <= hauteur <= hauteur_max
+        and largeur_min <= largeur <= largeur_max
     )
 
 

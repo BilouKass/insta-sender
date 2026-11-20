@@ -258,7 +258,9 @@ def test_en_plein_ecran_on_aime_le_coeur_de_la_visionneuse() -> None:
     executant, appareil = _en_plein_ecran(visionneuse(), visionneuse(coeur_rouge=True))
     assert executant.executer(DemandeAction("aimer_contenu", 1.0)).issue is IssueAction.FAITE
     (tap,) = appareil.primitives  # type: ignore[attr-defined]
-    assert tap == Tap(*V.point_coeur)
+    # Le coeur se lit d'abord avec le catalogue a variantes (2026-11-19) : a 1 px pres
+    # du point de la visionneuse, dans le coeur.
+    assert isinstance(tap, Tap) and V.cible_coeur.contient(tap.x, tap.y)
 
 
 def test_en_plein_ecran_un_coeur_rouge_n_est_jamais_touche() -> None:
@@ -367,3 +369,17 @@ def test_un_like_incertain_garde_aussi_l_ecran_d_avant(tmp_path: Path) -> None:
         "001_aimer_contenu_coeur_toujours_vide.jpg",
         "001_aimer_contenu_coeur_toujours_vide_avant.jpg",
     ]
+
+
+CARROUSEL = COMPTEURS / "carrousel_compteur_repartage.jpg"
+
+
+@pytest.mark.skipif(not CARROUSEL.is_file(), reason="releve du 2026-11-19 absent")
+def test_le_like_d_une_photo_en_carrousel_vise_le_coeur_pas_le_compteur() -> None:
+    # Journee du 2026-11-18 : la visionneuse, rigide, placait le coeur 51 px trop bas,
+    # sur le compteur des likes (y 717) ; le coeur de katiesliltruck est en y 657.
+    carrousel = _releve(CARROUSEL)
+    executant, appareil = _en_plein_ecran(carrousel, carrousel, carrousel)
+    executant.executer(DemandeAction("aimer_contenu", 1.0))
+    (tap,) = appareil.primitives  # type: ignore[attr-defined]
+    assert isinstance(tap, Tap) and 635 <= tap.y <= 680

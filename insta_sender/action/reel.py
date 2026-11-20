@@ -178,6 +178,9 @@ INERTIE_FIL_S = 1.5
 ECHECS_GARDES_MAX = 300
 """Au plus autant de captures d'echecs gardees par executant, c'est-a-dire par session."""
 
+ORDRE_DU_COEUR = (CATALOGUE_REEL_PLEIN_ECRAN_750X1334, CATALOGUE_VISIONNEUSE_750X1334)
+"""En plein ecran, le coeur se lit d'abord avec le catalogue a variantes (2026-11-19)."""
+
 PUBS_GARDEES_MAX = 5
 """Au plus autant de captures de pubs refusees gardees par executant."""
 
@@ -1317,13 +1320,21 @@ class ExecutantReel:
         except ValueError as erreur:
             raise SessionInterrompue(f"capture illisible : {erreur}") from erreur
 
-    def _plein_ecran_lu(self, capture: Capture) -> tuple[EcranReels, CatalogueReels] | None:
+    def _plein_ecran_lu(
+        self,
+        capture: Capture,
+        ordre: tuple[CatalogueReels, ...] = (
+            CATALOGUE_VISIONNEUSE_750X1334,
+            CATALOGUE_REEL_PLEIN_ECRAN_750X1334,
+        ),
+    ) -> tuple[EcranReels, CatalogueReels] | None:
         """Un resultat ouvert : la visionneuse, ou un reel plein ecran ; None sinon.
 
         Il faut la colonne de droite et pas de barre d'onglets : un ecran sombre sans
-        colonne (le centre de notifications) n'en est pas un.
+        colonne (le centre de notifications) n'en est pas un. `ordre` dit quel catalogue
+        essayer d'abord.
         """
-        for catalogue in (CATALOGUE_VISIONNEUSE_750X1334, CATALOGUE_REEL_PLEIN_ECRAN_750X1334):
+        for catalogue in ordre:
             try:
                 ecran = lire_ecran_reels(capture, catalogue)
             except ValueError as erreur:
@@ -1496,8 +1507,20 @@ class ExecutantReel:
         return self._geste(balayage, suivant, "meme contenu")
 
     def _aimer_plein_ecran(self) -> IssueEtRaison:
-        """Le coeur de la colonne du resultat ouvert ; jamais un coeur deja rouge."""
-        lu = self._lire_plein_ecran()
+        """Le coeur de la colonne du resultat ouvert ; jamais un coeur deja rouge.
+
+        Le coeur se lit d'abord avec le catalogue a variantes, puis avec celui de la
+        visionneuse, rigide. Journee du 2026-11-18 : sur une photo en carrousel, le
+        repartage a un compteur que la visionneuse n'attend pas, tout le haut de la
+        colonne remonte de 51 px, et le tap tombe sur le compteur des likes (feuille
+        « Likes »). Sur les 32 captures de visionneuse, le catalogue a variantes a raison
+        partout ou les deux different ; il echoue devant un fond blanc, ou la visionneuse
+        reste juste.
+        """
+        if self._lire_plein_ecran() is None:
+            return IssueAction.ECHOUEE, "coeur introuvable"
+        capture = self._derniere_capture
+        lu = None if capture is None else self._plein_ecran_lu(capture, ORDRE_DU_COEUR)
         if lu is None or lu[0].decalage is None:
             return IssueAction.ECHOUEE, "coeur introuvable"
         avant, catalogue = lu
@@ -1514,7 +1537,7 @@ class ExecutantReel:
             )
 
         def aime(capture: Capture) -> bool:
-            apres = self._plein_ecran_lu(capture)
+            apres = self._plein_ecran_lu(capture, ORDRE_DU_COEUR)
             return apres is not None and apres[0].coeur_aime
 
         issue, raison = self._geste(tap, aime, COEUR_TOUJOURS_VIDE, relire=True)
@@ -1629,8 +1652,10 @@ class ExecutantReel:
         interdites = self._interdites()
 
         def d_une_pub(zone: Zone) -> bool:
-            # L'en-tete d'une pub : la premiere rangee sous lui est celle d'une pub. Si
-            # elle est hors de l'ecran, on ne le sait pas.
+            # L'en-tete d'une pub : le libelle « Ad » sous le pseudo, ou la premiere
+            # rangee sous lui est celle d'une pub.
+            if zone in avant.entetes_pub:
+                return True
             dessous = [r for r in avant.rangees if r.y > zone.y1]
             return bool(dessous) and min(dessous, key=lambda r: r.y).est_pub
 

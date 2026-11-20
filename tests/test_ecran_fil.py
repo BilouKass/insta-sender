@@ -190,6 +190,17 @@ def test_la_bande_sign_up_au_dessus_de_la_rangee_dit_une_pub() -> None:
 
 
 @pytest.mark.skipif(not RELEVE_FIL.is_dir(), reason="releve du fil du 2026-11-13 absent")
+def test_le_libelle_ad_sous_le_pseudo_dit_une_pub_meme_sans_bande_visible() -> None:
+    # 13_fil : l'en-tete de la pub hofstrau est en bas, sa bande « Sign up » hors ecran.
+    entetes = {}
+    for chemin in sorted(RELEVE_FIL.glob("*.jpg")):
+        ecran = lire_ecran_fil(Capture(chemin.read_bytes(), 750, 1334, 0.0))
+        if ecran.entetes_pub:
+            entetes[chemin.name] = [p.y0 for p in ecran.entetes_pub]
+    assert entetes == {"13_fil.jpg": [914], "14_fil.jpg": [229]}
+
+
+@pytest.mark.skipif(not RELEVE_FIL.is_dir(), reason="releve du fil du 2026-11-13 absent")
 def test_seule_la_pub_du_releve_du_fil_est_une_pub() -> None:
     pubs = {}
     for chemin in sorted(RELEVE_FIL.glob("*.jpg")):

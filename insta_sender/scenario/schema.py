@@ -11,7 +11,7 @@ protocole client :
     maintien        le regime permanent apres la fin du warmup
     publication     types de publication, placement dans la journee, reutilisation
                     des sources, consultation des stats
-    facturation     loyer mensuel de l'iPhone et forfait du jour, pour l'estimation du cout
+    facturation     loyer mensuel de l'iPhone et credits ALI, pour l'estimation du cout
 
 et, depuis le 2026-09-17, a ce qui distingue un compte d'un autre :
 
@@ -348,6 +348,9 @@ class Noeud(Base):
     memoriser: str | None = None
     enchainer: list[Noeud] = Field(default_factory=list)
     consomme_du_temps: bool = True
+    terme_de_niche: bool = False
+    """L'action tape un terme tire du vocabulaire de la niche du compte (2026-11-14) ;
+    sans niche, elle part sans terme."""
 
     @model_validator(mode="after")
     def _une_seule_forme(self) -> Noeud:
@@ -643,54 +646,66 @@ class Publication(Base):
 
 
 class Facturation(Base):
-    """Ce que coute un iPhone iRemotech, loue au mois. Sert a l'estimation, pas au comportement.
+    """Ce que coute un iPhone loue au mois. Sert a l'estimation, pas au comportement.
 
-    Revise le 2026-10-15 pour iRemotech : plus de minute facturee. L'iPhone est
-    loue au mois, allume en permanence, et le temps d'activite ne coute rien de
-    plus. Ce qui se compte, c'est la part de loyer de chaque compte, et le
-    forfait du jour de l'iPhone, en actions et en trames, dont le depassement se
-    facture a un tarif non publie. Chiffres dans `documentation/plateforme_iremotech.md`.
+    Revise le 2026-11-10 pour ALI Remote (decision Q1). L'iPhone est loue au mois,
+    a un prix qui depend de la taille de la flotte ; tout ce qu'on lui demande se
+    paie en credits, une seule monnaie : une action 2, une capture 10, une minute
+    de flux 20, un fichier envoye 50, une requete 1. Chaque iPhone inclut 6 000
+    credits par jour, l'agence 2 500 de plus, partages ; au-dela, 0,45 $ les mille.
+    Chiffres dans `documentation/plateforme_aliremote.md`. Les poids doivent rester
+    ceux de `transport/profils.py` (`MODELE_COUT_ALIREMOTE`) : un test y veille.
     """
 
-    prix_iphone_mois_usd: float = Field(ge=0)
-    """Un iPhone dedie, hebergement, alimentation et Wi-Fi heberge compris : 50 $."""
-    remises_volume: dict[int, float] = Field(default_factory=dict)
-    """Remise sur le prix de l'iPhone a partir de N appareils : {10: 0.05, 25: 0.10, ...}."""
+    prix_iphone_mois_par_palier: dict[int, float] = Field(min_length=1)
+    """Prix d'un iPhone par mois selon la flotte : {1: 49, 10: 45, 30: 40, 100: 35}."""
     remise_annuelle: float = Field(ge=0, le=1, default=0.0)
-    """0.20 avec engagement annuel, cumulee avec la remise de volume."""
+    """Remise avec engagement annuel, sur le prix du palier ; a confirmer chez ALI."""
     taille_flotte: int = Field(ge=1, default=1)
-    """Nombre d'iPhones loues, pour choisir la remise de volume."""
+    """Nombre d'iPhones loues : choisit le palier et partage les credits de l'agence."""
     connectivite_iphone_mois_usd: float = Field(ge=0, default=0.0)
-    """Par iPhone, jamais remise : 0 Wi-Fi heberge, 15 SIM 50 Go, 20 SIM 150 Go."""
+    """Par iPhone : 0 avec ALI Wi-Fi inclus, environ 11 $ une SIM par periode."""
     sortie_wifi_mois_usd: float = Field(ge=0, default=0.0)
-    """Un forfait de sortie Wi-Fi dediee par pays, 40 $, partage entre plusieurs iPhones."""
-    iphones_par_sortie_wifi: int = Field(ge=1, default=5)
+    """Un routeur Proxy Wi-Fi par pays, 90 $ par periode, partage entre plusieurs iPhones."""
+    iphones_par_sortie_wifi: int = Field(ge=1, default=20)
     comptes_par_iphone: int = Field(ge=1, default=1)
     """Un compte par identite materielle, sauf decision contraire."""
     jours_par_mois: float = Field(gt=0, default=30.0)
-    actions_incluses_par_jour: int = Field(ge=0, default=500)
-    """Forfait du jour par iPhone, remis a zero a minuit UTC."""
-    trames_incluses_par_jour: int = Field(ge=0, default=72_000)
-    trames_par_seconde: float = Field(ge=0, default=2.0)
-    """Cadence supposee du flux pendant une session ; a mesurer par sonde."""
-    prix_mille_actions_usd: float = Field(ge=0, default=0.0)
-    """Facturation a l'usage des actions au-dela du forfait du jour, par millier :
-    0,10 $ d'apres Baptiste le 2026-10-21, iRemotech ne le publiant pas."""
+    """30 pour un mois ; 28 si la periode de facturation ALI est bien de 28 jours."""
+    credits_inclus_par_iphone: int = Field(ge=0, default=6_000)
+    """Par jour et par iPhone, remis a zero a minuit UTC."""
+    credits_inclus_par_agence: int = Field(ge=0, default=2_500)
+    """Par jour pour toute l'agence, partages entre les iPhones de la flotte."""
+    credits_par_requete: int = Field(ge=0, default=1)
+    credits_par_action: int = Field(ge=0, default=2)
+    credits_par_capture: int = Field(ge=0, default=10)
+    credits_par_minute_flux: int = Field(ge=0, default=20)
+    credits_par_envoi: int = Field(ge=0, default=50)
+    """Un fichier envoye au telephone : une photo, une video, chaque piece d'un carrousel."""
+    prix_mille_credits_usd: float = Field(ge=0, default=0.45)
+    """Au-dela des credits inclus : 27 $ les 60 000."""
+    perception: Literal["flux", "capture"] = "flux"
+    """Comment le logiciel voit l'ecran : un flux ouvert pendant chaque session, paye a la
+    minute entamee, ou une capture apres chaque action, sans flux."""
+
+    @model_validator(mode="after")
+    def _palier_de_depart(self) -> Facturation:
+        if 1 not in self.prix_iphone_mois_par_palier:
+            raise ValueError(
+                "prix_iphone_mois_par_palier doit donner le prix a partir de 1 iPhone"
+            )
+        return self
 
     @property
-    def remise_volume(self) -> float:
-        """La remise du palier le plus haut que la flotte atteint."""
-        paliers = [
-            remise
-            for seuil, remise in self.remises_volume.items()
-            if self.taille_flotte >= seuil
-        ]
-        return max(paliers, default=0.0)
+    def prix_iphone_mois_usd(self) -> float:
+        """Le prix du palier le plus haut que la flotte atteint."""
+        seuil = max(s for s in self.prix_iphone_mois_par_palier if s <= self.taille_flotte)
+        return self.prix_iphone_mois_par_palier[seuil]
 
     @property
     def prix_iphone_mois_remise_usd(self) -> float:
-        """Le prix d'un iPhone, remises de volume et annuelle appliquees l'une sur l'autre."""
-        return self.prix_iphone_mois_usd * (1 - self.remise_volume) * (1 - self.remise_annuelle)
+        """Le prix d'un iPhone, remise annuelle appliquee."""
+        return self.prix_iphone_mois_usd * (1 - self.remise_annuelle)
 
     @property
     def loyer_iphone_mois_usd(self) -> float:
@@ -705,6 +720,14 @@ class Facturation(Base):
     def prix_jour_par_compte_usd(self) -> float:
         """La part de loyer d'un compte pour une journee, qu'il ait tourne ou non."""
         return self.loyer_iphone_mois_usd / self.comptes_par_iphone / self.jours_par_mois
+
+    @property
+    def credits_inclus_par_compte(self) -> float:
+        """La part d'un compte dans les credits inclus du jour : son iPhone et l'agence."""
+        par_iphone = self.credits_inclus_par_iphone + (
+            self.credits_inclus_par_agence / self.taille_flotte
+        )
+        return par_iphone / self.comptes_par_iphone
 
 
 # ---------------------------------------------------------------------------

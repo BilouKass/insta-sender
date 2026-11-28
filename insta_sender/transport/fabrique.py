@@ -2,7 +2,7 @@
 
 Le nom vient de `Parametres.plateforme` (`INSTA_PLATEFORME`). Chaque adaptateur
 est importe a la demande : l'extra `appareil` (`websockets`, `pillow`) reste
-facultatif, et un poste sans cle iRemotech n'a pas a charger son client.
+facultatif, et un poste sans cle ALI n'a pas a charger son client.
 """
 
 from __future__ import annotations
@@ -18,7 +18,12 @@ ADAPTATEURS = {
     "iremotech": "insta_sender.transport.iremotech:depuis_options",
     "aliremote": "insta_sender.transport.aliremote:depuis_options",
 }
-"""Nom de plateforme vers `module:fonction`. Les deux reels arrivent en phase 3."""
+"""Nom de plateforme vers `module:fonction`.
+
+`aliremote` est la plateforme retenue (decision Q1 du 2026-11-10). `iremotech`
+reste une option annoncee dont l'adaptateur n'est pas ecrit : l'ouvrir leve
+`PlateformeIndisponible`, ce qu'un test de contrat verifie.
+"""
 
 
 def ouvrir_plateforme(nom: str, **options: Any) -> Plateforme:

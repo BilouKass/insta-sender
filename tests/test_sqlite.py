@@ -15,7 +15,7 @@ from insta_sender.interface.cli import ouvrir_depot
 from insta_sender.persistance import migrations
 from insta_sender.persistance.sqlite import DepotSqlite
 from insta_sender.scenario.schema import ReglesWarmup
-from tests.test_persistance import COMPTE, _derouler
+from tests.test_persistance import COMPTE, STYLE, _derouler
 
 
 def test_un_compte_repris_depuis_sqlite_deroule_la_meme_suite(
@@ -43,6 +43,19 @@ def test_l_etat_fait_l_aller_retour_sans_perte(regles: ReglesWarmup, tmp_path: P
         depot.enregistrer(etat)
         relu = depot.charger(COMPTE)
     assert relu is not None
+    assert relu.vers_dict() == etat.vers_dict()
+
+
+def test_le_style_de_la_main_passe_par_sqlite(regles: ReglesWarmup, tmp_path: Path) -> None:
+    etat = nouvel_etat(regles, COMPTE)
+    with DepotSqlite(tmp_path / "s.sqlite3") as depot:
+        depot.enregistrer(etat)
+        relu_sans = depot.charger(COMPTE)
+        etat.style_geste = dict(STYLE)
+        depot.enregistrer(etat)
+        relu = depot.charger(COMPTE)
+    assert relu_sans is not None and relu_sans.style_geste is None
+    assert relu is not None and relu.style_geste == STYLE
     assert relu.vers_dict() == etat.vers_dict()
 
 

@@ -251,7 +251,8 @@ def test_lire_les_parametres_sans_jamais_un_secret(
         "description": parametres["aliremote_cle"]["description"],
         "secret": True,
         "masque_par_environnement": False,
-        "au_demarrage": False,
+        # Le serveur ouvre la plateforme des telephones une fois : la cle est lue au demarrage.
+        "au_demarrage": True,
         "defini": True,
     }
     assert parametres["api_port"]["valeur"] == 8765 and parametres["api_port"]["au_demarrage"]
@@ -278,7 +279,7 @@ def test_modifier_les_parametres_reecrit_seulement_ses_lignes(
     assert reponse.status_code == 200, reponse.json()
     donnees = reponse.json()["donnees"]
     assert "ali_live_nouvelle_cle" not in reponse.text
-    assert donnees["au_demarrage"] == ["api_origines", "api_port"]
+    assert donnees["au_demarrage"] == ["aliremote_cle", "api_origines", "api_port"]
 
     texte = env.read_bytes().decode("utf-8")
     assert texte.startswith("# Acces d'un autre outil\r\nGEELARK_TOKEN=jeton_factice\r\n")
@@ -324,10 +325,21 @@ def test_une_variable_d_environnement_masque_le_fichier(
     ]
 
 
-def test_hors_du_mode_local_les_parametres_sont_refuses(contexte: Contexte, env: Path) -> None:
-    client = _client(contexte, env, mode="distant")
-    reponse = client.patch("/parametres", json={"valeurs": {"api_port": 8766}})
-    assert reponse.status_code == 403 and reponse.json()["erreurs"][0]["code"] == "api.interdit"
+def test_une_configuration_distante_exige_secret_et_domaine(env: Path) -> None:
+    """Depuis le 2026-11-15 : sans secret de jetons ni domaine, pas de mode distant."""
+    with pytest.raises(ErreurOperation) as capture:
+        ConfigurationApi(mode="distant", origines=(ORIGINE,), fichier_env=env)
+    assert capture.value.code == "auth.non_configuree"
+    with pytest.raises(ErreurOperation) as capture:
+        ConfigurationApi(mode="distant", secret="s" * 31, domaine="insta.exemple.fr")
+    assert capture.value.code == "auth.non_configuree"
+    with pytest.raises(ErreurOperation) as capture:
+        ConfigurationApi(mode="distant", secret="s" * 32, domaine="pas un domaine")
+    assert capture.value.code == "parametres.invalides"
+    configuration = ConfigurationApi(
+        mode="distant", secret="s" * 32, domaine="insta.exemple.fr"
+    )
+    assert "s" * 32 not in repr(configuration)
 
 
 # ---------------------------------------------------------------------------
@@ -341,11 +353,30 @@ def test_le_demarrage_refuse_une_configuration_dangereuse() -> None:
 
     with pytest.raises(ErreurOperation) as capture:
         ConfigurationApi.depuis_parametres(parametres(api_mode="distant"))
-    assert capture.value.code == "non_ecrit"
-    for hote in ("0.0.0.0", "192.168.1.20", "site.example"):
-        with pytest.raises(ErreurOperation) as capture:
-            ConfigurationApi.depuis_parametres(parametres(api_hote=hote))
-        assert capture.value.code == "parametres.invalides"
+    assert capture.value.code == "parametres.invalides"  # pas de domaine
+    with pytest.raises(ErreurOperation) as capture:
+        ConfigurationApi.depuis_parametres(
+            parametres(api_mode="distant", api_domaine="insta.exemple.fr")
+        )
+    assert capture.value.code == "auth.non_configuree"  # pas de secret
+    for mode in ("local", "distant"):
+        for hote in ("0.0.0.0", "192.168.1.20", "site.example"):
+            with pytest.raises(ErreurOperation) as capture:
+                ConfigurationApi.depuis_parametres(
+                    parametres(
+                        api_hote=hote,
+                        api_mode=mode,
+                        api_domaine="insta.exemple.fr",
+                        api_jwt_secret="s" * 40,
+                    )
+                )
+            assert capture.value.code == "parametres.invalides"
+    distante = ConfigurationApi.depuis_parametres(
+        parametres(api_mode="distant", api_domaine="Insta.Exemple.fr", api_jwt_secret="s" * 40)
+    )
+    assert distante.domaine == distante.rp_id == "insta.exemple.fr"
+    assert distante.origines_webauthn == ("https://insta.exemple.fr",)
+    assert "insta.exemple.fr" in distante.hotes
     for hote in ("127.0.0.1", "::1", "localhost", "127.0.0.2"):
         configuration = ConfigurationApi.depuis_parametres(parametres(api_hote=hote))
         assert configuration.mode == "local"
@@ -360,14 +391,15 @@ def test_version_exigee() -> None:
         version_exigee(None, a_blanc=False)
 
 
-def test_la_commande_servir_refuse_le_mode_distant(
-    monkeypatch: pytest.MonkeyPatch, contexte: Contexte
-) -> None:
+def test_la_commande_servir_refuse_un_serveur_distant_sans_admin(contexte: Contexte) -> None:
     contexte.parametres.api_mode = "distant"
-    monkeypatch.setattr(cli, "FABRIQUE_CONTEXTE", lambda: contexte)
-    resultat = CliRunner().invoke(cli.application, ["api", "servir"])
+    contexte.parametres.api_domaine = "insta.exemple.fr"
+    contexte.parametres.api_jwt_secret = SecretStr("s" * 40)
+    resultat = CliRunner().invoke(cli.application, ["api", "servir"], obj=lambda: contexte)
     reponse = json.loads(resultat.stdout.strip().splitlines()[-1])
-    assert resultat.exit_code == 1 and reponse["erreurs"][0]["code"] == "non_ecrit"
+    assert resultat.exit_code == 1
+    assert reponse["erreurs"][0]["code"] == "parametres.invalides"
+    assert "admin" in reponse["erreurs"][0]["message"]
 
 
 def test_les_codes_de_l_api_ont_un_statut() -> None:
@@ -461,3 +493,25 @@ def test_l_etag_donne_toujours_la_version_reelle_du_fichier(client: TestClient) 
 
     ecrite = client.patch("/regles", json=lot, headers={"If-Match": version})
     assert ecrite.headers["etag"] == f'"{ecrite.json()["donnees"]["version"]}"' != version
+
+
+def test_affectations(client: TestClient) -> None:
+    assert client.get("/affectations").json()["donnees"] == []
+    corps = {"telephone": "ph_1", "pseudo": "@Ava.Test", "debut": "2026-11-13"}
+    placee = client.put("/affectations/c1", json=corps)
+    assert placee.status_code == 200
+    assert placee.json()["donnees"] == {
+        "compte": "c1",
+        "telephone": "ph_1",
+        "pseudo": "ava.test",
+        "fuseau": "Europe/Paris",
+        "debut": "2026-11-13",
+        "niche": None,
+    }
+    deja = client.put("/affectations/c1", json=corps)
+    assert deja.status_code == 409
+    assert deja.json()["erreurs"][0]["code"] == "affectation.existante"
+    fautive = client.put("/affectations/c2", json={**corps, "pseudo": "x", "fuseau": "Mars/X"})
+    assert fautive.status_code == 422
+    assert client.delete("/affectations/c1").status_code == 200
+    assert client.delete("/affectations/c1").status_code == 404

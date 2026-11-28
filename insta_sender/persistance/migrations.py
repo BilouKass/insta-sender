@@ -76,6 +76,13 @@ MIGRATIONS: list[tuple[int, str]] = [
         );
         """,
     ),
+    (
+        2,
+        """
+        -- 2026-11-12 : le style de la main du compte, persiste comme le profil.
+        ALTER TABLE compte ADD COLUMN style_geste TEXT;  -- JSON, NULL avant la 1re session
+        """,
+    ),
 ]
 
 

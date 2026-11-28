@@ -28,6 +28,8 @@ from insta_sender.scenario.placement_publications import PublicationAConsulter
 from insta_sender.scenario.schema import ReglesWarmup
 
 JOURS_HISTORIQUE_MINUTES = 14
+JOURS_RECHERCHES = 30
+"""Au-dela, un terme tape sort de l'historique des recherches du compte."""
 """Budgets conserves : assez pour toute fenetre de non-repetition raisonnable."""
 
 
@@ -116,6 +118,27 @@ class EtatCompte:
     historique_repartition_follows: list[list[float]] = field(default_factory=list)
     """Part des abonnements par creneau, un vecteur par jour qui en a eu, pour la
     contrainte `repartition_follows_par_creneau`."""
+    style_geste: dict[str, Any] | None = None
+    """Le style de la main du compte, sous la forme de `StyleMoteur.vers_dict` : tire une
+    fois depuis la graine a la premiere session reelle, puis persiste comme le profil,
+    pour qu'un changement de `gestes_humains.yaml` ne change pas la main de toute la
+    flotte le meme jour. None tant que le compte n'a pas joue de session reelle."""
+    recherches_recentes: dict[str, str] = field(default_factory=dict)
+    """Le dernier jour (ISO) ou chaque terme de la niche a ete tape dans la recherche :
+    un terme ne revient pas avant `delai_reprise_jours` (2026-11-14)."""
+
+    def noter_recherches(self, termes: list[str], jour: date) -> None:
+        """Retient les termes tapes ce jour-la, en oubliant ceux d'il y a plus d'un mois."""
+        for terme in termes:
+            self.recherches_recentes[terme] = jour.isoformat()
+        limite = date.fromordinal(jour.toordinal() - JOURS_RECHERCHES).isoformat()
+        for terme in [t for t, d in self.recherches_recentes.items() if d < limite]:
+            del self.recherches_recentes[terme]
+
+    def termes_recents(self, jour: date, delai_jours: int) -> frozenset[str]:
+        """Les termes tapes depuis moins de `delai_jours` jours avant `jour`."""
+        limite = date.fromordinal(jour.toordinal() - delai_jours).isoformat()
+        return frozenset(t for t, d in self.recherches_recentes.items() if d > limite)
 
     def noter_budget(self, minutes: float, sessions: int | None = None) -> None:
         """Retient le budget du jour et son nombre de sessions, en oubliant les plus anciens."""
@@ -153,6 +176,8 @@ class EtatCompte:
             "historique_repartition_follows": [
                 list(parts) for parts in self.historique_repartition_follows
             ],
+            "style_geste": dict(self.style_geste) if self.style_geste is not None else None,
+            "recherches_recentes": dict(self.recherches_recentes),
         }
 
     @classmethod
@@ -190,6 +215,12 @@ class EtatCompte:
                 [float(part) for part in parts]
                 for parts in donnees.get("historique_repartition_follows", [])
             ],
+            # Absent des etats enregistres avant le 2026-11-12.
+            style_geste=donnees.get("style_geste"),
+            # Absent des etats enregistres avant le 2026-11-14.
+            recherches_recentes={
+                str(t): str(d) for t, d in (donnees.get("recherches_recentes") or {}).items()
+            },
         )
 
 

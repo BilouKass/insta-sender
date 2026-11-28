@@ -11,7 +11,6 @@ import re
 from pathlib import Path
 
 import pytest
-from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
 
 from insta_sender.configuration.parametres import Parametres
@@ -21,6 +20,7 @@ from insta_sender.interface.api import (
     ConfigurationApi,
     creer_application,
     preparer_bac_a_sable,
+    routes_servies,
 )
 from insta_sender.interface.operations import ErreurOperation, construire_contexte
 from insta_sender.scenario.edition import lire_fichier
@@ -40,14 +40,11 @@ def parametres(tmp_path: Path, chemin_regles: Path) -> Parametres:
 def test_les_routes_appelees_par_la_page_existent() -> None:
     application = creer_application(construire_contexte, ConfigurationApi())
     application.state.registre.fermer()
-    routes = {
-        f"{methode} {route.path}"
-        for route in application.routes
-        if isinstance(route, APIRoute)
-        for methode in route.methods
-    }
-    appels = set(re.findall(r'api\(\s*"(GET|POST|PUT|PATCH)",\s*"([^"]+)"', SCRIPT))
-    assert len(appels) >= 12
+    application.state.telephones.fermer()
+    routes = routes_servies(application)
+    appels = set(re.findall(r'api\(\s*"(GET|POST|PUT|PATCH|DELETE)",\s*"([^"]+)"', SCRIPT))
+    assert len(appels) >= 17
+    assert ("DELETE", "/appareils/{identifiant}/session") in appels
     inconnus = sorted(f"{m} {c}" for m, c in appels if f"{m} {c}" not in routes)
     assert not inconnus, f"routes appelees par demo.js et absentes de l'API : {inconnus}"
 

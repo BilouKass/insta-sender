@@ -49,11 +49,19 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Any
 
+from insta_sender.action.executant import (
+    DemandeAction,
+    Executant,
+    IssueAction,
+    SessionInterrompue,
+)
+from insta_sender.action.simule import ExecutantSimule
 from insta_sender.comportement.aleatoire import Aleatoire
 from insta_sender.comportement.contraintes import tirer_sous_contrainte
 from insta_sender.compte.etat import HistoriqueQuotas
-from insta_sender.perception.perception import Perception
+from insta_sender.perception.perception import CaracteristiquesContenu, Perception
 from insta_sender.scenario.modeles import ModeleBase, Reference, decaler_logit, expression
+from insta_sender.scenario.niches import RechercheNiche, TermeTire, TypeTerme, tirer_terme
 from insta_sender.scenario.personnalite import AjustementsJour
 from insta_sender.scenario.placement_publications import (
     ConsultationPrevue,
@@ -101,6 +109,25 @@ class Issue(StrEnum):
     SANS_SOURCE = "aucune source disponible"
     NON_EMISE = "prevue mais non emise"
     RIEN_A_CONSULTER = "rien a consulter"
+    ECHOUEE = "echouee"
+    """L'executant a tente l'action, elle n'a pas eu lieu : ni quota ni effet."""
+    INCERTAINE = "effet incertain"
+    """Partie sans preuve d'effet : comptee comme faite pour les quotas et les effets."""
+    INTERROMPUE = "session interrompue"
+    """L'executant a arrete la session ; ce qui restait est journalise non emis."""
+    ACTIVITE_COUPEE = "activite coupee"
+    """Une action de l'entree a echoue : on n'est pas sur l'ecran de l'activite, son
+    corps et sa sortie ne sont pas joues. Le detail nomme l'action echouee."""
+
+
+ISSUES_ENVOYEES = frozenset({Issue.FAITE, Issue.ECHOUEE, Issue.INCERTAINE})
+"""Les issues d'une action envoyee au telephone : elle prend du temps et se paie."""
+
+_ISSUE_DE: dict[IssueAction, Issue] = {
+    IssueAction.FAITE: Issue.FAITE,
+    IssueAction.ECHOUEE: Issue.ECHOUEE,
+    IssueAction.INCERTAINE: Issue.INCERTAINE,
+}
 
 
 ACTIVITE_PUBLICATION = "publication"
@@ -294,18 +321,22 @@ class PerceptionSimulee:
     que la premiere sonde aura mesure le reel.
     """
 
-    def __init__(self, part_niche: float = 0.35) -> None:
+    def __init__(self, alea: Aleatoire, part_niche: float = 0.35) -> None:
+        self.alea = alea
+        """Le flux de la perception, `derive("perception")` de la session."""
         self.part_niche = part_niche
 
-    def nouveau_contenu(self, alea: Aleatoire, orientation: str | None) -> dict[str, Any]:
+    def nouveau_contenu(self, orientation: str | None) -> CaracteristiquesContenu:
         """Tire les caracteristiques observables du contenu affiche."""
         part = self.part_niche if orientation == "niche_modele" else self.part_niche * 0.4
-        return {
-            "contenu_dans_niche": alea.bernoulli(part),
-            "engagement_visible_eleve": alea.bernoulli(0.18),
-            "story_de_femme": alea.bernoulli(0.55),
-            "deja_abonne": alea.bernoulli(0.06),
-        }
+        # L'ordre des tirages est celui du modele d'origine : ne pas le changer,
+        # l'empreinte du simulateur en depend.
+        return CaracteristiquesContenu(
+            contenu_dans_niche=self.alea.bernoulli(part),
+            engagement_visible_eleve=self.alea.bernoulli(0.18),
+            story_de_femme=self.alea.bernoulli(0.55),
+            deja_abonne=self.alea.bernoulli(0.06),
+        )
 
 
 class MoteurSession:
@@ -319,8 +350,14 @@ class MoteurSession:
         quotas: CompteurQuotas,
         ajustements: AjustementsJour | None = None,
         perception: Perception | None = None,
+        executant: Executant | None = None,
+        recherche: RechercheNiche | None = None,
     ) -> None:
         self.regles = regles
+        self.recherche = recherche
+        """Le vocabulaire de la niche du compte ; None : les recherches ne tapent rien."""
+        self.termes_cherches: list[str] = []
+        """Les termes vraiment tapes pendant la session, pour l'historique du compte."""
         self.jour = jour
         self.alea = alea
         self.quotas = quotas
@@ -328,7 +365,9 @@ class MoteurSession:
         self.vitesse = regles.gestes.categorie_vitesse.inclinee(
             self.ajustements.inclinaison_vitesse
         )
-        self.perception: Perception = perception or PerceptionSimulee()
+        self.perception: Perception = perception or PerceptionSimulee(alea.derive("perception"))
+        self.executant: Executant = executant or ExecutantSimule()
+        """Joue les actions et dit ce qui s'est passe ; simule par defaut."""
         self.contexte: dict[str, Any] = {
             "jour_protocole": jour.jour,
             "orientation": jour.orientation,
@@ -349,6 +388,9 @@ class MoteurSession:
         self.consultations_emises: list[ConsultationEmise] = []
         self.elements_non_emis: list[ElementPlace] = []
         """Ce qui etait prevu et n'est pas parti : a liberer, jamais perdu en silence."""
+        self._derniere_echouee = ""
+        """La derniere action que l'executant a rendue echouee, pour couper une entree."""
+        self._echecs = 0
 
     # -- fonctions exposees au mini-langage des gardes ----------------------
 
@@ -418,33 +460,37 @@ class MoteurSession:
         # des sessions plusieurs minutes avant l'heure, et des journees reellement
         # passees sous les quinze minutes du client. `max_activites` n'est plus
         # qu'un garde-fou contre une chaine d'activites qui ne consommerait rien.
-        for _ in range(plan.enchainement.max_activites):
-            if (
-                self._en_attente
-                and self._a_consomme
-                and self._minute >= self._echeance(self._en_attente[0])
-            ):
-                element = self._en_attente.pop(0)
-                if isinstance(element, PublicationPrevue):
-                    self._publier(element, element.rang in manquantes)
-                    publiees.update(p.rang for p in self.publications_emises)
-                else:
-                    self._consulter(element, publiees)
-            # Un element encore attendu garde la session ouverte : publier passe
-            # avant la duree prevue.
-            if self._minute >= self._fin and not self._en_attente:
-                break
-            # La memoire du retour arriere est celle de la SURFACE, pas de la
-            # session. En arrivant sur l'onglet Reels, le contenu precedent n'est
-            # pas un reel du dessus : c'est une photo du fil, ou rien du tout.
-            self.contexte["memoire_taille"] = 0
-            self.contexte["precedent_temps_visionnage_s"] = 0.0
-            self._executer_activite(self.regles.activites[courant], courant)
-            transitions = enchainement.transitions.get(courant)
-            if not transitions:
-                break
-            suivants = list(transitions)
-            courant = alea_plan.choisir(suivants, self._poids_activites(transitions))
+        try:
+            for _ in range(plan.enchainement.max_activites):
+                if (
+                    self._en_attente
+                    and self._a_consomme
+                    and self._minute >= self._echeance(self._en_attente[0])
+                ):
+                    element = self._en_attente.pop(0)
+                    if isinstance(element, PublicationPrevue):
+                        self._publier(element, element.rang in manquantes)
+                        publiees.update(p.rang for p in self.publications_emises)
+                    else:
+                        self._consulter(element, publiees)
+                # Un element encore attendu garde la session ouverte : publier passe
+                # avant la duree prevue.
+                if self._minute >= self._fin and not self._en_attente:
+                    break
+                # La memoire du retour arriere est celle de la SURFACE, pas de la
+                # session. En arrivant sur l'onglet Reels, le contenu precedent n'est
+                # pas un reel du dessus : c'est une photo du fil, ou rien du tout.
+                self.contexte["memoire_taille"] = 0
+                self.contexte["precedent_temps_visionnage_s"] = 0.0
+                self._executer_activite(self.regles.activites[courant], courant)
+                transitions = enchainement.transitions.get(courant)
+                if not transitions:
+                    break
+                suivants = list(transitions)
+                courant = alea_plan.choisir(suivants, self._poids_activites(transitions))
+        except SessionInterrompue as arret:
+            # Quelqu'un a pris la main, ou le canal a lache : on ne continue pas.
+            self._noter("session", Issue.INTERROMPUE, 0, str(arret))
 
         # Le garde-fou a coupe avant la fin : ce qui reste est journalise, et rendu
         # a l'appelant, qui libere les sources reservees.
@@ -484,9 +530,16 @@ class MoteurSession:
         if sans_source:
             self._noter(libelle_publication(prevue), Issue.SANS_SOURCE, 0, detail)
         else:
-            self._noter(libelle_publication(prevue), Issue.FAITE, 0, detail, prevue.duree_s)
-            self.publications_emises.append(prevue)
-            self._minute += prevue.duree_s / 60.0
+            libelle = libelle_publication(prevue)
+            resultat = self.executant.executer(DemandeAction(libelle, prevue.duree_s, detail))
+            issue = _ISSUE_DE[resultat.issue]
+            self._noter(libelle, issue, 0, detail, resultat.duree_s)
+            if issue is Issue.ECHOUEE:
+                # Rien n'a ete publie : la source reservee est rendue a l'appelant.
+                self.elements_non_emis.append(prevue)
+            else:
+                self.publications_emises.append(prevue)
+            self._minute += resultat.duree_s / 60.0
             self._apres_element(prevue.apres_min)
         self._activite = precedente
 
@@ -508,11 +561,17 @@ class MoteurSession:
             duree = prevue.ouverture_s + sum(d for _, d in gardees) + duree_reportees
             morceaux = [f"rang {rang}" for rang, _ in gardees]
             morceaux += [f"{r.type.value} du {r.date.isoformat()}" for r in prevue.reportees]
-            self._noter(LIBELLE_CONSULTATION, Issue.FAITE, 0, ", ".join(morceaux), duree)
-            self.consultations_emises.append(
-                ConsultationEmise(prevue, tuple(r for r, _ in gardees), prevue.reportees)
+            detail = ", ".join(morceaux)
+            resultat = self.executant.executer(
+                DemandeAction(LIBELLE_CONSULTATION, duree, detail)
             )
-            self._minute += duree / 60.0
+            issue = _ISSUE_DE[resultat.issue]
+            self._noter(LIBELLE_CONSULTATION, issue, 0, detail, resultat.duree_s)
+            if issue is not Issue.ECHOUEE:
+                self.consultations_emises.append(
+                    ConsultationEmise(prevue, tuple(r for r, _ in gardees), prevue.reportees)
+                )
+            self._minute += resultat.duree_s / 60.0
             self._apres_element(prevue.apres_min)
         self._activite = precedente
 
@@ -546,8 +605,18 @@ class MoteurSession:
 
     def _executer_activite(self, activite: Activite, nom: str, profondeur: int = 0) -> None:
         precedente, self._activite = self._activite, nom
+        # L'entree amene sur l'ecran de l'activite. Si l'executant dit qu'elle a
+        # echoue, on n'y est pas : le corps et la sortie se joueraient sur le mauvais
+        # ecran (s'abonner depuis un reel, revenir en arriere hors de l'onglet). On
+        # coupe l'activite, la session continue. Une issue incertaine ne coupe pas :
+        # elle compte comme faite. En simulation rien n'echoue, rien ne change.
+        echecs = self._echecs
         for noeud in activite.entree:
             self._executer(noeud, profondeur)
+            if self._echecs > echecs:
+                self._noter(nom, Issue.ACTIVITE_COUPEE, profondeur, self._derniere_echouee)
+                self._activite = precedente
+                return
         if activite.corps is not None:
             self._executer(activite.corps, profondeur)
         for noeud in activite.sortie:
@@ -676,39 +745,82 @@ class MoteurSession:
         # periodes distinctes, chacune avec sa propre duree et son propre geste.
         # Les agreger en un seul evenement effacerait justement l'irregularite
         # qu'on vient de produire.
+        # L'executant joue chaque repetition et dit ce qui s'est passe. Une action
+        # echouee ne consomme ni quota ni effet, et arrete ses repetitions ; une
+        # action incertaine compte comme faite : mieux vaut un like de moins qu'un
+        # like rejoue deux fois. Le temps reellement passe compte dans tous les cas.
         libelle = self._libelle(noeud)
+        durees: list[float] = []
+        echouee = False
         for rang, tirage in enumerate(tirages, start=1):
             detail = self._detail(noeud)
             if repetitions > 1:
                 detail = f"passe {rang}/{repetitions}" + (f", {detail}" if detail else "")
-            self._noter(
-                libelle,
-                Issue.FAITE,
-                profondeur,
-                detail,
-                tirage,
-                noeud.consomme_du_temps,
+            # Un terme de la niche, tire sur son propre flux : sans niche, rien ne
+            # change, ni la demande ni les autres tirages.
+            terme = self._tirer_terme() if noeud.terme_de_niche else None
+            if terme is not None:
+                detail = f"{terme.type} {terme.saisi}" + (f", {detail}" if detail else "")
+            prevue = tirage if noeud.consomme_du_temps else 0.0
+            resultat = self.executant.executer(
+                DemandeAction(
+                    noeud.action, prevue, detail, terme.saisi if terme is not None else None
+                )
             )
+            issue = _ISSUE_DE[resultat.issue]
+            if terme is not None and issue is not Issue.ECHOUEE:
+                self.termes_cherches.append(terme.terme)
             # `consomme_du_temps` ne gouverne QUE l'horloge. La valeur tiree reste
             # disponible pour le contexte, ce qui permet a une action de poser la
             # longueur d'un reel sans faire avancer le temps.
+            duree = resultat.duree_s if noeud.consomme_du_temps else tirage
+            self._noter(libelle, issue, profondeur, detail, duree, noeud.consomme_du_temps)
             if noeud.consomme_du_temps:
-                self._minute += tirage / 60.0
+                self._minute += duree / 60.0
+            if issue is Issue.ECHOUEE:
+                echouee = True
+                self._echecs += 1
+                self._derniere_echouee = noeud.action
+                break
+            durees.append(duree)
             for quota in noeud.quotas:
                 self.quotas.consommer(quota, self._minute)
 
-        # Le delai minimal est tire a chaque emission et court a partir de cet
-        # instant : l'ecart entre deux abonnements n'est jamais deux fois le meme.
-        if noeud.delai_depuis_precedent_min is not None:
-            loi = self._loi(noeud.delai_depuis_precedent_min)
-            delai = loi.tirer(self.alea.derive("delais"))
-            self.quotas.imposer_delai(noeud.action, self._minute, delai)
+        if not echouee:
+            # Le delai minimal est tire a chaque emission et court a partir de cet
+            # instant : l'ecart entre deux abonnements n'est jamais deux fois le meme.
+            if noeud.delai_depuis_precedent_min is not None:
+                loi = self._loi(noeud.delai_depuis_precedent_min)
+                delai = loi.tirer(self.alea.derive("delais"))
+                self.quotas.imposer_delai(noeud.action, self._minute, delai)
 
-        self._mettre_a_jour_contexte(noeud, sum(tirages))
+            self._mettre_a_jour_contexte(noeud, sum(durees))
 
         if noeud.pause_apres is not None:
             loi = self._loi(noeud.pause_apres)
-            self._minute += loi.tirer(alea_durees) / 60.0
+            self._minute += self.executant.attendre(loi.tirer(alea_durees)) / 60.0
+
+    def _tirer_terme(self) -> TermeTire | None:
+        """Un terme de la niche du compte, hors des recents et de ceux de la session.
+
+        Les comptes de reference attendent la capacite `rechercher_profil_connu`. Sans
+        niche, ou une niche absente du vocabulaire, rien n'est tire.
+        """
+        if self.recherche is None:
+            return None
+        types: list[TypeTerme] = ["hashtag", "mot_cle"]
+        if self.jour.autorise("rechercher_profil_connu"):
+            types.append("compte")
+        try:
+            return tirer_terme(
+                self.recherche.lexique,
+                self.recherche.niche,
+                self.alea.derive("recherche"),
+                self.recherche.exclus | set(self.termes_cherches),
+                types,
+            )
+        except KeyError:
+            return None
 
     def _mettre_a_jour_contexte(self, noeud: Noeud, duree: float) -> None:
         if noeud.variable_sortie:
@@ -734,9 +846,7 @@ class MoteurSession:
             # repartent de zero.
             self.contexte.update(_ETAT_PAR_CONTENU)
             self.contexte.update(
-                self.perception.nouveau_contenu(
-                    self.alea.derive("perception"), self.jour.orientation
-                )
+                self.perception.nouveau_contenu(self.jour.orientation).vers_contexte()
             )
 
     def _resoudre_probabilite(self, probabilite: Any) -> float:
@@ -784,7 +894,7 @@ class MoteurSession:
         duree: float = 0.0,
         temps_consomme: bool = True,
     ) -> None:
-        if issue is Issue.FAITE and temps_consomme and duree > 0:
+        if issue in ISSUES_ENVOYEES and temps_consomme and duree > 0:
             self._a_consomme = self._activite not in _ACTIVITES_INTERCALEES
         self.journal.append(
             Evenement(

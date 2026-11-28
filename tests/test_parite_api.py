@@ -13,11 +13,21 @@ from pathlib import Path
 from typing import Any
 
 import typer.main
-from fastapi.routing import APIRoute
 
 from insta_sender.interface import cli
-from insta_sender.interface.api import ConfigurationApi, creer_application, schema_openapi
-from insta_sender.interface.operations import STATUT_HTTP, construire_contexte
+from insta_sender.interface.api import (
+    ConfigurationApi,
+    creer_application,
+    routes_servies,
+    schema_openapi,
+)
+from insta_sender.interface.operations import (
+    STATUT_HTTP,
+    DemandeSimulation,
+    construire_contexte,
+)
+from insta_sender.interface.routes.droits import DROITS, PUBLIQUES
+from insta_sender.interface.routes.simulations import CorpsSimulation
 
 DOCUMENTATION = Path(__file__).resolve().parent.parent / "documentation" / "conception"
 
@@ -34,17 +44,54 @@ CORRESPONDANCES: dict[str, str] = {
     "compte etat": "GET /comptes/{identifiant}",
     "parametres lire": "GET /parametres",
     "parametres modifier": "PATCH /parametres",
+    "appareil lister": "GET /appareils",
+    "appareil etat": "GET /appareils/{identifiant}",
+    "appareil capture": "GET /appareils/{identifiant}/capture",
+    "appareil action": "POST /appareils/{identifiant}/actions",
+    "affectation lister": "GET /affectations",
+    "affectation ajouter": "PUT /affectations/{compte}",
+    "affectation retirer": "DELETE /affectations/{compte}",
+    # Mode distant, 2026-11-15.
+    "utilisateur lister": "GET /utilisateurs",
+    "utilisateur ajouter": "PUT /utilisateurs/{nom}",
+    "utilisateur retirer": "DELETE /utilisateurs/{nom}",
+    "utilisateur cle": "POST /utilisateurs/{nom}/cles",
+    "utilisateur inviter": "POST /utilisateurs/{nom}/invitation",
+    "utilisateur reinitialiser": "POST /utilisateurs/{nom}/reinitialisation",
+    "audit": "GET /audit",
+    # Lance en fond par le serveur, sans fin (W4, 2026-11-15).
+    "organiser": "POST /organisateur/{telephone}",
 }
 """Chaque commande et la route qui fait la meme chose."""
 
 COMMANDES_SANS_ROUTE = {
     "api servir": "lance le serveur lui-meme",
     "api schema": "ecrit ce que le serveur sert deja a /openapi.json",
+    "connexion": "le client de POST /auth/defi et POST /auth/jeton : il signe le defi sur "
+    "la machine de la personne (2026-11-15)",
 }
 ROUTES_SANS_COMMANDE = {
     "GET /etat": "decrit le serveur lance, que la ligne de commande n'est pas",
     "GET /simulations": "les travaux de fond n'existent que dans un serveur lance",
     "GET /simulations/{identifiant}": "idem ; `insta simuler` rend son rapport directement",
+    "GET /appareils/{identifiant}/flux": "un flux video n'a pas de sens en ligne de commande ; "
+    "`insta appareil capture` en prend une image",
+    "POST /appareils/{identifiant}/session": "`insta appareil action` prend la main et la rend "
+    "le temps d'une action ; une session qui dure n'existe que dans un serveur lance",
+    "DELETE /appareils/{identifiant}/session": "idem",
+    # Mode distant, 2026-11-15 : la connexion n'a de sens que face a un serveur.
+    "GET /sante": "la sonde d'un serveur lance",
+    "GET /moi": "qui est connecte au serveur ; `insta connexion` le rend a la connexion",
+    "POST /auth/defi": "`insta connexion` l'appelle",
+    "POST /auth/jeton": "`insta connexion` l'appelle",
+    "POST /auth/passkey/options": "les passkeys sont celles du navigateur, pas de la CLI",
+    "POST /auth/passkey/jeton": "idem",
+    "POST /auth/invitation/options": "l'inscription d'une passkey se fait dans le navigateur ; "
+    "`insta utilisateur inviter` cree le lien",
+    "POST /auth/invitation/inscription": "idem",
+    "POST /auth/ticket": "le ticket sert a une balise <img> du site",
+    "GET /organisateur": "l'etat des organisateurs que le serveur a lances",
+    "DELETE /organisateur/{telephone}": "en ligne de commande : Ctrl+C, ou systemctl stop",
 }
 
 
@@ -67,12 +114,7 @@ def _commandes() -> set[str]:
 def _routes() -> set[str]:
     application = creer_application(construire_contexte, ConfigurationApi())
     application.state.registre.fermer()
-    return {
-        f"{methode} {route.path}"
-        for route in application.routes
-        if isinstance(route, APIRoute)
-        for methode in route.methods
-    }
+    return routes_servies(application)
 
 
 def test_chaque_commande_a_sa_route_et_chaque_route_sa_commande() -> None:
@@ -87,6 +129,25 @@ def test_les_correspondances_ne_nomment_rien_qui_n_existe_plus() -> None:
     commandes, routes = _commandes(), _routes()
     assert set(CORRESPONDANCES) | set(COMMANDES_SANS_ROUTE) <= commandes
     assert set(CORRESPONDANCES.values()) | set(ROUTES_SANS_COMMANDE) <= routes
+
+
+def test_chaque_route_a_son_droit_en_mode_distant() -> None:
+    """Une route absente de la table exigerait `admin` : on veut que ce soit voulu."""
+    routes = _routes()
+    sans_droit = routes - set(DROITS) - PUBLIQUES
+    assert not sans_droit, f"routes sans droit dans routes/droits.py : {sorted(sans_droit)}"
+    assert set(DROITS) | PUBLIQUES <= routes, "droits de routes qui n'existent plus"
+    assert not set(DROITS) & PUBLIQUES
+
+
+def test_la_commande_et_la_route_simulent_avec_les_memes_defauts() -> None:
+    """`insta simuler` et `POST /simulations` lisent leurs defauts dans le meme modele."""
+    modele = {nom: champ.default for nom, champ in DemandeSimulation.model_fields.items()}
+    route = {nom: champ.default for nom, champ in CorpsSimulation.model_fields.items()}
+    commande = typer.main.get_command(cli.application).commands["simuler"]  # type: ignore[attr-defined]
+    options = {p.name: p.default for p in commande.params if p.name in modele}
+    assert modele == route == options
+    assert modele["jours"] == "0-11" and modele["debut"] == "2026-09-12"
 
 
 def test_la_documentation_nomme_chaque_route_et_chaque_code() -> None:

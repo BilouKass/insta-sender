@@ -1233,10 +1233,11 @@ compté dans le budget du jour.
    est écrit depuis le 2026-09-21, en JSON : bibliothèque de sources, registre de dérivation,
    moulinette simulée, choix de la source, `PublicateurSimule`, et le placement des publications dans
    `scenario/placement_publications.py`.
-10. `client_iremotech.py`, `appareil_iremotech.py`, `flux_images.py`, `canal_controle.py` : c'est la
-    sonde de V0, écrite comme du code du projet et non comme un script jetable.
-11. `trajectoire.py`, `pilote_rest.py`, `pilote_rejeu.py`, puis `pilote_websocket.py` une fois la
-    sonde passée.
+10. Le paquet `transport` : c'est la sonde de V0, écrite comme du code du projet et non comme un
+    script jetable. Écrit pour ALI Remote (décision Q1 du 2026-11-10) : contrats communs, rejeu, et
+    `transport/aliremote/` (`client.py`, `traduction.py`, `appareil.py`, `flux.py`, `live.py`).
+11. Le paquet `geste`, écrit : `trajectoire.py`, `reduction.py`, et `pilotes.py` avec le pilote REST,
+    le pilote temps réel et le pilote de rejeu.
 12. `capteur_image.py`, `lecteur_texte.py`, `catalogue`, `classificateur_ecran.py`.
 13. Les actions réelles, en commençant par la navigation, puis la publication : envoi du média par
     ticket, post avec musique et légende, stories et leur épinglage à la une, reel, carrousel,

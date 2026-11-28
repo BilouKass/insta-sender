@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import Protocol
 
 from insta_sender.compte.etat import EtatCompte, nouvel_etat
+from insta_sender.configuration.fichiers import ErreurPersistance, ecrire_atomiquement
 from insta_sender.scenario.schema import ReglesWarmup
 
 
@@ -62,16 +63,15 @@ class DepotFichiers:
         chemin = self._chemin(identifiant)
         if not chemin.exists():
             return None
-        return EtatCompte.depuis_dict(json.loads(chemin.read_text(encoding="utf-8")))
+        try:
+            return EtatCompte.depuis_dict(json.loads(chemin.read_text(encoding="utf-8")))
+        except (ValueError, KeyError, TypeError, AttributeError) as erreur:
+            raise ErreurPersistance(chemin, erreur) from erreur
 
     def enregistrer(self, etat: EtatCompte) -> None:
         """Ecrit l'etat du compte, atomiquement."""
         chemin = self._chemin(etat.identifiant)
-        temporaire = chemin.with_suffix(".json.tmp")
-        temporaire.write_text(
-            json.dumps(etat.vers_dict(), ensure_ascii=False, indent=2), encoding="utf-8"
-        )
-        temporaire.replace(chemin)
+        ecrire_atomiquement(chemin, json.dumps(etat.vers_dict(), ensure_ascii=False, indent=2))
 
     def identifiants(self) -> list[str]:
         """Les comptes enregistres, tries par nom."""

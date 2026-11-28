@@ -45,6 +45,7 @@ from insta_sender.simulation.variabilite import (
     bilan,
     identification,
     jours_semaine,
+    mesurer_partage_telephone,
     metriques_compte,
 )
 
@@ -129,6 +130,13 @@ def principal() -> None:
         default=min(8, os.cpu_count() or 1),
         help="comptes simules en parallele ; par defaut, 8 au plus selon les coeurs",
     )
+    analyseur.add_argument(
+        "--comptes-par-telephone",
+        type=int,
+        default=0,
+        help="repartit la flotte sur des iPhones de K comptes et mesure ce que le partage"
+        " change aux horaires (synchronie, ICC, decalages, abandons) ; 0 : rien",
+    )
     arguments = analyseur.parse_args()
 
     jours: range = arguments.jours
@@ -154,6 +162,55 @@ def principal() -> None:
         f"Flotte : {len(identifiants)} comptes, jours {jours.start} a {jours.stop - 1},"
         f" profil {arguments.profil or 'aucun'}",
         au_week_end / len(identifiants),
+    )
+    if arguments.comptes_par_telephone > 0:
+        afficher_partage(regles, identifiants, jours, debut, arguments.comptes_par_telephone)
+
+
+def afficher_partage(
+    regles: ReglesWarmup,
+    identifiants: list[str],
+    jours: range,
+    debut: date,
+    par_telephone: int,
+) -> None:
+    """Repartit les comptes sur des iPhones et imprime ce que le partage change."""
+    telephones = [
+        identifiants[rang : rang + par_telephone]
+        for rang in range(0, len(identifiants), par_telephone)
+    ]
+    telephones = [comptes for comptes in telephones if len(comptes) >= 2]
+    print(
+        f"\nPartage d'un iPhone : {len(telephones)} telephones de {par_telephone} comptes"
+        " (heure de la 1re session, tiree puis jouee)"
+    )
+    print(
+        f"{'':<4}{'sync tiree':>11}{'jouee':>8}{'ICC tiree':>11}{'jouee':>8}"
+        f"{'decalees':>10}{'decalage':>10}{'abandons':>10}"
+    )
+    bilans = [
+        mesurer_partage_telephone(regles, comptes, jours, debut) for comptes in telephones
+    ]
+    for rang, b in enumerate(bilans):
+        print(
+            f"{rang:<4}{b.synchronie_tiree:>11.3f}{b.synchronie_jouee:>8.3f}"
+            f"{b.icc_tiree:>11.3f}{b.icc_jouee:>8.3f}{b.part_decalees:>10.1%}"
+            f"{b.decalage_moyen_min:>8.1f} m{b.part_abandonnees:>10.1%}"
+        )
+    print(
+        f"{'moy':<4}"
+        f"{np.mean([b.synchronie_tiree for b in bilans]):>11.3f}"
+        f"{np.mean([b.synchronie_jouee for b in bilans]):>8.3f}"
+        f"{np.mean([b.icc_tiree for b in bilans]):>11.3f}"
+        f"{np.mean([b.icc_jouee for b in bilans]):>8.3f}"
+        f"{np.mean([b.part_decalees for b in bilans]):>10.1%}"
+        f"{np.mean([b.decalage_moyen_min for b in bilans]):>8.1f} m"
+        f"{np.mean([b.part_abandonnees for b in bilans]):>10.1%}"
+    )
+    print(
+        "Repere : la synchronie et l'ICC joues doivent rester ceux tires ; l'ICC d'un"
+        " seul telephone est bruite (peu de comptes), leur moyenne rejoint celui de la"
+        " flotte."
     )
 
 

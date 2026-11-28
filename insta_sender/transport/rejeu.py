@@ -18,7 +18,7 @@ from pathlib import Path
 from insta_sender.transport.appareil import Plateforme
 from insta_sender.transport.capacites import CapacitesAppareil
 from insta_sender.transport.consommation import Consommation, ModeleCout, Poste
-from insta_sender.transport.erreurs import AppareilInconnu
+from insta_sender.transport.erreurs import AppareilInconnu, DiffusionCoupee
 from insta_sender.transport.modeles import (
     Accuse,
     Capture,
@@ -37,11 +37,17 @@ class FluxRejeu:
         self._appareil = appareil
         self._ouvert_le: float | None = None
         self._trames = 0
+        self._coupe = False
 
     def ouvrir(self) -> None:
         """Note l'heure d'ouverture, pour decompter les minutes de flux."""
         if self._ouvert_le is None:
             self._ouvert_le = self._appareil.horloge()
+            self._coupe = False
+
+    def couper(self) -> None:
+        """Simule un flux tombe sans retour, comme un WebSocket qui ne se reconnecte pas."""
+        self._coupe = True
 
     def fermer(self) -> None:
         """Decompte les minutes entamees, comme ALI le fait minute par minute."""
@@ -52,9 +58,11 @@ class FluxRejeu:
         self._ouvert_le = None
 
     def derniere_trame(self) -> Capture | None:
-        """La capture courante, ou None si le flux n'est pas ouvert."""
+        """La capture courante, None si le flux est ferme, `DiffusionCoupee` s'il est coupe."""
         if self._ouvert_le is None:
             return None
+        if self._coupe:
+            raise DiffusionCoupee(f"flux de {self._appareil.identifiant} coupe")
         self._trames += 1
         self._appareil.debiter(Poste.TRAME)
         return self._appareil.image_courante()
@@ -92,12 +100,15 @@ class AppareilRejeu:
         modele_cout: ModeleCout,
         images: Sequence[bytes] = (),
         horloge: Callable[[], float] = time.monotonic,
+        peintre: Callable[[AppareilRejeu], bytes] | None = None,
     ) -> None:
         self._identifiant = identifiant
         self._capacites = capacites
         self.modele_cout = modele_cout
         self.images = list(images)
         self.horloge = horloge
+        self.peintre = peintre
+        """Dessine l'ecran quand aucune capture n'est enregistree : la demonstration."""
         self.etiquette: str | None = None
         self.primitives: list[Primitive] = []
         self.medias: list[MediaEnvoye] = []
@@ -126,6 +137,8 @@ class AppareilRejeu:
         if self.images:
             donnees = self.images[self._image % len(self.images)]
             self._image += 1
+        elif self.peintre is not None:
+            donnees = self.peintre(self)
         return Capture(
             donnees, self._capacites.largeur, self._capacites.hauteur, self.horloge()
         )
@@ -213,16 +226,60 @@ def plateforme_rejeu(
     modele_cout: ModeleCout,
     nombre: int = 1,
     images: Sequence[bytes] = (),
+    dessin: bool = False,
 ) -> PlateformeRejeu:
-    """Une plateforme de `nombre` appareils identiques, nommes `rejeu-01`, `rejeu-02`..."""
+    """Une plateforme de `nombre` appareils identiques, nommes `rejeu-01`, `rejeu-02`...
+
+    `dessin` leur fait peindre un ecran synthetique, pour la page de demonstration.
+    """
+    peintre = peindre_ecran if dessin else None
     appareils = [
-        AppareilRejeu(f"rejeu-{i:02d}", capacites, modele_cout, images)
+        AppareilRejeu(f"rejeu-{i:02d}", capacites, modele_cout, images, peintre=peintre)
         for i in range(1, nombre + 1)
     ]
     return PlateformeRejeu(appareils, modele_cout)
 
 
-def depuis_options(imiter: str = "iremotech", appareils: int = 1) -> Plateforme:
+def peindre_ecran(appareil: AppareilRejeu) -> bytes:
+    """Un ecran synthetique en JPEG : l'heure, les dernieres primitives, le dernier tap.
+
+    Sert a voir le flux et le controle du site bouger sans telephone. Rend des
+    octets vides si Pillow, de l'extra `appareil`, n'est pas installe.
+    """
+    try:
+        from io import BytesIO
+
+        from PIL import Image, ImageDraw
+    except ImportError:
+        return b""
+    largeur, hauteur = appareil.capacites.largeur, appareil.capacites.hauteur
+    image = Image.new("RGB", (largeur, hauteur), (24, 29, 38))
+    dessin = ImageDraw.Draw(image)
+    pas = max(40, largeur // 8)
+    for x in range(0, largeur, pas):
+        dessin.line([(x, 0), (x, hauteur)], fill=(36, 43, 56))
+    for y in range(0, hauteur, pas):
+        dessin.line([(0, y), (largeur, y)], fill=(36, 43, 56))
+    dessin.text((24, 24), f"rejeu {appareil.identifiant}", fill=(229, 233, 240))
+    dessin.text((24, 48), time.strftime("%H:%M:%S"), fill=(152, 162, 179))
+    for rang, primitive in enumerate(reversed(appareil.primitives[-8:])):
+        dessin.text((24, 96 + 22 * rang), repr(primitive)[:70], fill=(141, 179, 245))
+    for primitive in reversed(appareil.primitives):
+        point = getattr(primitive, "x", None), getattr(primitive, "y", None)
+        if point[0] is not None and point[1] is not None:
+            x, y = int(point[0]), int(point[1])
+            dessin.ellipse(
+                [(x - 19, y - 19), (x + 19, y + 19)], outline=(240, 179, 92), width=4
+            )
+            break
+    sortie = BytesIO()
+    image.save(sortie, format="JPEG", quality=70)
+    return sortie.getvalue()
+
+
+def depuis_options(
+    imiter: str = "iremotech", appareils: int = 1, dessin: bool = False
+) -> Plateforme:
     """Le point d'entree de la fabrique : un rejeu au profil d'une plateforme reelle."""
     from insta_sender.transport import profils
 
@@ -233,4 +290,4 @@ def depuis_options(imiter: str = "iremotech", appareils: int = 1) -> Plateforme:
     if imiter not in profils_connus:
         raise ValueError(f"profil inconnu {imiter!r}, attendu {sorted(profils_connus)}")
     capacites, cout = profils_connus[imiter]
-    return plateforme_rejeu(capacites, cout, appareils)
+    return plateforme_rejeu(capacites, cout, appareils, dessin=dessin)

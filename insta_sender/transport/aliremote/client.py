@@ -4,7 +4,13 @@ Tout appel passe par `ClientAli.requete`. Il pose la cle en en-tete (jamais dans
 l'adresse, qui finit dans les journaux), traduit chaque document RFC 7807 vers
 une erreur de `transport.erreurs`, et ne reprend lui-meme que deux cas que l'API
 designe comme sans effet : `rate_limited` et `kernel_timeout` (« rien n'a ete
-envoye au telephone »), une seule fois, apres le `Retry-After` annonce.
+envoye au telephone »), une seule fois, apres le `Retry-After` annonce s'il ne
+depasse pas une minute.
+
+Une coupure reseau (aucune reponse) n'est reprise qu'une fois, et seulement sur
+une lecture ou un appel idempotent, avec la meme `Idempotency-Key` : l'API rend
+alors la premiere reponse sans toucher deux fois le telephone. Sinon elle remonte
+en `PlateformeInjoignable` avec `effet_incertain`. Seul un 2xx est un succes.
 
 `device_not_provisioned_for_action` n'est jamais repris ici : l'API demande une
 seule nouvelle tentative une minute plus tard, et c'est une decision de
@@ -20,6 +26,7 @@ from collections.abc import Callable
 from typing import Any
 
 import httpx
+import structlog
 
 from insta_sender.transport.erreurs import (
     AccesRefuse,
@@ -30,6 +37,7 @@ from insta_sender.transport.erreurs import (
     ErreurPlateforme,
     ForfaitEpuise,
     LimiteDebit,
+    PlateformeInjoignable,
     PrimitiveNonSupportee,
 )
 
@@ -59,9 +67,21 @@ ERREURS: dict[str, type[ErreurPlateforme]] = {
 REPRISES_SURES = {"rate_limited", "kernel_timeout"}
 """Les refus dont l'API garantit qu'ils n'ont rien fait au telephone."""
 
+DELAI_REPRISE_MAX_S = 60.0
+"""Au-dela, un `Retry-After` remonte a l'appelant au lieu de bloquer le fil."""
 
-def traduire_probleme(reponse: httpx.Response) -> ErreurPlateforme:
-    """Le document RFC 7807 d'une reponse en echec, vers notre erreur."""
+_journal = structlog.get_logger(sous_systeme="transport.aliremote")
+
+
+def traduire_probleme(
+    reponse: httpx.Response, *, effet_incertain: bool = False
+) -> ErreurPlateforme:
+    """Le document RFC 7807 d'une reponse en echec, vers notre erreur.
+
+    Un code absent de `ERREURS` reste la racine `ErreurPlateforme`, sauf sur une
+    erreur serveur (5xx) : la plateforme n'a pas su repondre, c'est une
+    `PlateformeInjoignable`, avec `effet_incertain` si la requete modifiait.
+    """
     try:
         corps = reponse.json()
     except ValueError:
@@ -77,6 +97,14 @@ def traduire_probleme(reponse: httpx.Response) -> ErreurPlateforme:
             reessayer = float(reponse.headers["Retry-After"])
         except ValueError:
             reessayer = None
+    message = f"{code} : {detail} (X-Request-Id {requete})"
+    if code not in ERREURS and reponse.status_code >= 500:
+        return PlateformeInjoignable(
+            message,
+            effet_incertain=effet_incertain,
+            reessayer_dans_s=reessayer,
+            code_plateforme=code,
+        )
     classe = ERREURS.get(code, ErreurPlateforme)
     return classe(
         f"{code} : {detail} (X-Request-Id {requete})",
@@ -136,15 +164,38 @@ class ClientAli:
         action rejouee renvoie la premiere reponse au lieu de toucher deux fois.
         """
         entetes = {"Idempotency-Key": uuid.uuid4().hex} if idempotent else {}
+        modifie = methode.upper() != "GET"
+        rejouable = not modifie or idempotent
         for tentative in range(2):
-            reponse = self._http.request(
-                methode, chemin, json=json, params=params, headers=entetes
-            )
-            if reponse.status_code < 400:
+            try:
+                reponse = self._http.request(
+                    methode, chemin, json=json, params=params, headers=entetes
+                )
+            except httpx.TransportError as coupure:
+                nature = type(coupure).__name__
+                if tentative == 0 and rejouable:
+                    _journal.warning(
+                        "aliremote.reprise_apres_coupure",
+                        methode=methode,
+                        chemin=chemin,
+                        coupure=nature,
+                    )
+                    continue
+                raise PlateformeInjoignable(
+                    f"{methode} {chemin} : pas de reponse ({nature})",
+                    effet_incertain=modifie,
+                    code_plateforme=nature,
+                ) from coupure
+            if 200 <= reponse.status_code < 300:
                 return reponse
-            erreur = traduire_probleme(reponse)
-            if tentative == 0 and erreur.code_plateforme in REPRISES_SURES:
-                self.attendre(erreur.reessayer_dans_s or 1.0)
+            erreur = traduire_probleme(reponse, effet_incertain=modifie)
+            delai = erreur.reessayer_dans_s or 1.0
+            if (
+                tentative == 0
+                and erreur.code_plateforme in REPRISES_SURES
+                and delai <= DELAI_REPRISE_MAX_S
+            ):
+                self.attendre(delai)
                 continue
             raise erreur
         raise AssertionError("inatteignable")  # pragma: no cover

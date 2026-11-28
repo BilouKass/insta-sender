@@ -13,6 +13,13 @@ touche l'appareil : transport, geste, perception, cycle d'une session, coûts. C
 vérifiée sur iRemotech est marquée **[à sonder]** et renvoie à la sonde d'un mois décrite en section 9
 de `plateforme_iremotech.md`. Aucun appel d'API n'est cité qui ne figure en section 4 de cette fiche.
 
+**Mis à jour le 2026-11-10 : plateforme ALI Remote**, décision Q1 de `decisions.md`, faits dans
+`plateforme_aliremote.md`. La section 3 décrit `transport`, `geste`, `perception` et `interface` tels
+qu'ils sont dans le code, et la section 4 la table `telephone` pour ALI. La section 6, le coût,
+est réécrite pour ALI en crédits depuis le 2026-11-11. Les sections 5, 7 et 9 restent écrites pour
+iRemotech : le principe tient (pointeur unique, image seule, iPhone loué au mois), les chiffres de
+cadence et de délégation sont à reprendre pour ALI.
+
 ---
 
 ## 1. Ce que la réponse du client change
@@ -40,8 +47,41 @@ jamais similaire entre les comptes, pas de manière robotique à la suite, espac
 
 ## 2. Les couches et la règle de dépendance
 
-Six couches. **Une couche ne connaît jamais celle du dessous, elle connaît une interface.**
-Les flèches de dépendance vont toutes vers le bas et jamais l'inverse.
+**La règle exécutable est la matrice `DEPENDANCES` de `tests/test_architecture.py`.** Elle dit,
+pour chaque paquet, ceux qu'il peut importer. Un test vérifie chaque import, y compris ceux qu'on
+cache dans une fonction. Un autre exige que la matrice couvre exactement les paquets existants, et
+un troisième qu'elle soit sans cycle. Les écarts tolérés sont datés et nomment le chantier qui les
+supprime. État au 2026-11-10, du haut vers le bas :
+
+| Paquet | Peut importer |
+|---|---|
+| `interface` | tout : c'est la racine de composition, seule à choisir une plateforme |
+| `acces` | `configuration` : utilisateurs, clés SSH, jetons, passkeys et audit du mode distant (2026-11-15) ; pas de réseau, le client de connexion passe par `urllib` |
+| `simulation` | `action`, `contenu`, `compte`, `scenario`, `comportement`, `perception`, contrats de `transport`, `configuration` |
+| `contenu`, `persistance` | `compte`, `scenario`, `comportement`, `configuration` |
+| `compte` | `scenario`, `comportement`, `configuration` |
+| `scenario` | `comportement`, `configuration` |
+| `comportement` | `configuration` |
+| `action` | `geste`, `perception`, contrats de `transport`, `configuration` |
+| `geste`, `perception` | contrats de `transport`, `configuration` |
+| `transport` | rien hors de lui-même ; il ne lit pas la configuration, on la lui passe |
+| `configuration` | rien : paramètres, journal, écriture atomique des fichiers |
+
+Un seul écart toléré : `scenario` et `simulation` nomment encore iRemotech dans le coût
+(disparaît avec le coût en crédits ALI). Celui de `perception` vers `comportement` a disparu le
+2026-11-10 avec le port `Executant` : le contrat `Perception` ne reçoit plus d'`Aleatoire`.
+
+**Le port `Executant`** (`action/executant.py`) relie le moteur de décision au monde. Le moteur
+décide quoi faire et combien de temps cela devrait prendre. L'exécutant le joue et rend une issue
+(faite, échouée, effet incertain) avec le temps réellement passé, ou lève `SessionInterrompue`.
+`ExecutantSimule` rend la durée prévue au bit près, si bien que le simulateur reste identique, ce
+que l'empreinte de `tests/test_empreinte_simulation.py` vérifie. L'exécutant réel est le chantier
+suivant.
+
+Le schéma ci-dessous est la cible fonctionnelle. `orchestration` n'existe pas encore, et `action`
+n'a que son port : chacun entre dans la matrice en même temps que son code. **Une couche ne connaît jamais celle du
+dessous, elle connaît une interface.** Les flèches de dépendance vont toutes vers le bas et jamais
+l'inverse.
 
 ```
   scenario        fichier de regles, protocole J0..J11, plan de journee,
@@ -57,7 +97,7 @@ Les flèches de dépendance vont toutes vers le bas et jamais l'inverse.
       |
   geste           trajectoire -> positions du pointeur.  Interface PilotePointeur.
       |
-  transport       client iRemotech REST + WebSocket.  Interface Appareil.
+  transport       client ALI Remote REST + WebSocket.  Interface Appareil.
 ```
 
 Deux règles non négociables, parce qu'elles sont ce qui rend le projet testable.
@@ -78,10 +118,12 @@ gestes enregistre, n'ont plus de débouché sur l'appareil : un pointeur n'a ni 
 
 ## 3. Arborescence
 
-Huit paquets sont écrits : `comportement`, `scenario`, `compte`, `contenu`, `persistance`,
-`simulation`, `configuration` et `interface`, les deux derniers depuis le 2026-10-20, chantier C1.
-`perception` l'est partiellement, son graphe de navigation seulement. Ils sont décrits tels qu'ils
-sont dans le code. Les autres sont à venir, et leur découpage reste une cible.
+Dix paquets sont écrits : `comportement`, `scenario`, `compte`, `contenu`, `persistance`,
+`simulation`, `configuration` et `interface` (ces deux depuis le 2026-10-20, chantier C1), puis
+`transport` et `geste` (chantier C0, novembre 2026). `perception` l'est partiellement : graphe de
+navigation, contrat et perception simulée ; `action` aussi : le port `Executant` et l'exécutant
+simulé. Ils sont décrits tels qu'ils sont dans le code. `orchestration` est à venir, et son découpage
+reste une cible.
 `compte` et `persistance` ne sont pas des couches de la pile : ils portent ce qui survit d'une journée
 à l'autre, et l'organisateur à venir les lira et les écrira autour de chaque journée.
 
@@ -90,34 +132,46 @@ insta_sender/
   configuration/                                                    [ecrit]
     parametres.py            pydantic-settings, prefixe INSTA_, .env de la racine, chemins
                              ancres sur le projet ; dossier des donnees, regles, depot
-                             (json ou sqlite), niveau de journal ; aucun secret encore
+                             (json ou sqlite), niveau de journal, plateforme, cle et
+                             reglages ALI Remote, API HTTP ; secrets dans .env seulement
     journalisation.py        structlog, une ligne JSON par evenement sur l'erreur standard
+    fichiers.py              ecriture atomique (temporaire unique, fsync, remplacement) et
+                             ErreurPersistance pour un fichier d'etat illisible
 
-  transport/                                                        [a venir]
-    client_iremotech.py      API REST : cle Bearer et ses perimetres, erreurs RFC 7807 a
-                             code stable, forfait du jour (GET /usage), reprises
-    appareil.py              interface Appareil : identifiant, capture, flux, action, canal
-                             de controle, envoi de media, capacites. Pas de shell, pas de
-                             demarrage ni d'extinction : l'iPhone est toujours en ligne
-    appareil_iremotech.py    implementation sur GET /devices/{id}, GET .../snapshot,
-                             POST .../actions, POST .../media/ticket
-    flux_images.py           WSS /devices/{id}/stream : trames JPEG poussees quand l'ecran
-                             change, derniere trame et son heure de reception, reconnexion
-    canal_controle.py        WSS /devices/{id}/control : trames mouse, scroll, key, text,
-                             120 messages/s au plus, cadence tenue par une horloge locale
+  transport/                                                        [ecrit]
+    modeles.py               primitives (Tap, Balayage, Chemin, Texte, Touche...), capture,
+                             accuse ; coordonnees dans l'espace de la capture
+    capacites.py             CapacitesAppareil : ce qu'un appareil sait jouer, verifie avant
+                             tout appel reseau
+    consommation.py          ce que coute une operation, par poste ; modele de cout
+    erreurs.py               erreurs a code stable : appareil.*, primitive.*, plateforme.*
+    appareil.py              protocoles Plateforme, Appareil, SourceTrames, CanalPointeur
+    fabrique.py              ouvrir_plateforme(nom) : rejeu, aliremote ; iremotech annonce,
+                             non ecrit, leve PlateformeIndisponible
+    profils.py               capacites et couts de reference de chaque plateforme
+    rejeu.py                 plateforme simulee : n'envoie rien, sert les tests et le bac a
+                             sable, imite le profil d'ALI ou d'iRemotech
+    aliremote/               l'adaptateur retenu (decision Q1)
+      client.py              REST v1 : cle Bearer, erreurs RFC 7807 traduites, reprise unique
+                             sur limite de debit, Idempotency-Key sur les actions
+      traduction.py          nos primitives vers leurs actions, et leurs accuses vers Accuse
+      appareil.py            PlateformeAli et AppareilAli : session de controle etiquetee,
+                             capture, actions, envoi de media, credits suivis par poste
+      flux.py                WSS stream : trames JPEG, 1 a 5 images/s, derniere trame
+      live.py                session live et WSS de controle : trames mouse, jeton de 60 s
+                             renouvele ; active par INSTA_ALIREMOTE_LIVE, repli REST sinon
 
-  geste/                                                            [a venir]
-    trajectoire.py           structure de donnees d'un geste, invariants, serialisation
-    pilote_pointeur.py       interface : jouer(trajectoire)
-    pilote_websocket.py      la cible : positions diffusees sur le canal de controle, bouton
-                             tenu du poser a la levee
-    pilote_rest.py           repli : une action path (2 a 200 points, vitesse constante
-                             par trait) ou swipe ; sert aussi de reference de comparaison
-    pilote_rejeu.py          implementation de test, n'envoie rien, journalise
-    mise_a_echelle.py        unites normalisees <-> pixels de la capture (snapshot.width et
-                             height, l'espace de coordonnees de toutes les actions)
+  geste/                                                            [ecrit]
+    trajectoire.py           trajectoire analytique (decision Q25) : profil de vitesse,
+                             courbure, tremblement, depassement
+    reduction.py             reduction vers les capacites d'un appareil : chemin REST ou
+                             marche fixe ; journalise ce qui est perdu (pertes)
+    pilotes.py               PiloteTempsReel sur CanalPointeur, PiloteRest, PiloteRejeu ;
+                             choisir_pilote selon les capacites de l'appareil.
+                             Branche sur aucun executeur pour l'instant : seuls les tests
+                             l'utilisent.
 
-  perception/                                              [le graphe seul est ecrit]
+  perception/                                     [graphe et contrat seulement]
     ecrans.py                Ecran, quatorze noeuds ; Transition ; Catalogue, avec le
                              plus court chemin ; PileEcrans, avec la procedure
                              d'echappement. Un noeud est un ecran qui change ce qu'on
@@ -181,8 +235,11 @@ insta_sender/
                              dernier jour et derniere date, repartition des publications de
                              la veille ; vers_dict et depuis_dict ; nouvel_etat
 
-  action/                                                           [a venir]
-    action.py                interface : precondition, executer, post_condition
+  action/                                                 [le port seul est ecrit]
+    executant.py             le port : DemandeAction, ResultatAction (faite, echouee,
+                             effet incertain, duree reelle), SessionInterrompue, Executant
+    simule.py                ExecutantSimule : la duree prevue, au bit pres
+    action.py                interface : precondition, executer, post_condition  [a venir]
     navigation/              aller au feed, aux reels, a la recherche, a un profil
     consommation/            regarder un reel, boucler une video, remonter en arriere
     engagement/              suivre, aimer, aimer un commentaire, reagir a une story
@@ -230,8 +287,21 @@ insta_sender/
 
   interface/                                              [ecrit le 2026-10-20]
     cli.py                   typer, enveloppe JSON {ok, donnees, erreurs}, codes stables :
-                             regles valider|schema, simuler, compte lister|etat ; depot
-                             choisi par les parametres ; commandes d'appareil a venir
+                             regles, parametres, simuler, compte, appareil, api servir ;
+                             depot choisi par les parametres
+    operations/              le travail commun a la CLI et a l'API, un module par sujet :
+                             contexte, erreurs (codes et statuts HTTP), regles,
+                             parametres (.env), simulation, comptes
+    api.py                   l'application FastAPI, voir api.md : configuration, services,
+                             middleware, erreurs HTTP
+    routes/                  un routeur par ressource (etat, regles, comptes, parametres,
+                             simulations, appareils) ; commun.py : services et `repondre`
+    actions.py               les actions sur un telephone en JSON, une union pour l'API et
+                             la CLI, converties en primitives de transport
+    travaux.py               la file des simulations lancees par l'API
+    appareils.py             les telephones vus par l'API : liste, etat, capture, action ;
+                             registre du serveur, flux partage en MJPEG, session de controle
+    demo/                    la page de demonstration et son bac a sable
     rapport.py               etat de la flotte en une commande                   [a venir]
 
   simulation/                                                       [ecrit]
@@ -326,10 +396,11 @@ registre partagé entre comptes : elle est prévue pour V5.
 SQLite avec WAL. L'interface `depot.py` existe dès le départ pour pouvoir basculer sur PostgreSQL
 sans toucher au métier, mais SQLite tient sans problème une centaine de téléphones sur un hôte.
 
-État au 2026-09-17 : l'interface existe, `DepotComptes`, et sa seule implémentation est
-`DepotFichiers`, un fichier JSON par compte, écrit par fichier temporaire puis remplacement atomique.
-Elle porte l'`EtatCompte` entier : profil, humeur, quatorze derniers budgets, quotas, dernier jour et
-dernière date. SQLite viendra derrière la même interface quand l'organisateur existera (décision Q13).
+État au 2026-10-20 : l'interface `DepotComptes` a deux implémentations. `DepotFichiers`, un fichier
+JSON par compte, écrit par fichier temporaire puis remplacement atomique, reste le défaut ;
+`DepotSqlite`, en WAL avec migrations numérotées, se choisit par `INSTA_DEPOT=sqlite` (décision Q13).
+Les deux portent l'`EtatCompte` entier : profil, humeur, quatorze derniers budgets, quotas, dernier
+jour et dernière date.
 Le profil est enregistré plutôt que recalculé depuis la graine : le jour où les lois de population
 changent dans le fichier de règles, recalculer changerait la personnalité de toute la flotte le même
 jour. Un profil enregistré ne bouge plus, et `version_regles` dit avec quelles lois il a été tiré.
@@ -344,18 +415,17 @@ plusieurs comptes.
 La **graine de compte** est dérivée de l'identifiant par `graine_compte` et ne change jamais. Elle fixe
 le profil du compte : les facteurs latents, le bruit propre de chaque trait et le jour de rupture en
 dérivent, chacun par un sous-flux nommé, si bien qu'ajouter un trait au fichier de règles ne change pas
-les autres. L'humeur du jour et l'intensité de la rupture en dérivent aussi, par la date. Plus tard, le
-donneur gestuel synthétique en dérivera de même. Sans elle, un compte redémarré devient quelqu'un
+les autres. L'humeur du jour et l'intensité de la rupture en dérivent aussi, par la date, comme les paramètres
+de geste du compte (Q25). Sans elle, un compte redémarré devient quelqu'un
 d'autre. Il n'y a plus de chronotype passé en paramètre : `simuler_compte` ne reçoit que les règles,
 l'identifiant, les jours et la date du jour 0. Le compte porte en plus son **état** entre deux
 journées : humeur, historique des budgets, quotas consommés, dernier jour vécu et sa date.
 
-**`telephone`** : identifiant iRemotech, modèle d'iPhone et version d'iOS **[à sonder]**, l'éditeur
-ne les publie nulle part, dimensions de la capture (`snapshot.width` et `height`, l'espace de
-coordonnées de toutes les actions), sortie réseau (Wi-Fi hébergé à adresse espagnole, SIM, ou sortie
-Wi-Fi dédiée par pays), capacités relevées par la sonde, dernière lecture du forfait du jour, date de
-dernière création de compte. Cette dernière colonne implémente la règle des 48 heures. Il n'y a pas
-de proxy à associer : iRemotech n'en documente aucun, l'identité réseau est celle de l'iPhone.
+**`telephone`** : identifiant ALI (`public_id`), modèle d'iPhone et version d'iOS, lisibles par
+l'API (un SE 2e génération au relevé du 2026-11-09), version du boîtier, dimensions de la capture
+(l'espace de coordonnées de toutes les actions), sortie réseau (ALI Wi-Fi, SIM, ou routeur Proxy
+Wi-Fi par pays), capacités relevées par la sonde, dernière lecture des crédits (`GET /usage`), date
+de dernière création de compte. Cette dernière colonne implémente la règle des 48 heures.
 
 **`session`** : compte, téléphone, début, fin, créneau, minutes cibles, minutes réelles, graine de
 session, actions et trames consommées sur le forfait du jour, fidélité du pilote, issue. La graine
@@ -380,10 +450,8 @@ sous-flux nommé par quota et par tranche, dérivé de la graine du compte, donc
 tirés sont écrits. En JSON, la clé d'un plafond s'écrit « quota:tranche ». Cette table reprendra ces
 trois listes quand SQLite remplacera les fichiers.
 
-**`geste`** : identifiant, donneur, activité, heure d'enregistrement, durée, distance, catégorie de
-vitesse, trace complète en blob, paramètres ajustés. Voir `gestes.md`.
-
-**`donneur`** : personne enregistrée, paramètres de population ajustés. Un donneur réel ou synthétique.
+Les tables **`geste`** et **`donneur`**, prévues pour le corpus de gestes enregistrés, sont
+abandonnées avec lui le 2026-10-20 (Q25) : les trajectoires sont calculées, rien n'est enregistré.
 
 **`source`**, **`variante`**, **`publication`** : le registre de dérivation, révisé le 2026-09-21.
 Une source est un média fait main du client, avec sa légende ; une variante, son exemplaire transformé
@@ -454,52 +522,47 @@ canal de contrôle, n'est pas documenté **[à sonder]**.
 
 ## 6. Coût réel du protocole client
 
-Révisé le 2026-10-15. iRemotech loue l'iPhone **au mois, 50 $, allumé en permanence**, réseau Wi-Fi
-hébergé compris. Il n'y a plus de minute facturée : le temps d'activité ne coûte rien de plus, et un
-iPhone inactif coûte autant qu'un iPhone occupé. Avec un compte par iPhone, le protocole J0 à J11 tel
-que décrit donne :
+Réécrit le 2026-11-11 pour ALI Remote (décision Q1). ALI loue l'iPhone **au mois**, à un prix qui
+dépend de la flotte : 49 $ de 1 à 9 iPhones, 45 $ de 10 à 29, 40 $ de 30 à 99, 35 $ dès 100. Le
+réseau ALI Wi-Fi est inclus. Tout ce qu'on demande au téléphone se paie en **crédits** : une action
+2, une capture 10, une minute de flux 20, un fichier envoyé 50, une requête 1. Chaque iPhone inclut
+6 000 crédits par jour et l'agence 2 500 de plus, partagés ; au-delà, 0,45 $ les mille.
+
+Avec un compte par iPhone, le protocole J0 à J11 donne :
 
 | Poste | Calcul | Valeur |
 |---|---|---|
-| Warmup, 12 jours de J0 à J11 | 12/30 de 50 $ | 20 $ |
+| Warmup, 12 jours de J0 à J11 | 12/30 de 49 $ | 19,60 $ |
 | Création du compte | prix annoncé par le client | 2,00 $ |
-| Sous-total par compte livré | | **22 $, réseau hébergé compris** |
-| Maintien d'un compte actif | un iPhone | 50 $/mois |
-| SIM, si l'identité opérateur est voulue | 50 Go ou 150 Go | +15 ou +20 $/mois |
-| Sortie Wi-Fi dédiée par pays, États-Unis par exemple | un forfait pour cinq iPhones | +8 $/mois par iPhone |
+| Sous-total par compte livré | | **21,60 $, réseau ALI Wi-Fi compris** |
+| Maintien d'un compte actif | un iPhone | 49 $/mois, 35 $ dès 100 iPhones |
+| SIM, si l'identité opérateur est voulue | environ 11 $ par période | +11 $/mois |
+| Routeur Proxy Wi-Fi par pays | 90 $ pour vingt iPhones | +4,50 $/mois par iPhone |
 
-Ce qui compte n'est toujours pas le coût du warmup, c'est la **rente mensuelle**, et elle a changé
-d'échelle : vingt comptes actifs coûtent 1 000 $ par mois au tarif de base, 950 $ avec la remise
-accordée dès dix appareils, contre 63 $ sur GeeLark. Le budget de 100 $
-couvre deux iPhones, donc deux comptes en parallèle. Le modèle économique d'iRemotech suppose au
-contraire **plusieurs comptes Instagram sur un même iPhone**, ce qui lie ces comptes par le matériel ;
-c'est la question « un compte par téléphone, ou plusieurs » de la section 9, qui devient la première à
-trancher.
+**Ce que consomme une journée.** Simulation du 2026-11-11, 40 comptes de J0 à J13, perception par
+flux : **1 193 crédits par compte-jour actif**, dont 574 pour les actions, 489 pour les minutes de
+flux, 123 pour les fichiers envoyés et 6 pour les requêtes. Un compte par iPhone n'atteint jamais
+les 8 500 crédits inclus. Le dépassement apparaît à **cinq comptes par iPhone, environ un jour sur
+deux**, et devient systématique au-delà ; c'est la décision « un compte par téléphone, ou plusieurs »
+de la section 9, désormais chiffrée par `outils/rapport_graphique.py`. En perception par capture
+(une capture après chaque action, sans flux), la journée coûte environ trois fois plus.
 
-Le temps d'activité ne coûtant plus rien, ce qui se compte désormais est le **forfait du jour** de
-l'iPhone : 500 actions, 72 000 trames et 100 Mo d'envois par jour, remis à zéro à minuit UTC, puis une
-facturation à l'usage à tarif non publié. Une session de 25 minutes à deux trames par seconde consomme
-3 000 trames : le forfait tient pour une journée du protocole, pas pour une surveillance continue de
-l'écran. La cadence réelle du flux et ce qu'une trame du canal de contrôle coûte en actions sont
-**[à sonder]**.
+**Où vit le barème.** Dans la section `facturation` du fichier de règles, réglable par le client et
+par l'API. Un test vérifie qu'il reste égal à `MODELE_COUT_ALIREMOTE` de `transport/profils.py`,
+celui que l'adaptateur utilise pour son plafond de crédits. Décision du 2026-11-11, dans
+`decisions.md`.
 
-Deux conséquences de conception, pas de simples réglages.
+**Ce que calcule `simulation/cout.py`.** Une journée simulée rend sa part de loyer, due même un jour
+de repos ; son occupation en minutes, gardée par origine ; et ses crédits poste par poste : les
+actions envoyées (faites, échouées ou incertaines), les minutes de flux entamées session par session
+(ou une capture par action), les fichiers envoyés pour publier et deux requêtes par session. Les
+crédits se comparent à la part incluse du compte, `(6 000 + 2 500 / flotte) / comptes par iPhone`.
+Trois estimations restent à recaler par la sonde : un événement envoyé vaut une action, une
+publication sans média connu envoie un fichier, et le flux reste ouvert toute la session.
 
-Le module `budget.py` reste une exigence du jour un, mais il change d'objet. Il ne coupe plus une
-session qui dépasse un plafond de minutes : il refuse d'ouvrir une session dont le forfait du jour ne
-couvrirait pas les trames et les actions attendues, et il coupe une session qui l'épuise, parce que le
-dépassement se facture à un prix qu'on ne connaît pas.
-
-`simulation/cout.py` et la section `facturation` du fichier de règles ont été réécrits le 2026-10-15
-pour ce modèle. Une journée simulée rend trois grandeurs : sa part de loyer, due même un jour de repos
-(prix de l'iPhone remisé par le volume et l'engagement, plus connectivité et part de sortie Wi-Fi,
-divisé par les comptes de l'iPhone et les jours du mois) ; son occupation en minutes, gardée par
-origine parce qu'elle décide combien de comptes un iPhone peut porter ; et sa consommation du forfait,
-actions et trames, comparée aux 500 et 72 000 inclus, le dépassement étant compté sans prix. Première
-lecture sur le démonstrateur : une journée de warmup qui publie envoie environ 360 actions en comptant
-un geste par événement du journal, soit les trois quarts du forfait pour **un seul compte**. Si un
-événement de défilement vaut plusieurs balayages, le forfait est dépassé dès le premier compte ; c'est
-la première chose que la sonde doit mesurer, et un argument de plus contre plusieurs comptes par iPhone.
+Le module `budget.py` reste une exigence du jour un : il refusera d'ouvrir une session dont les
+crédits du jour ne couvriraient pas l'attendu, et coupera une session qui les épuise. L'adaptateur
+ALI tient déjà un plafond de crédits par session (`aliremote_plafond_credits`).
 
 ---
 
@@ -571,7 +634,7 @@ insta statistiques relever --compte <id>
 ```
 
 Depuis le 2026-11-09, un site web pilote les mêmes opérations par une API HTTP, `insta api servir`.
-Chaque route appelle l'opération de la commande correspondante (`interface/operations.py`) et rend la
+Chaque route appelle l'opération de la commande correspondante (`interface/operations/`) et rend la
 même enveloppe ; un test échoue si une commande n'a pas sa route ou l'inverse. Le fichier de règles
 s'y modifie par lots d'opérations ciblées, versionnés par `ETag` et `If-Match`, en ne réécrivant que
 les lignes qui changent. Tout est dans `api.md`.

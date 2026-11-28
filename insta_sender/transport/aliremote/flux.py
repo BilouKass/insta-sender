@@ -23,9 +23,14 @@ from collections.abc import Callable
 from contextlib import suppress
 from typing import Protocol
 
+import structlog
+
 from insta_sender.transport.aliremote.client import ClientAli
 from insta_sender.transport.consommation import Poste
+from insta_sender.transport.erreurs import DiffusionCoupee
 from insta_sender.transport.modeles import Capture
+
+_journal = structlog.get_logger(sous_systeme="transport.aliremote")
 
 
 class ConnexionWS(Protocol):
@@ -49,10 +54,16 @@ FabriqueWS = Callable[[str, dict[str, str]], ConnexionWS]
 
 
 def connexion_websockets(url: str, entetes: dict[str, str]) -> ConnexionWS:
-    """La connexion de production, par le client synchrone de `websockets`."""
+    """La connexion de production, par le client synchrone de `websockets`.
+
+    `legacy=True` : depuis la version 17, `connect` attend d'etre employe en
+    gestionnaire de contexte. Ici la connexion vit plus longtemps que l'appel, et
+    c'est `FluxAli.fermer` ou `CanalLiveAli.fermer` qui la ferme ; c'est l'usage
+    que la bibliotheque documente pour ce cas.
+    """
     from websockets.sync.client import connect
 
-    return connect(url, additional_headers=entetes, max_size=None, open_timeout=20)
+    return connect(url, additional_headers=entetes, max_size=None, open_timeout=20, legacy=True)
 
 
 class FluxAli:
@@ -69,6 +80,7 @@ class FluxAli:
         fabrique_ws: FabriqueWS = connexion_websockets,
         horloge: Callable[[], float] = time.monotonic,
         delai_premiere_trame_s: float = 10.0,
+        pause_reconnexion_s: float = 1.0,
     ) -> None:
         self._client = client
         self._identifiant = identifiant
@@ -79,6 +91,7 @@ class FluxAli:
         self._fabrique = fabrique_ws
         self._horloge = horloge
         self._delai = delai_premiere_trame_s
+        self._pause = pause_reconnexion_s
         self._verrou = threading.Lock()
         self._arret = threading.Event()
         self._premiere = threading.Event()
@@ -87,6 +100,8 @@ class FluxAli:
         self._derniere: Capture | None = None
         self._trames = 0
         self._ouvert_le = 0.0
+        self._perte: str | None = None
+        """La cause, une fois le flux perdu sans retour ; None tant qu'il tient."""
 
     def ouvrir(self) -> None:
         """Ouvre le flux et attend la premiere image, `delai_premiere_trame_s` au plus."""
@@ -94,6 +109,7 @@ class FluxAli:
             return
         self._arret.clear()
         self._premiere.clear()
+        self._perte = None
         self._ouvert_le = self._horloge()
         self._connexion = self._connecter()
         self._fil = threading.Thread(target=self._lire, name="flux-aliremote", daemon=True)
@@ -117,7 +133,13 @@ class FluxAli:
         self._connexion = None
 
     def derniere_trame(self) -> Capture | None:
-        """L'image la plus recente, ou None si le flux n'est pas ouvert."""
+        """L'image la plus recente, ou None si aucune n'est arrivee ou le flux est ferme.
+
+        Leve `DiffusionCoupee` quand le flux est tombe sans pouvoir se reconnecter :
+        servir la derniere image en silence ferait agir sur un ecran qui n'est plus.
+        """
+        if self._perte is not None:
+            raise DiffusionCoupee(f"flux de {self._identifiant} perdu : {self._perte}")
         with self._verrou:
             return self._derniere
 
@@ -133,6 +155,7 @@ class FluxAli:
         )
 
     def _reconnecter(self) -> bool:
+        """Trois tentatives espacees ; faux si aucune ne passe ou si l'on ferme."""
         for tentative in range(3):
             if self._arret.is_set():
                 return False
@@ -142,21 +165,37 @@ class FluxAli:
             try:
                 self._connexion = self._connecter()
             except Exception:
-                if self._arret.wait(1.0 + tentative):
+                if self._arret.wait(self._pause * (1 + tentative)):
                     return False
                 continue
             return True
         return False
 
     def _lire(self) -> None:
+        """Le fil : tient la derniere image a jour, et dit pourquoi s'il s'arrete."""
+        try:
+            self._lire_jusqu_a_la_fin()
+        except Exception as erreur:
+            self._perdre(f"{type(erreur).__name__} : {erreur}")
+
+    def _perdre(self, cause: str) -> None:
+        if self._arret.is_set():
+            return
+        self._perte = cause
+        _journal.warning("aliremote.flux_perdu", appareil=self._identifiant, cause=cause)
+
+    def _lire_jusqu_a_la_fin(self) -> None:
         while not self._arret.is_set():
             connexion = self._connexion
             if connexion is None:
                 return
             try:
                 message = connexion.recv()
-            except Exception:
-                if self._arret.is_set() or not self._reconnecter():
+            except Exception as erreur:
+                if self._arret.is_set():
+                    return
+                if not self._reconnecter():
+                    self._perdre(f"reconnexion impossible apres {type(erreur).__name__}")
                     return
                 continue
             if isinstance(message, bytes):
@@ -172,13 +211,18 @@ class FluxAli:
                 trame = json.loads(message)
             except ValueError:
                 continue
+            if not isinstance(trame, dict):
+                continue
             if trame.get("type") == "ready":
                 ecran = trame.get("screen") or {}
-                self._largeur = int(ecran.get("width", self._largeur))
-                self._hauteur = int(ecran.get("height", self._hauteur))
+                with suppress(AttributeError, TypeError, ValueError):
+                    largeur = int(ecran.get("width", self._largeur))
+                    hauteur = int(ecran.get("height", self._hauteur))
+                    self._largeur, self._hauteur = largeur, hauteur
             elif (
                 trame.get("type") == "closing"
                 and trame.get("reconnect")
                 and not self._reconnecter()
             ):
+                self._perdre("reconnexion annoncee par le serveur impossible")
                 return

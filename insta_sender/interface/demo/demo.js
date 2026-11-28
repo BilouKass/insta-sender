@@ -57,6 +57,158 @@ async function avecAttente(bouton, travail) {
 // Appels a l'API et journal
 // ---------------------------------------------------------------------------
 
+// ---------------------------------------------------------------------------
+// Session du mode distant (2026-11-15) : jeton de 30 minutes, garde pour
+// l'onglet seulement ; en mode local, le serveur n'en demande pas.
+// ---------------------------------------------------------------------------
+
+const session = { jeton: null, nom: null, role: null };
+
+function lireSession() {
+  try {
+    Object.assign(session, JSON.parse(sessionStorage.getItem("insta-session") || "{}"));
+  } catch (_erreur) { /* stockage indisponible : on se reconnectera */ }
+  afficherSession();
+}
+
+function garderSession(donnees) {
+  Object.assign(session, { jeton: donnees.jeton, nom: donnees.nom, role: donnees.role });
+  try {
+    sessionStorage.setItem("insta-session", JSON.stringify(session));
+  } catch (_erreur) { /* le jeton vit alors jusqu'au rechargement */ }
+  afficherSession();
+}
+
+function oublierSession() {
+  Object.assign(session, { jeton: null, nom: null, role: null });
+  try { sessionStorage.removeItem("insta-session"); } catch (_erreur) { /* rien */ }
+  afficherSession();
+}
+
+function afficherSession() {
+  $("#session").hidden = !session.jeton;
+  $("#session-nom").textContent = session.jeton ? `${session.nom} · ${session.role}` : "";
+}
+
+function demanderConnexion(invitation = null) {
+  arreterFlux();
+  document.body.classList.add("deconnecte");
+  $("#connexion").hidden = false;
+  $("#connexion-passkey").hidden = Boolean(invitation);
+  $("#invitation").hidden = !invitation;
+}
+
+function finirConnexion(donnees) {
+  garderSession(donnees);
+  document.body.classList.remove("deconnecte");
+  $("#connexion").hidden = true;
+  remplir($("#connexion-resultat"));
+  chargerEtat();
+}
+
+const versOctets = (b64url) =>
+  Uint8Array.from(atob(b64url.replace(/-/g, "+").replace(/_/g, "/").padEnd(Math.ceil(b64url.length / 4) * 4, "=")), (c) => c.charCodeAt(0));
+const versB64url = (tampon) =>
+  btoa(String.fromCharCode(...new Uint8Array(tampon))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+
+async function connecterParPasskey(bouton) {
+  if (!window.PublicKeyCredential) {
+    remplir($("#connexion-resultat"), message("erreur", "Ce navigateur ne connaît pas les passkeys (WebAuthn)."));
+    return;
+  }
+  await avecAttente(bouton, async () => {
+    const r = await api("POST", "/auth/passkey/options");
+    if (!r.ok) return remplir($("#connexion-resultat"), messageErreurs(r));
+    const o = r.donnees.options;
+    let preuve;
+    try {
+      preuve = await navigator.credentials.get({
+        publicKey: {
+          ...o,
+          challenge: versOctets(o.challenge),
+          allowCredentials: (o.allowCredentials || []).map((c) => ({ ...c, id: versOctets(c.id) })),
+        },
+      });
+    } catch (erreur) {
+      return remplir($("#connexion-resultat"), message("alerte", `Connexion annulée : ${erreur.message}`));
+    }
+    const reponse = {
+      id: preuve.id,
+      rawId: versB64url(preuve.rawId),
+      type: preuve.type,
+      response: {
+        clientDataJSON: versB64url(preuve.response.clientDataJSON),
+        authenticatorData: versB64url(preuve.response.authenticatorData),
+        signature: versB64url(preuve.response.signature),
+        userHandle: preuve.response.userHandle ? versB64url(preuve.response.userHandle) : null,
+      },
+      clientExtensionResults: preuve.getClientExtensionResults(),
+    };
+    const j = await api("POST", "/auth/passkey/jeton", { corps: { ceremonie: r.donnees.ceremonie, reponse } });
+    if (!j.ok) return remplir($("#connexion-resultat"), messageErreurs(j));
+    finirConnexion(j.donnees);
+  });
+}
+
+async function preparerInvitation(jeton) {
+  demanderConnexion(jeton);
+  const r = await api("POST", "/auth/invitation/options", { corps: { jeton } });
+  if (!r.ok) {
+    $("#invitation").hidden = true;
+    $("#connexion-passkey").hidden = false;
+    return remplir($("#connexion-resultat"), messageErreurs(r, "Invitation : "));
+  }
+  $("#invitation-nom").textContent = r.donnees.nom;
+  $("#invitation").onsubmit = async (evenement) => {
+    evenement.preventDefault();
+    await inscrirePasskey(r.donnees, evenement.submitter);
+  };
+}
+
+async function inscrirePasskey({ ceremonie, options: o }, bouton) {
+  await avecAttente(bouton, async () => {
+    let creee;
+    try {
+      creee = await navigator.credentials.create({
+        publicKey: {
+          ...o,
+          challenge: versOctets(o.challenge),
+          user: { ...o.user, id: versOctets(o.user.id) },
+          excludeCredentials: (o.excludeCredentials || []).map((c) => ({ ...c, id: versOctets(c.id) })),
+        },
+      });
+    } catch (erreur) {
+      return remplir($("#connexion-resultat"), message("alerte", `Inscription annulée : ${erreur.message}`));
+    }
+    const reponse = {
+      id: creee.id,
+      rawId: versB64url(creee.rawId),
+      type: creee.type,
+      response: {
+        clientDataJSON: versB64url(creee.response.clientDataJSON),
+        attestationObject: versB64url(creee.response.attestationObject),
+        transports: creee.response.getTransports ? creee.response.getTransports() : [],
+      },
+      clientExtensionResults: creee.getClientExtensionResults(),
+    };
+    // Le jeton de l'invitation est garde dans la ceremonie, cote serveur : il ne repart pas.
+    const corps = { ceremonie, reponse, nom_passkey: $("#invitation-appareil").value };
+    const r = await api("POST", "/auth/invitation/inscription", { corps });
+    if (!r.ok) return remplir($("#connexion-resultat"), messageErreurs(r));
+    history.replaceState(null, "", location.pathname);
+    if (r.donnees.session) finirConnexion(r.donnees.session);
+    else remplir($("#connexion-resultat"), message("succes", "Passkey inscrite. Connectez-vous."));
+  });
+}
+
+async function urlImage(chemin) {
+  // Une balise <img> n'envoie pas d'en-tete Authorization : en distant, un ticket
+  // de deux minutes passe dans l'URL, et ne vaut que pour la capture et le flux.
+  if (!session.jeton) return chemin;
+  const r = await api("POST", "/auth/ticket");
+  return r.ok && r.donnees.ticket ? `${chemin}&ticket=${encodeURIComponent(r.donnees.ticket)}` : chemin;
+}
+
 async function api(methode, gabarit, options = {}) {
   const { params = {}, requete = {}, corps, entetes = {}, garderVersion = false } = options;
   let chemin = gabarit.replace(/\{(\w+)\}/g, (_, nom) => encodeURIComponent(params[nom]));
@@ -72,6 +224,7 @@ async function api(methode, gabarit, options = {}) {
     init.headers["Content-Type"] = "application/json";
     init.body = JSON.stringify(corps);
   }
+  if (session.jeton) init.headers["Authorization"] = `Bearer ${session.jeton}`;
   const debut = performance.now();
   let reponse;
   let enveloppe = null;
@@ -82,6 +235,10 @@ async function api(methode, gabarit, options = {}) {
     const resultat = { statut: 0, ok: false, donnees: null, erreurs: [{ code: "reseau", message: String(erreur) }] };
     journaliser({ methode, chemin, init, corps, resultat, duree: performance.now() - debut });
     return resultat;
+  }
+  if (reponse.status === 401 && enveloppe && enveloppe.erreurs?.[0]?.code === "auth.requise") {
+    oublierSession();
+    demanderConnexion();
   }
   const etag = reponse.headers.get("ETag");
   if (etag && !garderVersion) definirVersion(etag);
@@ -98,7 +255,12 @@ async function api(methode, gabarit, options = {}) {
 }
 
 function journaliser({ methode, chemin, init, corps, resultat, enveloppe, duree }) {
-  etat.journal.unshift({ methode, chemin, entetes: init.headers, corps, resultat, enveloppe, duree, quand: new Date() });
+  const entetes = { ...init.headers };
+  if (entetes.Authorization) entetes.Authorization = "Bearer …";
+  // Ni jeton de session, ni jeton d'invitation, ni reponse WebAuthn au journal de la page.
+  const corpsVu = chemin.startsWith("/auth/") ? "(masqué)" : corps;
+  const enveloppeVue = chemin.startsWith("/auth/") ? { ok: enveloppe?.ok, erreurs: enveloppe?.erreurs } : enveloppe;
+  etat.journal.unshift({ methode, chemin, entetes, corps: corpsVu, resultat: { ...resultat, donnees: chemin.startsWith("/auth/") ? "(masqué)" : resultat.donnees }, enveloppe: enveloppeVue, duree, quand: new Date() });
   etat.journal = etat.journal.slice(0, 200);
   $("#compteur-journal").textContent = String(etat.journal.length);
   $("#pied").textContent = `${methode} ${chemin} → ${resultat.statut} en ${Math.round(duree)} ms`;
@@ -244,10 +406,13 @@ const chargeurs = {
     remplirProfils();
     await chargerSimulations();
   },
+  telephones: chargerTelephones,
   journal: rendreJournal,
 };
 
 function ouvrirOnglet(nom) {
+  // Un flux regarde coute meme onglet cache : on le coupe en quittant l'onglet.
+  if (nom !== "telephones") arreterFlux();
   document.querySelectorAll("[role=tab]").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.onglet === nom)));
   document.querySelectorAll("[role=tabpanel]").forEach((p) => (p.hidden = p.id !== `onglet-${nom}`));
   const chargeur = chargeurs[nom];
@@ -1098,6 +1263,211 @@ function histogramme(h, nom) {
 // Demarrage
 // ---------------------------------------------------------------------------
 
+// ---------------------------------------------------------------------------
+// Telephones : flux relaye par le serveur, prise de main, actions
+// ---------------------------------------------------------------------------
+
+const telephone = {
+  identifiant: null,
+  plateforme: null,
+  mainPrise: false,
+  fluxMax: 600,     // secondes, lues dans GET /appareils/{identifiant}
+  fluxDebut: null,
+  minuterie: null,
+  appui: null,      // le poser en cours, pour distinguer tap, appui long et balayage
+  dernierDefilement: 0,
+};
+
+function activerPilotage() {
+  document.querySelectorAll("#onglet-telephones .pilotage").forEach((b) => (b.disabled = !telephone.mainPrise));
+  $("#telephone-ecran").classList.toggle("pilotable", telephone.mainPrise);
+}
+
+async function chargerTelephones() {
+  const r = await api("GET", "/appareils");
+  const choix = $("#telephone-choix");
+  if (!r.ok) {
+    remplir($("#telephone-resultat"), messageErreurs(r));
+    return;
+  }
+  const avant = choix.value;
+  remplir(
+    choix,
+    r.donnees.map((t) => el("option", { value: t.identifiant }, `${t.nom}${t.en_ligne ? "" : " (hors ligne)"}`)),
+  );
+  if (avant && r.donnees.some((t) => t.identifiant === avant)) choix.value = avant;
+  telephone.identifiant = choix.value || null;
+  telephone.plateforme = r.donnees.length ? r.donnees[0].plateforme : null;
+  remplir(
+    $("#telephone-avertissement"),
+    telephone.plateforme === "rejeu"
+      ? message("succes", "Rejeu : écran synthétique, aucun téléphone touché, aucun crédit dépensé.")
+      : message("alerte", "Ces téléphones portent des comptes Instagram réels. Le flux coûte 20 crédits par minute, une capture 10, une action 2. Chaque action passe au journal du serveur."),
+  );
+  if (telephone.identifiant) await decrireTelephone();
+}
+
+async function decrireTelephone() {
+  if (!telephone.identifiant) return;
+  const r = await api("GET", "/appareils/{identifiant}", { params: { identifiant: telephone.identifiant } });
+  if (!r.ok) {
+    remplir($("#telephone-detail"), messageErreurs(r));
+    return;
+  }
+  const d = r.donnees;
+  const tenu = { libre: "libre", nous: "tenu par ce serveur", personne: "tenu par une personne", automate: "tenu par une automatisation" };
+  remplir(
+    $("#telephone-puces"),
+    el("span", { class: `puce ${d.en_ligne ? "succes" : "erreur"}` }, d.en_ligne ? "en ligne" : "hors ligne"),
+    el("span", { class: `puce ${d.diffuse ? "succes" : "alerte"}` }, d.diffuse ? "écran diffusé" : "écran non diffusé"),
+    el("span", { class: `puce ${d.controle === "personne" || d.controle === "automate" ? "alerte" : "info"}` }, tenu[d.controle] || d.controle),
+  );
+  telephone.mainPrise = d.session !== null;
+  telephone.fluxMax = d.flux.duree_max_s;
+  const credits = Object.values(d.consommation.compteurs || {}).reduce((a, b) => a + b, 0);
+  const carte = (libelle, valeur) => el("div", { class: "carte" }, el("div", { class: "libelle" }, libelle), el("div", { class: "valeur" }, valeur));
+  remplir(
+    $("#telephone-detail"),
+    carte("Capture", `${d.capacites.largeur} × ${d.capacites.hauteur}`),
+    carte("Crédits du jour", formaterNombre(credits, 0)),
+    carte("Session", d.session ? `${d.session.etiquette}, rendue dans ${Math.round(d.session.rendue_dans_s)} s sans action` : "aucune"),
+    carte("Flux", d.flux.spectateurs ? `${d.flux.spectateurs} spectateur(s)` : "fermé"),
+  );
+  activerPilotage();
+}
+
+function afficherEcran(source) {
+  const image = $("#telephone-ecran");
+  image.src = source;
+  image.hidden = false;
+  $("#telephone-ecran-vide").hidden = true;
+}
+
+function arreterFlux() {
+  const image = $("#telephone-ecran");
+  if (telephone.minuterie) clearInterval(telephone.minuterie);
+  telephone.minuterie = null;
+  telephone.fluxDebut = null;
+  $("#telephone-minuteur").textContent = "";
+  if (image.src.includes("/flux")) image.src = "data:,";
+}
+
+async function regarderFlux() {
+  if (!telephone.identifiant) return;
+  arreterFlux();
+  afficherEcran(await urlImage(`/appareils/${encodeURIComponent(telephone.identifiant)}/flux?t=${Date.now()}`));
+  telephone.fluxDebut = Date.now();
+  telephone.minuterie = setInterval(() => {
+    const reste = Math.max(0, telephone.fluxMax - (Date.now() - telephone.fluxDebut) / 1000);
+    $("#telephone-minuteur").textContent = `flux coupé dans ${Math.floor(reste / 60)} min ${String(Math.floor(reste % 60)).padStart(2, "0")} s`;
+    if (reste <= 0) arreterFlux();
+  }, 1000);
+  setTimeout(decrireTelephone, 1500);
+}
+
+async function prendreCapture() {
+  if (!telephone.identifiant) return;
+  arreterFlux();
+  afficherEcran(await urlImage(`/appareils/${encodeURIComponent(telephone.identifiant)}/capture?t=${Date.now()}`));
+}
+
+async function prendreMain(bouton) {
+  if (!telephone.identifiant) return;
+  const r = await avecAttente(bouton, () =>
+    api("POST", "/appareils/{identifiant}/session", { params: { identifiant: telephone.identifiant }, corps: { etiquette: "insta-sender site" } }),
+  );
+  remplir($("#telephone-resultat"), r.ok ? message("succes", "Main prise : l'équipe voit « insta-sender site » sur ce téléphone.") : messageErreurs(r));
+  await decrireTelephone();
+}
+
+async function rendreMain(bouton) {
+  if (!telephone.identifiant) return;
+  const r = await avecAttente(bouton, () => api("DELETE", "/appareils/{identifiant}/session", { params: { identifiant: telephone.identifiant } }));
+  remplir($("#telephone-resultat"), r.ok ? message("succes", "Main rendue.") : messageErreurs(r));
+  await decrireTelephone();
+}
+
+async function agir(action) {
+  if (!telephone.identifiant) return;
+  if (!telephone.mainPrise) {
+    remplir($("#telephone-resultat"), message("alerte", "Prendre la main d'abord."));
+    return;
+  }
+  const r = await api("POST", "/appareils/{identifiant}/actions", { params: { identifiant: telephone.identifiant }, corps: action });
+  if (r.ok) {
+    const accuse = r.donnees.confirme ? "accusée par l'appareil" : "envoyée, non confirmée";
+    remplir($("#telephone-resultat"), message("succes", `${action.type} : ${accuse}. Seule l'image dit si l'écran a changé.`));
+    return;
+  }
+  if (r.erreurs.some((e) => e.code === "appareil.session_requise" || e.code === "appareil.controle_repris")) {
+    telephone.mainPrise = false;
+    activerPilotage();
+  }
+  remplir($("#telephone-resultat"), messageErreurs(r));
+}
+
+// Coordonnees affichees vers pixels de la capture, d'apres la taille reelle de l'image.
+function versCapture(evenement) {
+  const image = $("#telephone-ecran");
+  const cadre = image.getBoundingClientRect();
+  const echelle = Math.min(cadre.width / image.naturalWidth, cadre.height / image.naturalHeight);
+  const decalageX = (cadre.width - image.naturalWidth * echelle) / 2;
+  const decalageY = (cadre.height - image.naturalHeight * echelle) / 2;
+  const x = Math.round((evenement.clientX - cadre.left - decalageX) / echelle);
+  const y = Math.round((evenement.clientY - cadre.top - decalageY) / echelle);
+  return {
+    x: Math.min(image.naturalWidth - 1, Math.max(0, x)),
+    y: Math.min(image.naturalHeight - 1, Math.max(0, y)),
+  };
+}
+
+function brancherEcran() {
+  const image = $("#telephone-ecran");
+  const pret = () => telephone.mainPrise && image.naturalWidth > 0;
+  image.addEventListener("pointerdown", (e) => {
+    if (!pret()) return;
+    e.preventDefault();
+    image.setPointerCapture(e.pointerId);
+    telephone.appui = { ...versCapture(e), instant: performance.now(), clientX: e.clientX, clientY: e.clientY };
+  });
+  image.addEventListener("pointerup", (e) => {
+    const appui = telephone.appui;
+    telephone.appui = null;
+    if (!appui || !pret()) return;
+    const fin = versCapture(e);
+    const distance = Math.hypot(e.clientX - appui.clientX, e.clientY - appui.clientY);
+    const duree = performance.now() - appui.instant;
+    if (distance < 8) {
+      agir(duree > 500
+        ? { type: "appui_long", x: appui.x, y: appui.y, appui_ms: Math.min(10000, Math.round(duree)) }
+        : { type: "tap", x: appui.x, y: appui.y });
+    } else {
+      agir({ type: "balayage", x1: appui.x, y1: appui.y, x2: fin.x, y2: fin.y });
+    }
+  });
+  image.addEventListener("pointercancel", () => (telephone.appui = null));
+  image.addEventListener(
+    "wheel",
+    (e) => {
+      if (!pret()) return;
+      e.preventDefault();
+      const maintenant = performance.now();
+      if (maintenant - telephone.dernierDefilement < 800) return;
+      telephone.dernierDefilement = maintenant;
+      const point = versCapture(e);
+      const dy = Math.max(-600, Math.min(600, Math.round(e.deltaY * 2))) || (e.deltaY > 0 ? 200 : -200);
+      agir({ type: "defilement", x: point.x, y: point.y, dy });
+    },
+    { passive: false },
+  );
+  image.addEventListener("error", () => {
+    if (!image.src.startsWith("data:")) {
+      remplir($("#telephone-resultat"), message("alerte", "Image interrompue : flux coupé, durée maximale atteinte, ou téléphone indisponible."));
+      decrireTelephone();
+    }
+  });
+}
+
 document.addEventListener("DOMContentLoaded", () => {
   document.querySelectorAll("[role=tab]").forEach((b) => b.addEventListener("click", () => ouvrirOnglet(b.dataset.onglet)));
   document.querySelectorAll(".sous-onglets button").forEach((b) => b.addEventListener("click", () => ouvrirVue(b.dataset.vue)));
@@ -1139,9 +1509,33 @@ document.addEventListener("DOMContentLoaded", () => {
   $("#simulation").addEventListener("submit", lancerSimulation);
   $("#simulations-relire").addEventListener("click", chargerSimulations);
   $("#journal-vider").addEventListener("click", () => { etat.journal = []; $("#compteur-journal").textContent = "0"; rendreJournal(); });
+  $("#telephones-relire").addEventListener("click", chargerTelephones);
+  $("#telephone-choix").addEventListener("change", (e) => { arreterFlux(); telephone.identifiant = e.currentTarget.value; decrireTelephone(); });
+  $("#telephone-regarder").addEventListener("click", regarderFlux);
+  $("#telephone-arreter").addEventListener("click", () => { arreterFlux(); setTimeout(decrireTelephone, 1000); });
+  $("#telephone-capture").addEventListener("click", prendreCapture);
+  $("#telephone-prendre").addEventListener("click", (e) => prendreMain(e.currentTarget));
+  $("#telephone-rendre").addEventListener("click", (e) => rendreMain(e.currentTarget));
+  $("#telephone-accueil").addEventListener("click", () => agir({ type: "touche", nom: "accueil" }));
+  $("#telephone-multitache").addEventListener("click", () => agir({ type: "touche", nom: "multitache" }));
+  $("#telephone-recentrer").addEventListener("click", () => agir({ type: "recentrer" }));
+  $("#telephone-texte").addEventListener("submit", (e) => {
+    e.preventDefault();
+    const texte = $("#telephone-texte-valeur").value;
+    if (texte) agir({ type: "texte", texte });
+  });
+  window.addEventListener("beforeunload", arreterFlux);
+  brancherEcran();
+
+  $("#connexion-bouton").addEventListener("click", (e) => connecterParPasskey(e.currentTarget));
+  $("#deconnexion").addEventListener("click", () => { oublierSession(); demanderConnexion(); });
 
   rendreExemples();
   rendreLot();
   basculerValeur();
-  chargerEtat();
+  lireSession();
+  // Un lien d'invitation : https://<domaine>/demo/#invitation=<jeton>
+  const invitation = new URLSearchParams(location.hash.slice(1)).get("invitation");
+  if (invitation) preparerInvitation(invitation);
+  else chargerEtat();
 });

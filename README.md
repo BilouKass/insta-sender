@@ -1,33 +1,37 @@
 # insta-sender
 
-Warmup automatique de comptes Instagram sur des iPhones physiques iRemotech, piloté par des
-distributions statistiques plutôt que par des constantes.
+Warmup automatique de comptes Instagram sur des iPhones physiques loués chez ALI Remote, piloté par
+des distributions statistiques plutôt que par des constantes.
 
 Le projet ne cherche pas à faire des actions vite. Il cherche à ce qu'un compte se comporte comme une
 personne : à des heures plausibles, pendant des durées qui ne se répètent jamais, avec des gestes dont le
 profil de vitesse est celui d'un vrai doigt, et sans que deux comptes du parc se ressemblent.
 
+**Reprendre le projet sur un autre appareil : lire d'abord [`PASSATION.md`](PASSATION.md)** (installation,
+état, tout ce qui a été fait, consignes, pièges connus, reste à faire).
+
 ---
 
 ## Le canal de contrôle
 
-Point le plus souvent mal compris, et qui a changé le 2026-10-13 avec le passage à iRemotech. **Rien
-ne s'installe sur l'iPhone, rien ne s'y exécute.** L'appareil est un iPhone physique, dédié, en rack
-en Espagne, toujours allumé, et l'API en expose exactement trois choses : des images JPEG, un pointeur,
-et quelques actions système. Tout le reste est à nous.
+Point le plus souvent mal compris. **Notre code ne tourne pas sur l'iPhone.** L'appareil est un
+iPhone physique, dédié, toujours allumé, loué chez ALI Remote (décision Q1 du 2026-11-10), et son API
+en expose trois choses : des images JPEG, un pointeur, et des actions système. Tout le reste est à
+nous. Seule exception côté téléphone : ALI y installe sa propre application d'aide, qui porte le
+texte long, le presse-papiers et `open_url`.
 
 ```mermaid
 flowchart TB
     M["Orchestrateur<br/>règles, comportement, perception, gestes"]
-    R["API REST iRemotech<br/>api.iremotech.com/v1"]
-    F(["WebSocket flux<br/>trames JPEG quand l'écran change"])
-    C(["WebSocket contrôle<br/>positions du pointeur, 120 msg/s"])
+    R["API REST ALI Remote<br/>api.aliremote.com/api/v1"]
+    F(["WebSocket flux<br/>trames JPEG, 2 à 5 images/s"])
+    C(["WebSocket live<br/>trames mouse, jeton de 60 s, optionnel"])
     I["Instagram sur l'iPhone"]
 
-    M -->|"appareils, capture, actions, envoi de média, forfait du jour"| R
+    M -->|"appareils, capture, actions, session de contrôle, médias, crédits"| R
     M --> F
     M --> C
-    R -->|"tap, path, text, open_app…"| I
+    R -->|"tap, swipe, text, press, app_launch…"| I
     F -->|"observe les pixels"| I
     C -->|"agit, bouton tenu"| I
 ```
@@ -35,19 +39,24 @@ flowchart TB
 Trois précisions qui évitent des contresens.
 
 **Le pointeur est le seul effecteur.** Un seul curseur, sans pression, sans surface de contact, sans
-second doigt. Les gestes sont des suites de positions diffusées sur le WebSocket de contrôle, bouton
-tenu du poser à la levée ; une action `path` par REST, à vitesse constante, sert de repli. Le curseur
-est dessiné à l'écran par iOS, et savoir si Instagram peut détecter un périphérique de pointage est
-une question ouverte, que la sonde de V0 doit trancher.
+second doigt. Par REST, chaque balayage est une marche fixée par le boîtier, 8 pas en un tiers de
+seconde : notre étage geste n'y choisit que la course et le point de départ. Le canal live, activé par
+`INSTA_ALIREMOTE_LIVE=1`, laisse diffuser nos propres positions, cadence et disponibilité encore à
+mesurer ; sans lui, l'appareil retombe sur le pilote REST. Le relevé du 2026-11-09
+(`documentation/sonde_aliremote.md`) a trouvé AssistiveTouch allumé et le curseur visible à l'écran.
 
 **L'image est la seule perception.** Pas de hiérarchie d'interface, pas d'information système, pas de
 texte livré : ce que le logiciel sait, il le lit dans les pixels, par comparaison de gabarits et
-lecture de texte sur des zones. Le flux pousse une trame quand l'écran change ; une capture à la
-demande existe pour l'instant précis.
+lecture de texte sur des zones. Le flux pousse des trames à cadence réglée ; une capture à la demande
+existe pour l'instant précis.
 
-**L'iPhone est loué au mois, pas à la minute.** 50 $ par iPhone, allumé en permanence. Ce qui se
-compte désormais, c'est le forfait du jour : 500 actions, 72 000 trames et 100 Mo d'envois par iPhone,
-remis à zéro à minuit UTC, puis une facturation à l'usage à tarif non publié.
+**L'iPhone est loué au mois, l'usage se paie en crédits.** 49 $ par iPhone et par mois à l'unité.
+Chaque opération coûte des crédits : une action 2, une capture 10, une minute de flux 20. Environ
+6 000 crédits par iPhone sont inclus chaque jour, remis à zéro à minuit UTC ; au-delà, 0,45 $ le
+millier. Détail dans `documentation/plateforme_aliremote.md`.
+
+iRemotech, retenu du 2026-10-13 au 2026-11-10, reste une option : le nom est accepté par
+`INSTA_PLATEFORME`, mais son adaptateur n'est pas écrit.
 
 ---
 
@@ -63,7 +72,7 @@ flowchart TB
     AC["action<br/>catalogue métier : suivre, aimer, naviguer<br/>précondition, geste, post-condition"]
     PE["perception<br/>où suis-je, que vois-je, sur image seule<br/>gabarits versionnés par version d'app et taille de capture"]
     GE["geste<br/>trajectoire vers positions du pointeur"]
-    TR["transport<br/>client iRemotech REST + WebSocket"]
+    TR["transport<br/>client ALI Remote REST + WebSocket"]
 
     SC --> CO
     CO --> AC
@@ -80,7 +89,12 @@ flowchart TB
 | action | l'enchaînement métier et sa vérification | comment on tape sur l'écran |
 | perception | l'écran courant et la position des éléments | pourquoi on veut agir |
 | geste | la forme du mouvement | ce que le mouvement déclenche |
-| transport | la connexion, les canaux et le forfait du jour | tout le reste |
+| transport | la connexion, les canaux et les crédits | tout le reste |
+
+`orchestration` est la cible, pas encore écrite ; `action` n'a encore que son port, l'exécutant réel est à venir. La règle réellement
+vérifiée est la matrice des imports entre paquets de `tests/test_architecture.py`, détaillée en
+section 2 de `documentation/conception/architecture.md`. Un import qui la viole fait échouer les
+tests.
 
 Conséquence directe : **les deux couches du haut tournent sans téléphone.** C'est ce qui rend possible
 un simulateur qui échantillonne dix mille comptes pour zéro euro.
@@ -108,18 +122,18 @@ ne se passe visiblement, le bouton revient à son état initial. Sans vérificat
 abonnements réalisés alors qu'aucun n'est passé, les quotas se décrémentent pour rien, et on ne voit pas
 que le compte se fait brider.
 
-Observer a un prix, en trames du forfait et en pauses, donc chaque action déclare le **besoin minimal**
-qui lui suffit.
+Observer a un prix, en crédits et en pauses, donc chaque action déclare le **besoin minimal** qui
+lui suffit.
 
 | Façon de regarder | Coût | Quand |
 |---|---|---|
-| flux, dernière trame reçue | aucun aller-retour, une trame du forfait | défilement, détection d'interruption |
-| capture à la demande | un aller-retour HTTP, latence à mesurer | l'image d'après une action |
+| flux, dernière trame reçue | aucun aller-retour, 20 crédits par minute de flux ouvert | défilement, détection d'interruption |
+| capture à la demande | un aller-retour HTTP, 10 crédits, latence à mesurer | l'image d'après une action |
 | lecture de texte sur une zone | du calcul, 50 à 300 ms à mesurer | l'état d'un bouton, un compteur, une bio |
 
 Une capture et une lecture de texte avant chaque balayage produiraient une pause régulière avant
 chaque geste : le motif même qu'on cherche à éviter. Le coût de la perception est comportemental avant
-d'être financier, et sur iRemotech il ne se paie plus en minutes mais en trames et en régularité.
+d'être financier, et sur ALI il se paie en crédits et en régularité.
 
 ---
 
@@ -224,11 +238,11 @@ d'une loi tronquée. Une faute de frappe est une erreur, pas un champ ignoré en
 diffuse au pointeur sur le canal de contrôle, ou la réduit à une action `path` en repli. La cinématique
 devient testable sans téléphone, et changer de pilote ne touche pas une ligne de métier.
 
-**4. La trajectoire est calculée en entier, puis diffusée avec une horloge locale.** Rien ne s'installe
-sur l'iPhone : le pointeur est diffusé depuis l'orchestrateur, à 120 messages par seconde au plus, sur
-un réseau dont l'éditeur annonce moins de 50 ms de latence depuis l'Europe. Ce que la gigue fait au
-profil de vitesse, et si le pointeur saute ou voyage entre deux positions, est la première mesure de
-la sonde.
+**4. La trajectoire est calculée en entier, puis diffusée avec une horloge locale.** Notre code ne
+tourne pas sur l'iPhone : le pointeur est piloté depuis l'orchestrateur. Sur le canal live d'ALI, à
+30 messages par seconde par prudence tant que la cadence acceptée n'est pas mesurée ; par REST, la
+trajectoire est réduite à la marche fixe du boîtier, et `geste/reduction.py` journalise ce qu'elle
+perd. Ce que la gigue fait au profil de vitesse est une mesure de la sonde.
 
 **5. La reconnaissance d'écran est une fonction pure.** Signature `(observation, catalogue) -> état`,
 aucun accès appareil. C'est ce qui permet de rejouer des captures enregistrées et de tester toute la
@@ -267,8 +281,8 @@ insta_sender/
                     lecture.py, relecture du journal par contenu
                     flotte.py, les comptes d'un modele date par date
                     cout.py, part de loyer du jour, occupation par
-                    origine, actions et trames contre le forfait
-                    du jour de l'iPhone iRemotech
+                    origine, credits ALI poste par poste contre
+                    la part incluse du compte
                     variabilite.py, ce qui distingue un compte et
                     relie ses journees
                     rapport_simulation.py, des milliers de comptes
@@ -280,31 +294,45 @@ insta_sender/
                     derriere la meme interface, migrations
                     numerotees et table version_schema
   configuration/    parametres INSTA_* lus dans l'environnement [ecrit]
-                    et le .env de la racine ; journal JSON structlog
+                    et le .env de la racine ; journal JSON structlog ;
+                    ecriture atomique des fichiers d'etat
   contenu/          bibliotheque, registre JSON, moulinette [ecrit]
                     et publicateur simules, choix de la source
-  action/           catalogue metier                        [a venir]
-  perception/       capteur image, lecture de texte,        [a venir]
-                    gabarits, classificateur ; le graphe
-                    de navigation est ecrit (ecrans.py)
-  geste/            trajectoires, pilote pointeur           [a venir]
-  transport/        client iRemotech REST + WebSocket       [a venir]
+  transport/        contrats : modeles, capacites,          [ecrit]
+                    consommation, erreurs, appareil, fabrique ;
+                    profils de reference ; rejeu, la plateforme
+                    simulee des tests et du bac a sable
+    aliremote/      client REST, traduction des primitives, [ecrit]
+                    appareil, flux et canal live WebSocket
+  geste/            trajectoire.py, reduction.py vers les   [ecrit]
+                    capacites d'un appareil, pilotes.py
+                    (temps reel ou REST) et capteur
+  perception/       ecrans.py, graphe de navigation et pile [en partie]
+                    d'ecrans ; perception.py, le contrat et la
+                    perception simulee ; catalogue/ ; capteur
+                    image, gabarits et lecture de texte a venir
+  action/           executant.py, le port que le moteur      [en partie]
+                    appelle pour agir ; simule.py, l'executant
+                    du simulateur ; l'executant reel a venir
   orchestration/    planificateur, budget, incidents        [a venir]
   interface/        cli.py, la ligne de commande `insta` a  [ecrit]
-                    sortie JSON ; operations.py, le travail commun
-                    a la CLI et a l'API ; api.py, l'API HTTP FastAPI
+                    sortie JSON ; operations/, le travail commun
+                    a la CLI et a l'API ; api.py et routes/, l'API
                     qu'un site web pilote ; travaux.py, la file des
-                    simulations lancees par l'API
+                    simulations lancees par l'API ; appareils.py,
+                    les telephones vus par l'API : flux, controle ;
+                    demo/, la page de demonstration
 
 regles/             warmup_client.yaml, le protocole J0-J11 encode
                     schema_regles.json, genere pour l'autocompletion
-tests/              dont conftest.py, test_architecture.py, test_conformite_protocole.py,
-                    test_personnalite.py, test_persistance.py, test_sqlite.py,
-                    test_variabilite.py, test_non_repetition.py, test_publication.py,
-                    test_contenu.py, test_cout.py, test_rapport_simulation.py,
-                    test_cli.py et test_demonstrateur.py
-outils/             demonstration_journee.py, mesure_variabilite.py, maj_schema.py
-documentation/      cadrage, decisions, conception, feuille de route
+tests/              un fichier par sujet, dont test_architecture.py (regles de
+                    dependance et docstrings), test_contrat_plateforme.py (le
+                    meme contrat pour le rejeu et ALI simule), test_parite_api.py
+                    (chaque commande a sa route) et test_conformite_protocole.py
+outils/             demonstration_journee.py, mesure_variabilite.py, maj_schema.py,
+                    rapport_graphique.py, essai_reel.py
+documentation/      decisions, feuille de route, plateformes, conception,
+                    reference fournisseur, archive
 ```
 
 ---
@@ -327,8 +355,9 @@ documentation/      cadrage, decisions, conception, feuille de route
 
 Le parallélisme est **entre** iPhones, jamais dedans. Un superviseur lit une table de travaux et
 lance des processus ; dans chacun, un fil de lecture tient la dernière trame du flux à jour pendant
-que le fil de session diffuse le pointeur. Attention, le forfait du jour est par iPhone et
-`max_active_devices` par clé : ces compteurs doivent vivre en base, pas en mémoire d'un processus.
+que le fil de session diffuse le pointeur. Attention, chez ALI les crédits inclus sont comptés par
+iPhone et par agence, et les flux simultanés par clé : ces compteurs doivent vivre en base, pas en
+mémoire d'un processus.
 
 ---
 
@@ -336,7 +365,7 @@ que le fil de session diffuse le pointeur. Attention, le forfait du jour est par
 
 ```bash
 uv sync
-uv run pytest                    # 332 tests
+uv run pytest
 uv run python outils/demonstration_journee.py --jours 0,3,4
 ```
 
@@ -365,7 +394,14 @@ uv run insta api servir --bac-a-sable   # page de démo sur http://127.0.0.1:876
 ```
 
 `simuler` déroule la flotte en parallèle, un compte par tâche, et écrit le rapport en JSON et en
-texte : moyennes par jour du protocole, histogrammes, contraintes relâchées, coût iRemotech.
+texte : moyennes par jour du protocole, histogrammes, contraintes relâchées, coût estimé en crédits
+ALI, poste par poste. `outils/rapport_graphique.py` trace ce rapport en PNG, prix de revient de un à
+dix comptes par iPhone compris :
+
+```bash
+uv sync --extra rapport
+uv run python outils/rapport_graphique.py donnees/rapports/dix_mille.json --sortie donnees/rapports/
+```
 
 Le démonstrateur déroule des journées entières du protocole, session par session et action par action,
 sans téléphone et sans coût. Il affiche d'abord le profil du compte, tiré une fois de sa graine : ses
@@ -383,10 +419,10 @@ sessions, chaque publication est marquée `>>` avec la source tirée dans la bib
 légende. Les stories du jour 8 sont signalées épinglées à la une, le reel s'ajoute au jour 11, le
 carrousel arrive en maintien. Chaque publication a lieu après 2 à 4 minutes de scroll et en laisse 1 à
 3 après elle ; la visite du profil qui lit les stats de la session précédente est marquée `>>` aussi.
-Chaque jour se termine par son coût sur iRemotech : l'occupation de l'iPhone en minutes, les actions et
-les trames consommées sur le forfait du jour, et la part de loyer du compte, due même un jour de repos ;
-le total sépare le budget prévu, les minutes ajoutées aux sessions pour que les publications tiennent
-et le dépassement, puis le forfait et le loyer. Par défaut, les médias viennent d'une bibliothèque fictive en mémoire,
+Chaque jour se termine par son coût : l'occupation de l'iPhone en minutes, les crédits ALI du jour
+(actions, minutes de flux, fichiers envoyés) et le prix de revient, part de loyer comprise, due même
+un jour de repos ; le total sépare le budget prévu, les minutes ajoutées aux sessions pour que les
+publications tiennent et le dépassement, puis les crédits poste par poste et le loyer. Par défaut, les médias viennent d'une bibliothèque fictive en mémoire,
 neuf sources par type ; `--bibliotheque DOSSIER` lit une vraie bibliothèque rangée en
 `<modele>/<type>/<source>/`, et `--sans-medias` ne simule que le temps passé à publier.
 
@@ -440,6 +476,21 @@ alternance ; synchronie résiduelle sous 0,15 ; aucune métrique où le compte e
 de la variance, ce qui serait une personnalité figée. Les chiffres du jour se lisent avec la commande
 ci-dessus.
 
+L'essai réel joue une courte session de Reels sur un vrai téléphone ALI : pour chaque reel, il le
+regarde de 4 à 10 s, en aime au plus `--aimer`, tirés au hasard, et passe au suivant. Chaque geste
+passe par `ExecutantReel` (`insta_sender/action/reel.py`), qui le vérifie sur l'image et ne touche
+jamais un cœur déjà rouge. Laisser Instagram ouvert sur l'onglet Reels : si la première capture
+montre un autre écran, l'essai s'arrête sans aucun geste. Il s'arrête aussi quand quelqu'un prend la
+main, sur un écran inattendu et au plafond de crédits. Les captures, en JPEG, et un `journal.json`
+(étapes, issues, durées, crédits consommés) vont dans `captures/essai_reel/<horodatage>/`, hors
+dépôt. `--rejeu` joue la même session à blanc, sur un téléphone de rejeu qui dessine ses écrans, sans
+réseau et sans attendre.
+
+```bash
+uv run python outils/essai_reel.py --rejeu
+uv run python outils/essai_reel.py --appareil ph_7868eba358664b45ba99 --reels 5 --aimer 1
+```
+
 Toutes les options des outils, tirées de leurs analyseurs d'arguments :
 
 <!-- AUTO-GENERATED: outils/*.py, argparse. Ne pas éditer à la main. -->
@@ -477,6 +528,18 @@ Toutes les options des outils, tirées de leurs analyseurs d'arguments :
 |---|---|---|
 | `--verifier` | drapeau | ne rien ecrire, sortir en echec si le fichier commite a derive du schema |
 
+`outils/essai_reel.py`
+
+| Option | Défaut | Rôle |
+|---|---|---|
+| `--appareil` | aucun | public_id du telephone ALI ; obligatoire hors --rejeu |
+| `--reels` | `5` | nombre de reels a regarder |
+| `--aimer` | `1` | nombre maximal de likes |
+| `--plafond-credits` | `400.0` | credits ALI que la session peut depenser au plus |
+| `--dossier` | aucun | ou ecrire captures et journal ; par defaut captures/essai_reel/<horodatage> |
+| `--rejeu` | drapeau | essai a blanc sur un telephone de rejeu, sans reseau et sans attendre |
+| `--graine` | aucun | graine des durees et des likes tires |
+
 <!-- /AUTO-GENERATED -->
 
 Vérifications de qualité :
@@ -495,7 +558,7 @@ uv run python outils/maj_schema.py --verifier   # regles/schema_regles.json suit
 | Version | Contenu | État |
 |---|---|---|
 | V1 | moteur de programme et simulateur, sans téléphone, personnalité et état persistant par compte | **fait**, fermé le 2026-10-20 (chantier C1) : ligne de commande, dépôt SQLite, contraintes de non-répétition sur le nombre de sessions et le plafond d'abonnements, répartition des abonnements mesurée, simulateur à dix mille comptes avec histogrammes. Publication simulée écrite le 2026-09-21 |
-| V0 | client iRemotech, sonde d'un mois : clé, appareils, capture, tap, latence, cadence du flux, curseur | en attente du premier iPhone iRemotech |
+| V0 | client de la plateforme et sonde : clé, appareils, capture, tap, latence, cadence du flux, curseur | **en cours** : contrats de `transport/` et adaptateur ALI Remote écrits, testés contre une API simulée ; premier relevé sur le parc réel le 2026-11-09 par le MCP (`sonde_aliremote.md`) ; restent la mesure par l'API REST (latence, cadence, crédits) et le canal live |
 | V2 | perception sur image seule et premier contact réel | à venir |
 | V3 | engagement complet | à venir |
 | V3 bis | publication réelle du warmup : posts, stories et épinglage à la une, reels, carrousels | à venir, simulée depuis le 2026-09-21 |
@@ -503,35 +566,38 @@ uv run python outils/maj_schema.py --verifier   # regles/schema_regles.json suit
 | V5 | flotte, budget, incidents | à venir |
 | V6 | texte généré, Insights, régime au-delà de mille abonnés | **hors périmètre V1** |
 
-La plateforme est **iRemotech depuis le 2026-10-13**, décision de Baptiste : des iPhones physiques
-dédiés, loués 50 $ par mois, toujours allumés, pilotés par un pointeur et perçus par image seule.
-GeeLark est abandonné ; sa phase, les 3 et 4 octobre 2026, est archivée sur la branche
-`archive/geelark`, et `main` est revenu à l'arbre du 2026-09-27, le modèle statistique n'ayant pas
-bougé. Les documents de conception ont été repris le 2026-10-15 ; les faits vérifiés sont dans
-`documentation/plateforme_iremotech.md`, et chaque hypothèse restante renvoie à la sonde de V0.
+La plateforme est **ALI Remote depuis le 2026-11-10**, décision de Baptiste (Q1 de `decisions.md`) :
+des iPhones physiques dédiés, loués 49 $ par mois, toujours allumés, pilotés par un pointeur et perçus
+par image seule. Faits vérifiés dans `documentation/plateforme_aliremote.md` et
+`documentation/sonde_aliremote.md`. iRemotech, retenu du 2026-10-13 au 2026-11-10, reste une option
+non écrite ; sa fiche est `documentation/plateforme_iremotech.md`. GeeLark est abandonné depuis le
+2026-10-13 ; sa phase, les 3 et 4 octobre 2026, est archivée sur la branche `archive/geelark`.
+
+Une API HTTP et une page de démonstration pilotent le tout depuis un navigateur, en local : règles,
+paramètres, simulations, et depuis le 2026-11-10 les téléphones (liste, capture, flux, actions). Elle
+ne pilote pas encore de session Instagram : le moteur de décision n'est relié à aucun exécuteur réel.
 
 La publication fait partie du warmup depuis la révision du 2026-09-21 : un malentendu l'avait sortie
 du périmètre le 2026-09-12. Le compte publie un post et deux stories par jour de J3 à J11, épingle à
-la une les deux stories du jour 8 et publie son premier reel à J11. Notre exécuteur publie tout :
-iRemotech n'a aucune automatisation de publication. La partie hors ligne est écrite : `scenario/placement_publications.py` place les
+la une les deux stories du jour 8 et publie son premier reel à J11. Notre exécuteur publie tout,
+dans nos sessions et sous nos règles de placement. La partie hors ligne est écrite : `scenario/placement_publications.py` place les
 publications dans les sessions, le moteur les émet entre deux activités, et `insta_sender/contenu/`
 choisit la source de chaque publication dans une bibliothèque, sous le contrôle d'un registre JSON.
 Reste la publication sur téléphone, en V3 bis. Calendrier, règles de placement et contrats en section
 1 bis de `documentation/conception/specifications.md`.
 
-Les contraintes de non-répétition sont déclarées et validées. Seule celle sur les minutes par jour est
-appliquée. Depuis le 2026-09-17, elle est en mode `etendue_min` : les deux derniers budgets et celui
-du jour ne tiennent jamais tous dans une minute (`ContrainteEtendueMin` dans
-`insta_sender/comportement/contraintes.py`). L'ancien mode `ecart_min`, deux minutes d'écart avec
-chacun des trois derniers jours, forçait une alternance jour haut, jour bas et plafonnait la part de
-variance due au compte : mesuré le 2026-09-15. Il reste déclaré pour le nombre de sessions et les
-abonnements par jour. Ces deux contraintes et celle sur la répartition des abonnements par créneau
-restent à appliquer en V1.
+Les contraintes de non-répétition sont appliquées en mode `etendue_min` : les minutes par jour
+depuis le 2026-09-17, le nombre de sessions et les abonnements par jour depuis le 2026-10-20
+(`ContrainteEtendueMin` dans `insta_sender/comportement/contraintes.py`). Sur une fenêtre de deux
+jours, les deux dernières valeurs et celle du jour ne tiennent jamais toutes dans l'écart minimal.
+L'ancien mode `ecart_min` forçait une alternance jour haut, jour bas, mesurée le 2026-09-15. La
+répartition des abonnements par créneau est mesurée et signalée, pas refusée : voir C1 dans
+`decisions.md`.
 
 La persistance suit la décision Q13 : une interface `DepotComptes` (charger, enregistrer,
-identifiants) et une première implémentation `DepotFichiers`, un fichier JSON par compte, écrit dans
-un fichier temporaire puis remplacé d'un coup. SQLite viendra derrière la même interface avec
-l'organisateur.
+identifiants) et deux implémentations. `DepotFichiers`, un fichier JSON par compte écrit dans un
+fichier temporaire puis remplacé d'un coup, reste le défaut ; `DepotSqlite`, en WAL avec migrations
+numérotées, se choisit par `INSTA_DEPOT=sqlite`.
 
 ---
 
@@ -541,21 +607,22 @@ l'organisateur.
 |---|---|
 | `documentation/decisions.md` | ce qui est tranché, ce qui reste ouvert |
 | `documentation/roadmap.md` | V0 à V7, jalons visibles, chemin critique |
-| `documentation/roadmap_technique.md` | la vue de l'ingénieur : état réel du code au 2026-10-20, chantiers, dépendances, tests d'acceptation, risques |
+| `documentation/roadmap_technique.md` | la vue de l'ingénieur : état réel du code, chantiers, dépendances, tests d'acceptation, risques |
 | `documentation/conception/architecture.md` | couches, modèle de données, cycle d'une session, coûts |
 | `documentation/conception/specifications.md` | contrats, schéma SQL, ligne de commande, critères d'acceptation |
 | `documentation/conception/api.md` | l'API HTTP qu'un site web pilote : routes, codes, édition du fichier de règles par lots, paramètres, simulations ; schéma dans `openapi.json` |
 | `regles/warmup_client.yaml` | **le protocole J0 à J11 encodé. Source de vérité du format.** |
 | `documentation/conception/format_regles.md` | les mécanismes du format et les réglages corrigés par la mesure |
-| `documentation/conception/gestes.md` | trajectoires, corpus, modèle de donneur, protocole d'enregistrement |
+| `documentation/conception/gestes.md` | trajectoires générées analytiquement (Q25), réduction vers les capacités de l'appareil ; le corpus de donneurs est abandonné |
 | `documentation/conception/boucle_perception.md` | ce que le logiciel voit, sur image seule, et comment il reconnaît une niche |
 | `documentation/conception/source_contenu.md` | d'où viennent les médias, moulinette ffmpeg, registre de dérivation |
 | `documentation/conception/stack.md` | choix techniques et lexique du projet |
 | `documentation/conception/diagrammes.md` | diagrammes de classes et d'objets, projet actuel et cible finale, Mermaid dans `conception/diagrammes/` |
-| `documentation/conception/portage_prototype.md` | ce qui a été récupéré du prototype, et comment |
-| `documentation/plateforme_geelark.md` | historique : faits vérifiés sur GeeLark, plateforme abandonnée le 2026-10-13 |
-| `documentation/plateforme_iremotech.md` | **la plateforme retenue** : iPhones physiques pilotés au pointeur, faits vérifiés le 2026-10-07, API, forfaits, sonde d'un mois |
+| `documentation/plateforme_aliremote.md` | **la plateforme retenue** : ALI Remote V2, faits vérifiés le 2026-11-02, API, crédits, tarifs, comparaison avec iRemotech |
+| `documentation/sonde_aliremote.md` | premier relevé sur le parc réel, le 2026-11-09 : modèle, pays, curseur, AssistiveTouch, inertie du balayage |
+| `documentation/reference/` | référence fournisseur : OpenAPI ALI v1 (`aliremoteapiv1.json`) et skill d'agent ALI (`aliremote_skill.md`) |
+| `documentation/plateforme_iremotech.md` | l'option écartée le 2026-11-10 : iPhones physiques pilotés au pointeur, faits vérifiés le 2026-10-07 |
 | `documentation/perception_image_modeles.md` | percevoir l'interface par l'image : alternatives, comparatif des modèles de localisation et de lecture de texte, recommandation en trois niveaux (2026-10-15) |
 | `documentation/questions_associe.md` | questionnaire de cadrage produit |
-| `documentation/questions_cadrage.md` | questions de cadrage et faits déjà établis par la recherche |
 | `documentation/reponde_client.md` | le protocole J0 à J11 tel que fourni par le client |
+| `documentation/archive/` | historique, plus à jour : `plateforme_geelark.md` (abandonnée le 2026-10-13), `questions_cadrage.md` (cadrage de l'époque GeeLark), `portage_prototype.md` (portage terminé) |

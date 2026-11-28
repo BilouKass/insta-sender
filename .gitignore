@@ -9,3 +9,5 @@ __pycache__/
 .env
 # etat local d'execution : comptes du depot, base SQLite, rapports de simulation
 donnees/
+# captures d'ecran des telephones reels, corpus de C2 : contenu Instagram, hors depot
+captures/

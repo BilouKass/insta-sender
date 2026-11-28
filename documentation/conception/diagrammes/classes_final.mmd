@@ -1,5 +1,5 @@
 ---
-title: Diagramme de classes, projet final (cible de conception, iRemotech)
+title: Diagramme de classes, projet final (cible de conception, ALI Remote depuis le 2026-11-10)
 ---
 classDiagram
 direction LR
@@ -30,16 +30,13 @@ namespace noyau_statistique_inchange {
 }
 
 namespace transport {
-  class ClientIremotech {
+  class ClientAli {
     +url: str
     +cle: SecretStr
-    +perimetres: read|control|stream|upload
-    +lister_appareils() Appareil[]
-    +capture(public_id) bytes
-    +action(public_id, action) dict
-    +ticket_media(public_id) MediaTicket
-    +usage() Forfait
-    -reprise sur 429/503, erreurs RFC 7807
+    +perimetres: devices.read|snapshot|control|stream, media.*
+    +requete(methode, chemin, idempotent) Response
+    +usage() Credits
+    -reprise unique sur limite de debit, erreurs RFC 7807
   }
   class Appareil {
     <<Protocol>>
@@ -51,7 +48,8 @@ namespace transport {
     +action(action)
     +envoyer_media(fichier)
   }
-  class AppareilIremotech
+  class AppareilAli
+  class PlateformeAli
   class CapacitesAppareil {
     +snapshot_largeur, snapshot_hauteur
     +version_ios: str
@@ -68,11 +66,13 @@ namespace transport {
   class CanalControle {
     +pointeur: (x, y)
     +bouton: 0|1
-    +envoyer(trame_souris | scroll | key | text)
-    +cadence_max = 120/s
+    +envoyer(trame_mouse)
+    +cadence = 30/s, a sonder
+    +jeton de 60 s renouvele
   }
-  class Forfait {
-    +actions, trames, captures, envois
+  class Credits {
+    +action 2, capture 10, minute de flux 20
+    +inclus par iPhone et par agence
     +remis_a_zero_a: datetime UTC
   }
 }
@@ -195,7 +195,7 @@ namespace orchestration {
   class BudgetJour {
     +iphone: str
     +actions, trames, captures, envois
-    +forfait: Forfait
+    +credits: Credits
     +refuser_si_insuffisant(session)
     +couper_si_epuise()
   }
@@ -215,7 +215,8 @@ namespace orchestration {
 
 namespace interface_et_configuration {
   class Parametres {
-    +cle_iremotech: SecretStr
+    +aliremote_cle: SecretStr
+    +plateforme: rejeu|aliremote|iremotech
     +dossier_donnees, regles, depot
   }
   class cli {
@@ -228,12 +229,13 @@ namespace interface_et_configuration {
   }
 }
 
-Appareil <|.. AppareilIremotech
-AppareilIremotech --> ClientIremotech
-AppareilIremotech --> CapacitesAppareil
-AppareilIremotech ..> FluxImages : flux()
-AppareilIremotech ..> CanalControle : canal()
-ClientIremotech ..> Forfait : usage()
+Appareil <|.. AppareilAli
+PlateformeAli --> AppareilAli : fournit
+AppareilAli --> ClientAli
+AppareilAli --> CapacitesAppareil
+AppareilAli ..> FluxImages : flux()
+AppareilAli ..> CanalControle : canal live, facultatif
+ClientAli ..> Credits : usage()
 
 Perception <|.. PerceptionReelle
 PerceptionReelle --> CapteurImage
@@ -290,7 +292,7 @@ Planificateur --> DepotComptes
 Planificateur --> ReglesWarmup
 Planificateur ..> Travail
 Planificateur --> CycleDeVie
-BudgetJour --> Forfait
+BudgetJour --> Credits
 Rapport --> DepotComptes
 Rapport --> BudgetJour
 
@@ -298,4 +300,4 @@ cli --> Parametres
 cli ..> Planificateur
 cli ..> ExecuteurSession
 cli ..> Rapport
-cli ..> ClientIremotech
+cli ..> PlateformeAli

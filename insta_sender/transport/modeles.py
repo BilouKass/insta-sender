@@ -96,6 +96,15 @@ class OuvrirApplication:
 
 
 @dataclass(frozen=True)
+class FermerApplication:
+    """Fermer l'application au premier plan, par le selecteur d'apps, comme a la main.
+
+    Elle ne choisit pas l'application : c'est celle qui est devant. Ajoutee le
+    2026-11-14 : Instagram se ferme a la fin de chaque session.
+    """
+
+
+@dataclass(frozen=True)
 class Recentrer:
     """Remettre le pointeur a une position connue (`recalibrate`, `calibrate`)."""
 
@@ -109,6 +118,7 @@ Primitive = (
     | Texte
     | Touche
     | OuvrirApplication
+    | FermerApplication
     | Recentrer
 )
 """Tout ce qu'on peut demander a un appareil par `Appareil.executer`."""

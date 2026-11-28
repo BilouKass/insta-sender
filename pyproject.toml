@@ -1,7 +1,7 @@
 [project]
 name = "insta-sender"
 version = "0.1.0"
-description = "Warmup humanlike de comptes Instagram sur iPhones iRemotech"
+description = "Warmup humanlike de comptes Instagram sur iPhones physiques pilotes a distance"
 requires-python = ">=3.12"
 dependencies = [
     "numpy>=2.0",
@@ -12,19 +12,23 @@ dependencies = [
     "tenacity>=8.3",
     "structlog>=24.1",
     "typer>=0.12",
+    "tzdata>=2024.1",
 ]
 
 [project.optional-dependencies]
-# Ajoutees avec le paquet transport, chantier C0 : flux JPEG et canal de
-# controle WebSocket d'iRemotech, decodage des captures.
-appareil = ["websockets>=12.0", "pillow>=10.0"]
+# Ajoutees avec le paquet transport, chantier C0 : WebSockets de flux et de
+# controle (ALI Remote, iRemotech plus tard), decodage des captures.
+appareil = ["websockets>=17.0", "pillow>=10.0"]
 rapport = [
     "matplotlib>=3.9",
 ]
 # Ajoutee le 2026-11-09 : l'API HTTP qu'un site web pilote, `insta api servir`.
 api = [
+    "cryptography>=43",
     "fastapi>=0.115",
+    "pyjwt>=2.9",
     "uvicorn>=0.30",
+    "webauthn>=2.2",
 ]
 
 [dependency-groups]
@@ -34,6 +38,9 @@ dev = [
     "ruff>=0.5",
     "mypy>=1.10",
     "fastapi>=0.115",
+    "cryptography>=43",
+    "pyjwt>=2.9",
+    "webauthn>=2.2",
 ]
 
 [project.scripts]
@@ -73,6 +80,7 @@ files = [
     "insta_sender/configuration",
     "insta_sender/interface",
     "insta_sender/geste",
+    "insta_sender/orchestration",
     "insta_sender/transport",
     "insta_sender/perception/perception.py",
 ]

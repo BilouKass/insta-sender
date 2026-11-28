@@ -9,6 +9,12 @@ Trois inconnues, a mesurer par le test reel sous `INSTA_ALIREMOTE_LIVE=1` :
 la cadence que le canal accepte (30 Hz ici, valeur prudente), si iOS recoit nos
 positions telles quelles, et si tous les telephones l'ont (`409 live_unavailable`
 sinon, auquel cas l'appareil retombe sur le pilote REST).
+
+Deux pertes se distinguent. `ControleRepris` : le renouvellement dit que quelqu'un
+d'autre tient le telephone, on s'arrete. `CanalPerdu` : la connexion a lache
+(renouvellement en echec, reponse mal formee, nouveau boitier injoignable, socket
+morte a l'envoi) ; personne n'a pris la main, l'appelant peut retomber sur le REST.
+Dans les deux cas le fil s'arrete, la socket est fermee et la cause est journalisee.
 """
 
 from __future__ import annotations
@@ -20,10 +26,14 @@ from contextlib import suppress
 from datetime import UTC, datetime
 from typing import Any
 
+import structlog
+
 from insta_sender.transport.aliremote.client import ClientAli
 from insta_sender.transport.aliremote.flux import ConnexionWS, FabriqueWS, connexion_websockets
 from insta_sender.transport.consommation import Poste
-from insta_sender.transport.erreurs import ControleRepris
+from insta_sender.transport.erreurs import CanalPerdu, ControleRepris, ErreurPlateforme
+
+_journal = structlog.get_logger(sous_systeme="transport.aliremote")
 
 CADENCE_LIVE_HZ = 30
 """Messages par seconde que l'on s'autorise ; non publie par ALI [a sonder]."""
@@ -40,6 +50,7 @@ class CanalLiveAli:
         debiter: Callable[[Poste, float], None],
         fabrique_ws: FabriqueWS = connexion_websockets,
         maintenant: Callable[[], datetime] = lambda: datetime.now(UTC),
+        delai_min_s: float = 1.0,
     ) -> None:
         self._client = client
         self._identifiant = identifiant
@@ -47,6 +58,7 @@ class CanalLiveAli:
         self._debiter = debiter
         self._fabrique = fabrique_ws
         self._maintenant = maintenant
+        self._delai_min_s = delai_min_s
         self._verrou = threading.Lock()
         self._arret = threading.Event()
         self._fil: threading.Thread | None = None
@@ -55,7 +67,8 @@ class CanalLiveAli:
         self._reference = ""
         self._adresse = ""
         self._renouveler_a = ""
-        self._perdu = False
+        self._perte: ErreurPlateforme | None = None
+        """Pourquoi le canal ne sert plus, une fois perdu ; None tant qu'il tient."""
 
     @property
     def cadence_max_hz(self) -> int:
@@ -81,6 +94,7 @@ class CanalLiveAli:
         self._adresse = session["control_url"]
         self._renouveler_a = session["renew_after"]
         self._connexion = self._fabrique(self._adresse, {})
+        self._perte = None
         self._authentifier(session["token"])
         self._arret.clear()
         self._fil = threading.Thread(
@@ -90,8 +104,11 @@ class CanalLiveAli:
 
     def deplacer(self, x: int, y: int, appuye: bool) -> None:
         """Place le pointeur, bouton tenu ou releve."""
-        if self._perdu or self._connexion is None:
-            raise ControleRepris("le controle du telephone a ete repris")
+        perte = self._perte
+        if perte is not None:
+            raise type(perte)(perte.message, code_plateforme=perte.code_plateforme)
+        if self._connexion is None:
+            raise CanalPerdu("canal live ferme")
         self._envoyer(
             {
                 "type": "mouse",
@@ -115,9 +132,14 @@ class CanalLiveAli:
     def _envoyer(self, message: dict[str, Any]) -> None:
         connexion = self._connexion
         if connexion is None:
-            raise ControleRepris("canal live ferme")
-        with self._verrou:
-            connexion.send(json.dumps(message))
+            raise CanalPerdu("canal live ferme")
+        try:
+            with self._verrou:
+                connexion.send(json.dumps(message))
+        except Exception as erreur:
+            perte = CanalPerdu(f"envoi impossible sur le canal live : {type(erreur).__name__}")
+            self._perdre(perte, erreur)
+            raise perte from erreur
 
     def _authentifier(self, jeton: str) -> None:
         self._envoyer({"type": "auth", "token": jeton})
@@ -125,8 +147,16 @@ class CanalLiveAli:
     def _supprimer_session(self) -> None:
         if self._session is None:
             return
-        with suppress(Exception):
+        try:
             self._client.requete("DELETE", f"/devices/{self._identifiant}/live/{self._session}")
+        except Exception:
+            # La session live expire d'elle-meme ; on le dit, sans lever a la fermeture.
+            _journal.warning(
+                "aliremote.liberation_echouee",
+                appareil=self._identifiant,
+                quoi="session_live",
+                exc_info=True,
+            )
         self._session = None
 
     def _secondes_avant_renouvellement(self) -> float:
@@ -135,33 +165,72 @@ class CanalLiveAli:
         except ValueError:
             return 25.0
         # Un jeton vit 60 s : une echeance plus lointaine est une horloge fausse.
-        return min(60.0, max(1.0, (echeance - self._maintenant()).total_seconds()))
+        restant = (echeance - self._maintenant()).total_seconds()
+        return min(60.0, max(self._delai_min_s, restant))
 
     def _renouveler(self) -> None:
+        """Le fil : renouvelle le jeton a chaque echeance, jusqu'a l'arret ou la perte."""
         while not self._arret.wait(self._secondes_avant_renouvellement()):
             try:
-                session = self._client.requete(
-                    "POST",
-                    f"/devices/{self._identifiant}/live/{self._session}/renew",
-                    json={},
-                ).json()
-            except Exception:
-                self._perdu = True
+                self._renouveler_une_fois()
+            except ErreurPlateforme as perte:
+                self._perdre(perte, perte)
                 return
-            self._debiter(Poste.REQUETE, 1.0)
-            self._debiter(Poste.MINUTE_FLUX, 0.5)
-            if not session.get("control"):
-                self._perdu = True
+            except Exception as erreur:
+                self._perdre(
+                    CanalPerdu(f"renouvellement live impossible : {type(erreur).__name__}"),
+                    erreur,
+                )
                 return
-            self._renouveler_a = session["renew_after"]
-            adresse = session.get("control_url") or self._adresse
-            if adresse != self._adresse:
-                # Le telephone a change de boitier : nouvelle socket, nouveau jeton.
-                ancienne = self._connexion
-                self._adresse = adresse
-                self._connexion = self._fabrique(adresse, {})
-                if ancienne is not None:
-                    with suppress(Exception):
-                        ancienne.close()
+
+    def _renouveler_une_fois(self) -> None:
+        try:
+            session = self._client.requete(
+                "POST",
+                f"/devices/{self._identifiant}/live/{self._session}/renew",
+                json={},
+            ).json()
+        except ErreurPlateforme as erreur:
+            if isinstance(erreur, ControleRepris):
+                raise
+            raise CanalPerdu(
+                f"renouvellement live refuse : {erreur.message}",
+                code_plateforme=erreur.code_plateforme,
+            ) from erreur
+        self._debiter(Poste.REQUETE, 1.0)
+        self._debiter(Poste.MINUTE_FLUX, 0.5)
+        if not session.get("control"):
+            detenteur = session.get("control_holder") or {}
+            raise ControleRepris(
+                f"le telephone est tenu par {detenteur.get('name') or 'quelqu un'}"
+            )
+        renouveler_a = session["renew_after"]
+        jeton = session["token"]
+        adresse = session.get("control_url") or self._adresse
+        if adresse != self._adresse:
+            # Le telephone a change de boitier : nouvelle socket, nouveau jeton.
+            ancienne = self._connexion
+            self._connexion = self._fabrique(adresse, {})
+            self._adresse = adresse
+            if ancienne is not None:
+                with suppress(Exception):
+                    ancienne.close()
+        self._renouveler_a = renouveler_a
+        self._authentifier(jeton)
+
+    def _perdre(self, perte: ErreurPlateforme, cause: BaseException) -> None:
+        """Marque le canal perdu, ferme la socket, et le dit au journal."""
+        if self._perte is not None:
+            return
+        self._perte = perte
+        _journal.warning(
+            "aliremote.live_perdu",
+            appareil=self._identifiant,
+            code=perte.code,
+            cause=type(cause).__name__,
+            detail=str(cause),
+        )
+        connexion = self._connexion
+        if connexion is not None:
             with suppress(Exception):
-                self._authentifier(session["token"])
+                connexion.close()

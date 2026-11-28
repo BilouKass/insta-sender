@@ -76,6 +76,8 @@ class Panne:
     code: str
     retry_after: float | None = None
     fois: int = 1
+    coupure: type[httpx.TransportError] | None = None
+    """Si posee, la requete ne recoit aucune reponse : cette exception est levee."""
 
 
 class FausseConnexion:
@@ -140,6 +142,10 @@ class ServeurAli:
     connexions: list[FausseConnexion] = field(default_factory=list)
     depenses: dict[str, dict[str, dict[str, int]]] = field(default_factory=dict)
     sessions_live: dict[str, str] = field(default_factory=dict)
+    renouvellement: dict[str, Any] = field(default_factory=dict)
+    """Champs a imposer a la reponse d'un renouvellement live ; None retire le champ."""
+    ws_refusees: set[str] = field(default_factory=set)
+    """Adresses WebSocket dont la poignee de main echoue."""
 
     # -- branchements ----------------------------------------------------------
 
@@ -149,6 +155,8 @@ class ServeurAli:
 
     def fabrique_ws(self, url: str, entetes: dict[str, str]) -> FausseConnexion:
         """Une fausse connexion : flux (ready puis une image) ou controle live."""
+        if url in self.ws_refusees:
+            raise ConnectionRefusedError(f"poignee de main refusee : {url}")
         if "/stream" in url:
             ready = json.dumps(
                 {"type": "ready", "device": "ph", "screen": {"width": 750, "height": 1334}}
@@ -206,6 +214,8 @@ class ServeurAli:
                 and chemin.endswith(panne.suffixe)
             ):
                 panne.fois -= 1
+                if panne.coupure is not None:
+                    raise panne.coupure("coupure simulee", request=requete)
                 return self._probleme(panne.statut, panne.code, retry_after=panne.retry_after)
         if chemin == "/devices":
             return self._lister(requete)
@@ -310,24 +320,32 @@ class ServeurAli:
         session_id = "11111111-2222-3333-4444-555555555555"
         self.sessions_live[session_id] = telephone.public_id
         self._depenser(telephone.public_id, "stream_minutes")
-        return httpx.Response(
-            201 if suite == "/live" else 200,
-            json={
-                "session_id": session_id,
-                "device": telephone.public_id,
-                "device_ref": "ref_" + telephone.public_id,
-                "token": "jeton_live",
-                "expires_at": "2099-01-01T00:01:00Z",
-                "renew_after": "2099-01-01T00:00:30Z",
-                "paid_through": "2099-01-01T00:01:00Z",
-                "stream_url": "wss://box.simule/stream",
-                "audio_url": "wss://box.simule/audio",
-                "control_url": "wss://box.simule/control",
-                "control": True,
-                "control_holder": None,
-                "screen": {"width": telephone.largeur, "height": telephone.hauteur},
-            },
-        )
+        corps = self._corps_live(session_id, telephone)
+        if suite != "/live":
+            for cle, valeur in self.renouvellement.items():
+                if valeur is None:
+                    corps.pop(cle, None)
+                else:
+                    corps[cle] = valeur
+        return httpx.Response(201 if suite == "/live" else 200, json=corps)
+
+    @staticmethod
+    def _corps_live(session_id: str, telephone: TelephoneSimule) -> dict[str, Any]:
+        return {
+            "session_id": session_id,
+            "device": telephone.public_id,
+            "device_ref": "ref_" + telephone.public_id,
+            "token": "jeton_live",
+            "expires_at": "2099-01-01T00:01:00Z",
+            "renew_after": "2099-01-01T00:00:30Z",
+            "paid_through": "2099-01-01T00:01:00Z",
+            "stream_url": "wss://box.simule/stream",
+            "audio_url": "wss://box.simule/audio",
+            "control_url": "wss://box.simule/control",
+            "control": True,
+            "control_holder": None,
+            "screen": {"width": telephone.largeur, "height": telephone.hauteur},
+        }
 
     def _media(self, methode: str, telephone: TelephoneSimule, suite: str) -> httpx.Response:
         if suite == "/media" and methode == "POST":

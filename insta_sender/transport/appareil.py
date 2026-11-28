@@ -42,7 +42,12 @@ class SourceTrames(Protocol):
         ...
 
     def derniere_trame(self) -> Capture | None:
-        """La trame la plus recente, ou None si aucune n'est encore arrivee."""
+        """La trame la plus recente, ou None si aucune n'est encore arrivee.
+
+        Leve `DiffusionCoupee` quand le flux est tombe sans retour : l'appelant
+        retombe sur une capture ou rouvre le flux, il ne sert jamais une image
+        perimee comme si elle etait fraiche.
+        """
         ...
 
     @property

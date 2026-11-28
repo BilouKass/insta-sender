@@ -3,9 +3,13 @@
 Une seule implementation du pas quotidien : `derouler_journee` prend l'etat du
 compte, les regles et un jour, rend la journee vecue et met l'etat a jour. Le
 demonstrateur, les tests de conformite et les mesures passent tous par elle, et
-simulent donc exactement la meme chose. L'organisateur l'appellera une fois par
-jour avec l'etat lu dans le depot ; `simuler_compte` n'est que la boucle qui
+simulent donc exactement la meme chose. `simuler_compte` n'est que la boucle qui
 l'enchaine sur plusieurs jours, a partir d'un etat neuf.
+
+L'organisateur, lui, ne peut pas derouler une journee d'une traite : chaque
+session se joue a son heure, sur le telephone du compte. Il passe par les trois
+temps dont `derouler_journee` n'est que l'enchainement : `preparer_journee`,
+`jouer_session` pour chaque session, `clore_journee`.
 
 Avant ce module, la boucle etait recopiee dans quatre fichiers. Deux des copies
 ne passaient pas l'historique des quotas, si bien que les tests de visionnage et
@@ -25,15 +29,17 @@ sessions, puis passe par le publicateur apres elles.
 from __future__ import annotations
 
 from collections.abc import Iterable, Iterator
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import date, timedelta
 
+from insta_sender.action.executant import Executant
 from insta_sender.comportement.aleatoire import Aleatoire, graine_session
 from insta_sender.compte.etat import EtatCompte, nouvel_etat
 from insta_sender.contenu.moulinette import MediaPret
 from insta_sender.contenu.publicateur import Publicateur, ResultatPublication
 from insta_sender.contenu.registre import ReleveStats
 from insta_sender.contenu.source import SourceContenu
+from insta_sender.scenario.niches import RechercheNiche
 from insta_sender.scenario.personnalite import (
     AjustementsJour,
     ajustements_du_jour,
@@ -130,20 +136,90 @@ class JourneeSimulee:
             yield from session.journal
 
 
+@dataclass
+class JourneeEnCours:
+    """Une journee preparee, dont les sessions se jouent une par une, a leur heure.
+
+    L'organisateur la prepare le matin (`preparer_journee`), joue chaque session
+    quand son heure vient et que le telephone du compte est libre (`jouer_session`),
+    puis la clot (`clore_journee`). Une session jamais jouee, abandonnee parce que le
+    telephone etait pris trop longtemps par exemple, n'empeche pas la cloture.
+    `derouler_journee` fait les trois d'une traite.
+
+    `plan` et `quotas` valent None un jour de repos du protocole.
+    """
+
+    compte: str
+    numero: int
+    date: date
+    jour: JourEffectif
+    ajustements: AjustementsJour
+    plan: JourPlanifie | None = None
+    quotas: CompteurQuotas | None = None
+    placement: PlacementJour = AUCUNE_PUBLICATION
+    medias: dict[int, MediaPret] = field(default_factory=dict)
+    """Les medias reserves, par rang de publication, tant qu'ils ne sont ni publies
+    ni liberes."""
+    sans_source: frozenset[int] = frozenset()
+    sessions: list[SessionSimulee] = field(default_factory=list)
+    """Les sessions jouees, dans l'ordre ou elles l'ont ete."""
+    emises: list[PublicationPrevue] = field(default_factory=list)
+    consultations: list[ConsultationEmise] = field(default_factory=list)
+    ecartees: set[int] = field(default_factory=set)
+    """Les rangs des sessions qui ne se joueront pas ici : jouees avant un redemarrage
+    de l'organisateur, ou manquees."""
+    recherche: RechercheNiche | None = None
+    """Le vocabulaire de la niche du compte, pose par l'organisateur ; None en
+    simulation, ou pour un compte sans niche : les recherches ne tapent rien."""
+
+    def a_jouer(self) -> tuple[SessionPlanifiee, ...]:
+        """Les sessions du plan ni jouees ni ecartees, dans l'ordre du plan."""
+        if self.plan is None:
+            return ()
+        jouees = {simulee.session.index for simulee in self.sessions} | self.ecartees
+        return tuple(s for s in self.plan.sessions if s.index not in jouees)
+
+
 def derouler_journee(
     regles: ReglesWarmup,
     etat: EtatCompte,
     numero: int,
     date_jour: date,
     contenu: ChaineContenu | None = None,
+    executant: Executant | None = None,
 ) -> JourneeSimulee:
-    """Deroule un jour du protocole pour un compte, et met son etat a jour.
+    """Deroule un jour du protocole pour un compte, d'une traite, et met son etat a jour.
+
+    Les trois temps de l'organisateur enchaines : preparer la journee, jouer
+    chacune de ses sessions dans l'ordre, la clore.
+
+    Raises:
+        ErreurRegles: si le jour demande depasse le programme et qu'il n'existe
+            pas de section maintien.
+    """
+    en_cours = preparer_journee(regles, etat, numero, date_jour, contenu)
+    for session in en_cours.a_jouer():
+        jouer_session(regles, etat, en_cours, session, contenu, executant)
+    return clore_journee(regles, etat, en_cours, contenu)
+
+
+def preparer_journee(
+    regles: ReglesWarmup,
+    etat: EtatCompte,
+    numero: int,
+    date_jour: date,
+    contenu: ChaineContenu | None = None,
+) -> JourneeEnCours:
+    """Prepare un jour du protocole pour un compte, sans jouer aucune session.
 
     Dans l'ordre : l'humeur avance d'un jour, la rupture du jour est tiree si le
     compte est en maintien et que c'est son jour de repos, les ajustements du
-    jour sont calcules, la journee est planifiee, ses publications placees, puis
-    elle est deroulee session par session. L'etat retient le budget, l'humeur,
-    les quotas consommes, la date et la repartition des publications.
+    jour sont calcules, la journee est planifiee, ses publications placees et
+    leurs medias reserves. L'etat retient deja l'humeur, la date, le budget et la
+    repartition des publications ; les quotas, eux, ne bougent qu'en jouant.
+
+    Tout ce qui est tire ici derive de la graine du compte et de la date : la meme
+    preparation, refaite sur le meme etat, rend le meme plan.
 
     Raises:
         ErreurRegles: si le jour demande depasse le programme et qu'il n'existe
@@ -161,7 +237,7 @@ def derouler_journee(
     etat.derniere_date = date_jour
 
     if jour.repos or not jour.plan_journee:
-        return JourneeSimulee(etat.identifiant, jour, date_jour, None, None, (), ajustements)
+        return JourneeEnCours(etat.identifiant, numero, date_jour, jour, ajustements)
 
     alea_jour = Aleatoire(graine_session(etat.graine, date_jour.isoformat(), 0))
     plan = planifier_journee(
@@ -206,62 +282,137 @@ def derouler_journee(
         if contenu is not None
         else frozenset()
     )
+    return JourneeEnCours(
+        etat.identifiant,
+        numero,
+        date_jour,
+        jour,
+        ajustements,
+        plan,
+        quotas,
+        placement,
+        medias,
+        sans_source,
+    )
 
-    sessions: list[SessionSimulee] = []
-    emises: list[PublicationPrevue] = []
-    consultations: list[ConsultationEmise] = []
-    for session in plan.sessions:
-        moteur = MoteurSession(
-            regles,
-            jour,
-            Aleatoire(graine_session(etat.graine, date_jour.isoformat(), session.index + 1)),
-            quotas,
-            ajustements,
-        )
-        # Publier passe avant la duree prevue : la session porte son allongement.
-        jouee = replace(
-            session,
-            duree_minutes=session.duree_minutes
-            + placement.allongements.get(session.index, 0.0),
-        )
-        journal = moteur.derouler(
-            jouee,
-            placement.de_la_session(session.index),
-            sans_source,
-            {p.rang for p in emises},
-        )
-        sessions.append(SessionSimulee(jouee, tuple(journal)))
-        emises.extend(moteur.publications_emises)
-        consultations.extend(moteur.consultations_emises)
-        if contenu is not None:
-            for element in moteur.elements_non_emis:
-                if isinstance(element, PublicationPrevue) and element.rang in medias:
-                    contenu.source.liberer(medias.pop(element.rang))
 
+def jouer_session(
+    regles: ReglesWarmup,
+    etat: EtatCompte,
+    en_cours: JourneeEnCours,
+    session: SessionPlanifiee,
+    contenu: ChaineContenu | None = None,
+    executant: Executant | None = None,
+) -> SessionSimulee:
+    """Joue une session de la journee preparee, par l'executant donne, et la retient.
+
+    Sans executant, la session est simulee. L'aleatoire de la session ne depend
+    que de la graine du compte, de la date et du rang de la session : la jouer
+    seule, apres une autre sautee, rend la meme chose que dans la journee entiere.
+    Les quotas consommes passent dans l'etat du compte au fil de la session.
+
+    Raises:
+        ValueError: si la session n'est pas du plan, ou si elle a deja ete jouee.
+    """
+    if en_cours.plan is None or en_cours.quotas is None:
+        raise ValueError(f"{en_cours.date} : jour de repos, aucune session a jouer")
+    if session not in en_cours.plan.sessions:
+        raise ValueError(f"session {session.index} : absente du plan du {en_cours.date}")
+    if session not in en_cours.a_jouer():
+        raise ValueError(f"session {session.index} du {en_cours.date} : deja jouee ou ecartee")
+
+    placement = en_cours.placement
+    recherche = en_cours.recherche
+    if recherche is not None:
+        recherche = replace(
+            recherche,
+            exclus=etat.termes_recents(en_cours.date, recherche.lexique.delai_reprise_jours),
+        )
+    moteur = MoteurSession(
+        regles,
+        en_cours.jour,
+        Aleatoire(graine_session(etat.graine, en_cours.date.isoformat(), session.index + 1)),
+        en_cours.quotas,
+        en_cours.ajustements,
+        executant=executant,
+        recherche=recherche,
+    )
+    # Publier passe avant la duree prevue : la session porte son allongement.
+    jouee = replace(
+        session,
+        duree_minutes=session.duree_minutes + placement.allongements.get(session.index, 0.0),
+    )
+    journal = moteur.derouler(
+        jouee,
+        placement.de_la_session(session.index),
+        en_cours.sans_source,
+        {p.rang for p in en_cours.emises},
+    )
+    simulee = SessionSimulee(jouee, tuple(journal))
+    if moteur.termes_cherches:
+        etat.noter_recherches(moteur.termes_cherches, en_cours.date)
+    en_cours.sessions.append(simulee)
+    en_cours.emises.extend(moteur.publications_emises)
+    en_cours.consultations.extend(moteur.consultations_emises)
+    if contenu is not None:
+        for element in moteur.elements_non_emis:
+            if isinstance(element, PublicationPrevue) and element.rang in en_cours.medias:
+                contenu.source.liberer(en_cours.medias.pop(element.rang))
+    return simulee
+
+
+def clore_journee(
+    regles: ReglesWarmup,
+    etat: EtatCompte,
+    en_cours: JourneeEnCours,
+    contenu: ChaineContenu | None = None,
+) -> JourneeSimulee:
+    """Clot la journee : publie ce qui a ete emis, note ce qui reste a consulter.
+
+    Les sessions qui n'ont pas ete jouees sont perdues pour la journee : les medias
+    reserves pour leurs publications sont liberes, et ce qui devait y etre consulte
+    reste en attente pour le lendemain.
+    """
+    if en_cours.plan is None:
+        return JourneeSimulee(
+            en_cours.compte, en_cours.jour, en_cours.date, None, None, (), en_cours.ajustements
+        )
+
+    emises = en_cours.emises
+    medias = en_cours.medias
     publications: list[PublicationSimulee] = []
     if contenu is not None:
+        rangs_emis = {prevue.rang for prevue in emises}
+        for rang in [r for r in medias if r not in rangs_emis]:
+            contenu.source.liberer(medias.pop(rang))
         for prevue in emises:
             media = medias[prevue.rang]
             resultat = contenu.publicateur.publier(media, prevue)
             contenu.source.marquer_publie(media, resultat)
             publications.append(PublicationSimulee(prevue, media, resultat))
-        _noter_releves(contenu, etat.identifiant, date_jour, consultations, medias)
+        _noter_releves(contenu, etat.identifiant, en_cours.date, en_cours.consultations, medias)
     etat.stats_a_consulter = _a_consulter_ensuite(
-        regles, etat.stats_a_consulter, placement, emises, consultations, medias, date_jour
+        regles,
+        etat.stats_a_consulter,
+        en_cours.placement,
+        emises,
+        en_cours.consultations,
+        medias,
+        en_cours.date,
     )
-    repetee = _noter_repartition_follows(regles, etat, sessions)
+    repetee = _noter_repartition_follows(regles, etat, en_cours.sessions)
 
     return JourneeSimulee(
-        etat.identifiant,
-        jour,
-        date_jour,
-        plan,
-        quotas,
-        tuple(sessions),
-        ajustements,
-        placement,
+        en_cours.compte,
+        en_cours.jour,
+        en_cours.date,
+        en_cours.plan,
+        en_cours.quotas,
+        tuple(en_cours.sessions),
+        en_cours.ajustements,
+        en_cours.placement,
         tuple(publications),
-        tuple(consultations),
+        tuple(en_cours.consultations),
         repetee,
     )
 

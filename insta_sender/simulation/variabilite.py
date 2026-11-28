@@ -50,6 +50,8 @@ from itertools import combinations
 import numpy as np
 import numpy.typing as npt
 
+from insta_sender.comportement.aleatoire import graine_compte
+from insta_sender.scenario.partage_telephone import ordonner_sur_telephone
 from insta_sender.scenario.schema import ReglesWarmup
 from insta_sender.simulation.lecture import contenus_du_journal
 from insta_sender.simulation.moteur import Issue
@@ -188,6 +190,80 @@ def mesurer_flotte(
     ]
     return Flotte(
         tuple(identifiants), tuple(jours), np.stack(matrices), jours_semaine(jours, debut)
+    )
+
+
+@dataclass(frozen=True)
+class BilanTelephone:
+    """Ce que le partage d'un iPhone change aux horaires de ses comptes (2026-11-12).
+
+    Mesure sur l'heure de la premiere session du jour, telle que chaque compte l'a
+    tiree, puis telle que le telephone la joue apres `ordonner_sur_telephone`.
+    """
+
+    synchronie_tiree: float
+    synchronie_jouee: float
+    """Correlation moyenne entre comptes, rythme de semaine retire : le partage ne
+    doit pas faire bouger les comptes ensemble."""
+    icc_tiree: float
+    icc_jouee: float
+    """Part de la variance due au compte : le partage ne doit pas effacer la marque
+    de chaque compte (son chronotype)."""
+    part_decalees: float
+    """Part des sessions jouees que le partage a repoussees."""
+    decalage_moyen_min: float
+    """Decalage moyen des sessions repoussees, en minutes ; 0 s'il n'y en a pas."""
+    part_abandonnees: float
+    """Part des sessions abandonnees, repoussees trop loin de leur creneau."""
+
+
+def mesurer_partage_telephone(
+    regles: ReglesWarmup, identifiants: Sequence[str], jours: range, debut: date
+) -> BilanTelephone:
+    """Simule des comptes qui partagent un iPhone et mesure ce que le partage change.
+
+    Chaque compte tire sa journee seul, comme en production ; les sessions de tous
+    passent ensuite par le telephone, jour par jour.
+    """
+    journees = {c: list(simuler_compte(regles, c, jours, debut)) for c in identifiants}
+    graines = {c: graine_compte(c) for c in identifiants}
+    tirees = np.full((len(identifiants), len(jours)), math.nan)
+    jouees = np.full((len(identifiants), len(jours)), math.nan)
+    total = abandonnees = 0
+    decalages: list[float] = []
+    for j in range(len(jours)):
+        plans = {
+            c: (graines[c], journee.plan)
+            for c in identifiants
+            if (journee := journees[c][j]).plan is not None
+        }
+        if not plans:
+            continue
+        date_jour = journees[identifiants[0]][j].date
+        ordre = ordonner_sur_telephone(regles, plans, date_jour.isoformat())
+        for i, compte in enumerate(identifiants):
+            les_siennes = [s for s in ordre if s.compte == compte]
+            if not les_siennes:
+                continue
+            tirees[i, j] = min(s.session.debut_minutes for s in les_siennes) / 60
+            jouables = [s for s in les_siennes if not s.abandonnee]
+            if jouables:
+                jouees[i, j] = min(s.debut_minutes for s in jouables) / 60
+        total += len(ordre)
+        abandonnees += sum(s.abandonnee for s in ordre)
+        decalages.extend(
+            s.decalage_minutes for s in ordre if not s.abandonnee and s.decalage_minutes > 0
+        )
+    semaine = jours_semaine(jours, debut)
+    jouees_total = total - abandonnees
+    return BilanTelephone(
+        synchronie_tiree=synchronie(tirees, semaine),
+        synchronie_jouee=synchronie(jouees, semaine),
+        icc_tiree=icc(tirees),
+        icc_jouee=icc(jouees),
+        part_decalees=_part(len(decalages), jouees_total),
+        decalage_moyen_min=float(np.mean(decalages)) if decalages else 0.0,
+        part_abandonnees=_part(abandonnees, total),
     )
 
 

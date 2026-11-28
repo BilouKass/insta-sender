@@ -430,6 +430,76 @@ n'est pas un invariant.
 | Resultats de recherche | **en pratique uniquement des reels** pour un compte qui consomme du reel | on y ouvre un reel et on retrouve la meme dynamique, mais pas la meme surface : voir plus bas |
 | Fil d'accueil | melange : photos, carrousels, videos carrees, reels, publicites | quatre dynamiques distinctes |
 
+### Le fil d'accueil sur le 1953, releve du 2026-11-13
+
+Quinze captures du fil (`captures/releve_1953_fil/`, hors depot), lues par
+`insta_sender/perception/ecran_fil.py` et jouees par l'executant reel (chantier F).
+
+- **Le fil est plein de choses a ne pas toucher.** Presque chaque en-tete porte un
+  bouton « Follow » (posts suggeres, publicites « Ad », « Paid partnership ») ; des
+  encarts « Try it » et des rangees de cartes s'intercalent ; un reel integre qui
+  finit affiche « Watch more reels » et « Watch again ». Aucun geste ne part dans la
+  colonne de droite : les balayages restent dans x 150 a 480, les taps visent le coeur
+  (bord gauche) ou le debut d'un pseudo.
+- **L'inertie triple le trait** : un balayage de 300 px fait defiler environ 900 px.
+  On ne vise donc pas un post : on lance le fil, et l'on lit ou l'on est arrive.
+- **La rangee d'actions est le repere stable** : coeur a gauche, signet a droite, sur
+  fond blanc, quelle que soit la largeur des compteurs. Le signet se trouve par
+  correlation (0,99 ou plus sur les dix rangees, 0,38 au plus ailleurs).
+- **Le post courant est une convention** : la rangee la plus basse qu'on peut toucher
+  (son post occupe le plus d'ecran au-dessus d'elle). Un carrousel se reconnait au
+  point bleu sous son image.
+- **Le moteur tire le format sans voir l'ecran** (photo, carrousel, video, reel). En
+  reel, c'est l'ecran qui decide : regarder attend, quel que soit le format ; une
+  diapositive de carrousel ne se balaie que devant un vrai carrousel, sinon elle se
+  regarde. Le temps passe est le meme, les gestes suivent ce qui est affiche.
+- **Limites connues** : un en-tete pose sur une video (reels integres) a du texte
+  blanc et ne se lit pas, son profil ne s'ouvre pas ; un coeur sous AssistiveTouch ne
+  se tape pas ; une publicite ne se distingue pas d'un post, et peut etre aimee (le
+  profil ouvert a l'essai etait celui du compte « instagram », depuis une publicite).
+- **Essai du 2026-11-13** (`outils/essai_reel.py --moteur --activite parcourir_fil`,
+  4 minutes, 566 credits) : accueil 3 sur 3, defilements 10 sur 10, deux profils
+  ouverts depuis un en-tete puis quittes vers le fil, stories a la une et posts
+  joues ; deux « pseudo introuvable » en haut du fil (stories et encart, aucun
+  auteur), un like refuse sous AssistiveTouch. Sonde ciblee ensuite : un like fait
+  (coeur rouge des la premiere relecture) et une diapositive passee (point bleu de
+  366 a 385, rangee immobile). Retaper l'accueil remonte en haut du fil, ou il n'y a
+  rien a aimer ni a ouvrir : c'est le comportement voulu (retaper l'onglet), il coute
+  un defilement de plus.
+
+### La recherche sur le 1953, releve du 2026-11-14
+
+Treize captures (`captures/releve_1953_recherche/`, hors depot), lues par
+`insta_sender/perception/ecran_recherche.py` et jouees par l'executant reel.
+
+- **Le champ dit « Search with Meta AI ».** Taper ouvre la liste des recherches
+  recentes du compte (celles d'avacamroll7 disaient sa niche : #jeeplife,
+  #musclecars, « country side girl »). ALI tape comme un clavier externe : pas de
+  clavier a l'ecran, pas de correction automatique, le « # » passe.
+- **Entree mene a une page de resultats** « For you » : un resume de Meta AI, des
+  puces (For you, Profiles, Audio, Tags), une grille de deux colonnes, et en bas un
+  champ « Ask a follow up » qui recouvre la barre d'onglets : zone interdite, aucun
+  geste n'y part.
+- **Un resultat s'ouvre dans une visionneuse plein ecran** sur fond noir, qui defile
+  verticalement de post en post ; sa colonne de droite ne bouge pas (decalage 0 a -2),
+  mais une photo claire derriere les icones fait tomber la correlation a 0,58 : seuil
+  a 0,45 pour elle. Un reel ouvert depuis Explorer garde la mise en page des Reels,
+  colonne plus basse de 98 px. Deux retours par le chevron ramenent a Explorer.
+- **Le vocabulaire vient de la niche du compte** (`regles/niches.yaml`) : le moteur
+  tire un type de terme puis un terme, sans reprendre un terme cherche depuis moins de
+  trois jours ; une visite tape de 1 a 3 termes. La recherche gagne sa sortie,
+  `quitter_recherche` : des retours jusqu'a la barre d'onglets.
+- **Pas encore joue en plein ecran** : ouvrir le profil de l'auteur, remonter au
+  contenu precedent. Echec sans geste, le moteur coupe l'activite.
+- **Essais du 2026-11-14** (`outils/essai_reel.py --moteur --activite
+  recherche_thematique --niche campagne_americaine --jour 7`) : le premier, 4 min et
+  352 credits, a tape #truckgirl, ouvert un carrousel, aime un post, puis s'est perdu
+  sur une photo claire (colonne lue a 0,58 sous un seuil de 0,6 : seuil abaisse a 0,45
+  pour la visionneuse). Le second, 3 min et 344 credits, a tape #jeeplife puis le
+  compte musclecars.nyc (retour par le chevron entre les deux), ouvert un resultat et
+  defile 4 fois sur 5 ; l'echec unique, une pochette musicale passagere a la place du
+  menu de la colonne. Instagram ouvert par son icone et ferme a la fin les deux fois.
+
 ### Deux surfaces pour une meme file de reels
 
 Observe par Baptiste le 2026-09-27 sur son application, a revalider sur la version
@@ -529,6 +599,17 @@ aussi compté, donc jamais de cycle enregistrer puis retirer.
 
 Meta écrit qu'enregistrer un contenu recommandé « can help the system show you similar content in the
 future ». L'enregistrement niche le compte qui le fait, pas seulement le créateur qui le reçoit.
+
+**Relevé et sondes du 2026-11-15 sur le 1953** : le signet n'est plus dans un menu. Sur un reel, il est
+dans la colonne de droite, sous le partage (x 670 à 708, y 1005 à 1049 sans bannière) ; dans la
+visionneuse de la recherche, au même x, y 1169 à 1213 ; sur le fil, au bord droit de la rangée
+d'actions. Vide, c'est un contour ; enregistré, il est plein, blanc sur les Reels et la visionneuse,
+noir sur le fil. Un tap sur le signet enregistre, et ouvre aussitôt une feuille « Add to collection »
+(« Saved » cochée, puis les collections du compte) : l'exécutant la tient pour la preuve de
+l'enregistrement et la referme d'un tap au-dessus d'elle, jamais dans la feuille. Un signet déjà plein
+n'est jamais touché : un second tap retirerait l'enregistrement. Sur le fil, la rangée d'un post
+enregistré se reconnaît à un second modèle, le signet rempli ; et le fil attend 1,5 s après chaque
+balayage, l'inertie ayant fait taper un signet qui glissait encore.
 
 ### Republier
 

@@ -2,7 +2,7 @@
 
 Écrite du 2026-11-09, en cinq phases sur la branche `api-web`. Elle permet à un site web de piloter
 tout l'outil : le fichier de règles, les comptes, les paramètres et les simulations. Chaque route
-appelle la même opération que la commande `insta` correspondante (`insta_sender/interface/operations.py`),
+appelle la même opération que la commande `insta` correspondante (`insta_sender/interface/operations/`),
 rend la même enveloppe JSON et porte les mêmes codes d'erreur. Le schéma OpenAPI complet est dans
 `openapi.json`, à côté de ce fichier, et le serveur le sert à `/openapi.json` et `/docs`.
 
@@ -33,10 +33,12 @@ uv run insta api schema --sortie documentation/conception/openapi.json
 | `INSTA_API_HOTE` | `127.0.0.1` | adresse d'écoute ; une adresse locale en mode `local` |
 | `INSTA_API_PORT` | `8765` | port |
 | `INSTA_API_ORIGINES` | `["http://localhost:5173", "http://127.0.0.1:5173"]` | URL du site autorisées par le CORS, en JSON |
-| `INSTA_API_MODE` | `local` | `local`, sans jeton ; `distant`, JWT obligatoire, pas encore écrit |
-| `INSTA_API_JWT_SECRET` | aucun | secret des JWT du mode distant |
+| `INSTA_API_MODE` | `local` | `local`, sans jeton ; `distant`, jeton obligatoire, HTTPS derrière Caddy (section 11) |
+| `INSTA_API_JWT_SECRET` | aucun | secret des jetons de session, 32 caractères au moins |
+| `INSTA_API_DOMAINE` | aucun | domaine du serveur en mode distant ; les passkeys y sont liées |
+| `INSTA_API_PILOTE_ORGANISATEUR` | `processus` | comment l'API lance un organisateur : processus fils, ou service `systemd` |
 
-Ces cinq paramètres sont lus au démarrage : les changer demande de relancer le serveur. Tous les
+Ces paramètres sont lus au démarrage : les changer demande de relancer le serveur. Tous les
 autres, fichier de règles, dépôt, dossier des données, se relisent à chaque requête.
 
 ## 2. Sécurité
@@ -51,8 +53,8 @@ En mode `local`, l'API n'a pas de jeton. Trois protections la remplacent :
   `127.0.0.1` (DNS rebinding) et appeler l'API comme si elle était le site ;
 - **seules les origines de `INSTA_API_ORIGINES` passent le CORS** ; l'en-tête `ETag` leur est exposé.
 
-Le mode `distant` refuse de démarrer tant que le JWT n'est pas écrit (`non_ecrit`). Même lancé,
-`PATCH /parametres` y répondrait `api.interdit`.
+Le mode `distant` (écrit le 2026-11-15) ajoute les jetons, les rôles, le HTTPS et le journal
+d'audit : voir la section 11.
 
 ## 3. Enveloppe et codes d'erreur
 
@@ -71,9 +73,24 @@ Le code est stable, le message est pour un humain. Le statut HTTP vient du premi
 | `regles.operation` | 400 | opération mal formée ou impossible : `ajouter` sur une clé existante, position hors liste |
 | `parametres.inconnus` | 400 | paramètre qui n'existe pas |
 | `api.hote_refuse` | 400 | en-tête `Host` étranger |
-| `api.interdit` | 403 | action refusée dans ce mode |
+| `api.interdit` | 403 | mode distant : le rôle de la personne ne suffit pas pour cette route |
+| `api.https_requis` | 403 | mode distant : requête arrivée sans HTTPS |
+| `auth.requise` | 401 | mode distant : jeton absent, faux, expiré, révoqué, ou d'un utilisateur retiré |
+| `auth.refusee` | 401 | connexion refusée ; la raison exacte ne va qu'au journal d'audit |
+| `auth.limite_debit` | 429 | trop d'essais de connexion : 30 par minute par adresse, 10 par nom |
+| `auth.non_configuree` | 503 | `INSTA_API_JWT_SECRET` absent ou trop court |
+| `invitation.invalide` | 410 | lien d'invitation inconnu, déjà utilisé ou expiré |
+| `utilisateur.inconnu` | 404 | aucun utilisateur de ce nom |
+| `utilisateur.existant` | 409 | nom déjà pris (sans `remplacer`), clé SSH ou passkey déjà enregistrée |
+| `utilisateur.invalide` | 422 | nom, rôle ou clé refusés ; dernier admin qu'on voudrait retirer ou rétrograder |
+| `organisateur.deja_lance` | 409 | un organisateur tourne déjà pour ce téléphone |
+| `organisateur.non_lance` | 409 | aucun organisateur ne tourne pour ce téléphone |
 | `fichier.introuvable` | 404 | fichier absent |
 | `compte.inconnu` | 404 | compte absent du dépôt |
+| `affectation.inconnue` | 404 | compte affecté à aucun téléphone, ou téléphone sans compte |
+| `affectation.existante` | 409 | compte déjà affecté (sans `remplacer`), ou pseudo déjà pris par un autre compte |
+| `affectation.telephone_plein` | 409 | le téléphone porte déjà cinq comptes |
+| `affectation.invalide` | 422 | identifiant, pseudo Instagram, fuseau ou niche impropre, niche absente de `regles/niches.yaml` |
 | `regles.chemin` | 404 | aucun élément à ce chemin |
 | `regles.version_inconnue` | 404 | version absente de l'historique |
 | `travail.inconnu` | 404 | simulation inconnue, oubliée, ou serveur relancé |
@@ -88,6 +105,30 @@ Le code est stable, le message est pour un humain. Le statut HTTP vient du premi
 | `dependance.manquante` | 500 | extra non installé : `uv sync --extra api` |
 | `non_ecrit` | 501 | fonction pas encore écrite |
 | `interrompu` | 503 | interruption |
+
+Les téléphones (section 9 bis) ajoutent les codes de la plateforme :
+
+| Code | Statut | Sens |
+|---|---|---|
+| `appareil.inconnu` | 404 | aucun téléphone de ce nom pour cette clé |
+| `appareil.controle_repris` | 409 | une personne ou une automatisation tient le téléphone ; rien n'a été envoyé |
+| `appareil.session_requise` | 409 | action sans avoir pris la main |
+| `appareil.sans_flux` | 409 | la plateforme ne fournit pas de flux pour ce téléphone |
+| `primitive.non_supportee` | 422 | action que ce téléphone ne sait pas jouer ; rien n'a été envoyé |
+| `plateforme.acces_refuse` | 403 | clé absente, invalide, ou qui n'atteint pas ce téléphone |
+| `plateforme.limite_debit` | 429 | trop de demandes ; la plateforme dit quand reprendre |
+| `plateforme.forfait_epuise` | 429 | crédits du jour ou plafond de session atteints |
+| `plateforme.erreur` | 502 | refus de la plateforme sans code connu ; le message cite son `X-Request-Id` |
+| `appareil.hors_ligne` | 503 | téléphone injoignable |
+| `appareil.diffusion_coupee` | 503 | l'écran n'est plus recopié vers la plateforme |
+| `plateforme.indisponible` | 503 | plateforme inconnue, ou adaptateur pas encore écrit |
+| `appareil.sans_reponse` | 504 | le téléphone n'a pas répondu à temps ; rien n'a été fait |
+| `appareil.canal_perdu` | 503 | le canal temps réel du pointeur est tombé ; rouvrir, ou rester sur le REST |
+| `persistance.corrompue` | 500 | un fichier d'état (compte, registre) existe mais ne se relit pas ; `donnees.fichier` le nomme |
+| `plateforme.injoignable` | 504 | aucune réponse exploitable de la plateforme ; si `donnees.effet_incertain` vaut vrai, le téléphone a peut-être agi : relire l'écran avant de rejouer |
+
+Pour toute erreur de plateforme, `donnees` porte ce qui aide à réagir, quand il est connu :
+`code_plateforme` (le code d'origine), `reessayer_dans_s` (le délai annoncé) et `effet_incertain`.
 
 Une autre erreur HTTP du serveur sort en `api.http` avec son statut.
 
@@ -105,6 +146,9 @@ Une autre erreur HTTP du serveur sort en `api.http` avec son statut.
 | `POST /regles/restaurer` | `regles restaurer` | remet une version de l'historique ; `If-Match` |
 | `GET /comptes` | `compte lister` | les comptes du dépôt |
 | `GET /comptes/{identifiant}` | `compte etat` | l'état complet d'un compte |
+| `GET /affectations` | `affectation lister` | quel compte vit sur quel téléphone, sous quel pseudo, dans quel fuseau, depuis quel jour 0, dans quelle niche |
+| `PUT /affectations/{compte}` | `affectation ajouter` | place le compte sur un téléphone ; `remplacer` pour en changer |
+| `DELETE /affectations/{compte}` | `affectation retirer` | retire le compte de son téléphone ; son état au dépôt reste |
 | `GET /parametres` | `parametres lire` | les paramètres en vigueur ; un secret ne dit que s'il est défini |
 | `PATCH /parametres` | `parametres modifier` | écrit dans `.env`, en mode local |
 | `POST /simulations` | `simuler` | met une simulation en file ; 202 et `Location` |
@@ -244,7 +288,7 @@ uv run insta api servir --bac-a-sable      # puis http://127.0.0.1:8765/
 
 Le serveur sert aussi une page de démonstration sur `/demo/`, et `/` y redirige. Écrite en HTML, CSS
 et JavaScript sans dépendance (`insta_sender/interface/demo/`), elle appelle l'API exactement comme le
-futur site le fera, et sert de référence pour l'écrire. Six onglets :
+futur site le fera, et sert de référence pour l'écrire. Sept onglets :
 
 - **État** : le serveur, son mode, le fichier de règles et sa version, et si l'on est en bac à sable ;
 - **Règles** : l'arbre du document, déplié à la demande ; un inspecteur qui lit un élément et sa
@@ -258,6 +302,8 @@ futur site le fera, et sert de référence pour l'écrire. Six onglets :
   « lu au démarrage » et « masqué par l'environnement », case pour retirer une ligne du `.env` ;
 - **Simulations** : lancement, suivi de l'état chaque seconde, rapport avec moyennes par jour,
   histogramme et coût ;
+- **Téléphones** : le flux en direct, une capture, la prise de main, et le pilotage sur l'image
+  (clic, glisser, appui tenu, molette, boutons, texte), voir la section 9 bis ;
 - **Journal API** : chaque requête de la page, ses en-têtes de version, son corps et la réponse.
 
 **Le bac à sable.** `--bac-a-sable` refait à chaque lancement `donnees/bac_a_sable/` : une copie des
@@ -269,7 +315,64 @@ fichiers, et un bandeau orange le rappelle. Le dossier n'est effacé que s'il po
 `tests/test_demo.py` vérifie que chaque route appelée par la page existe et que chaque élément visé
 par son script existe dans le HTML. Le reste a été parcouru dans un navigateur le 2026-11-09.
 
+## 9 bis. Téléphones : flux et contrôle
+
+Ajouté le 2026-11-10. Les téléphones de la plateforme que désigne `INSTA_PLATEFORME` (`rejeu`,
+`aliremote`, `iremotech` demain), à travers le contrat `Appareil` : la même page marche sur toutes.
+Le bac à sable impose le rejeu, qui dessine un écran synthétique.
+
+| Route | Rôle |
+|---|---|
+| `GET /appareils` | les téléphones : en ligne, diffuse, version d'iOS |
+| `GET /appareils/{identifiant}` | état, qui le tient, capacités, crédits du jour, session et flux du serveur |
+| `GET /appareils/{identifiant}/capture` | une image JPEG (10 crédits chez ALI) |
+| `GET /appareils/{identifiant}/flux` | le flux en `multipart/x-mixed-replace` : `<img src>` l'affiche tel quel |
+| `POST /appareils/{identifiant}/session` | prendre la main, `{"etiquette": "..."}` visible par l'équipe |
+| `DELETE /appareils/{identifiant}/session` | rendre la main |
+| `POST /appareils/{identifiant}/actions` | une action en pixels de capture, voir ci-dessous |
+
+Actions, distinguées par `type` : `tap` (`x`, `y`), `appui_long` (`appui_ms`), `balayage` (`x1`,
+`y1`, `x2`, `y2`), `defilement` (`dy`, positif vers le bas), `texte`, `touche` (`accueil`,
+`multitache`, `verrouillage`, `entree`, `effacer`), `recentrer`. La réponse est l'accusé de la
+plateforme, `confirme` et `effet_observe` : jamais la preuve que l'écran a changé.
+
+Le corps ne contrôle que la forme (type connu, champs présents, pixels positifs, texte non vide) :
+une action mal formée est un `argument` (400). Les bornes qui dépendent du téléphone, longueur du
+texte, durée d'appui, position dans l'écran, sont vérifiées à l'appel par ses capacités, avant tout
+envoi : `primitive.non_supportee` (422). Le même modèle, `interface/actions.py`, lit l'action de
+`insta appareil action`.
+
+**Pourquoi le serveur relaie.** ALI propose une session « live » qu'un navigateur ouvrirait seul,
+mais il lui faudrait un jeton tiré de notre clé, limité aux origines déclarées chez ALI, et l'écran ne
+marcherait que pour ALI. Ici le serveur ouvre le flux, le relaie en MJPEG et joue les actions : la
+clé ne quitte jamais `.env`.
+
+**Garde-fous.**
+- Un flux par téléphone, partagé entre les onglets ; il se ferme quand le dernier spectateur part,
+  et un spectateur qui ne lit plus est évincé au bout de 10 s. Chaque spectateur est coupé au bout
+  de `INSTA_API_FLUX_MAX_MINUTES` (10 par défaut, soit 200 crédits chez ALI). La page coupe le flux
+  quand on quitte l'onglet.
+- Pas d'action sans session : 409 `appareil.session_requise`. Une session sans action est rendue
+  au bout de 2 minutes. Les actions d'un téléphone passent une à une.
+- On ne prend jamais la main : un téléphone tenu par une personne ou une automatisation répond 409
+  `appareil.controle_repris`, sans rien envoyer.
+- L'arrêt du serveur ferme tous les flux et rend toutes les sessions.
+- Le plafond de crédits de l'adaptateur (`INSTA_ALIREMOTE_PLAFOND_CREDITS`) vaut pour chaque
+  téléphone ouvert par le serveur.
+- Mode local seulement, comme `PATCH /parametres` ; chaque action passe au journal avec l'étiquette
+  de la session.
+
+La plateforme s'ouvre au premier appel et vit jusqu'à l'arrêt : `plateforme`, `aliremote_*` et
+`api_flux_max_minutes` sont lus au démarrage.
+
+En ligne de commande : `insta appareil lister`, `etat ID`, `capture ID [--sortie f.jpg]`,
+`action ID '{"type": "touche", "nom": "accueil"}' [--a-blanc]`. Le flux et le pilotage à la souris
+restent propres à l'API.
+
 ## 10. Limites connues
+
+- Les téléphones répondent au rythme de la plateforme : chez ALI, 5 images par seconde au plus et
+  environ 0,7 s par action. Le pilotage depuis le site est lent ; le canal live reste à mesurer.
 
 - Les simulations vivent en mémoire : elles se perdent à l'arrêt du serveur, et les cinquante
   dernières finies restent consultables. Une simulation en cours ne s'annule pas.
@@ -279,8 +382,104 @@ par son script existe dans le HTML. Le reste a été parcouru dans un navigateur
 - Supprimer le dernier élément d'une liste peut laisser seul le commentaire qui le précédait.
 - Le verrou d'écriture vaut pour un processus ; entre l'API et une commande `insta` lancée en même
   temps, seule la vérification de version, faite juste avant d'écrire, protège.
-- Le mode distant et son JWT restent à écrire.
 - La `graine` d'un compte dépasse 2⁵³ : un client JavaScript la lit arrondie. Ne jamais la
   renvoyer à l'API depuis un `JSON.parse` du navigateur.
 - Un navigateur ralentit une page masquée : le suivi d'une simulation peut y sembler lent alors que
   le serveur répond en quelques millisecondes.
+
+## 11. Mode distant
+
+Écrit le 2026-11-15, décisions de Baptiste : plusieurs personnes pilotent l'outil sur un serveur,
+en HTTPS, connectées par une **passkey** (WebAuthn) depuis le site, ou par leur **clé SSH** depuis la
+ligne de commande et les scripts. Les deux voies rendent le même jeton de session (JWT HS256 signé
+par `INSTA_API_JWT_SECRET`, 30 minutes). Le serveur ne voit jamais de clé privée. L'exploitation
+(ajouter quelqu'un, se connecter, révoquer, déployer) est décrite dans
+`documentation/exploitation/mode_distant.md`.
+
+### L'entrée
+
+- l'API écoute toujours sur la machine ; **Caddy**, devant elle, sert le HTTPS sur `INSTA_API_DOMAINE`
+  et transmet l'adresse du client (`X-Forwarded-For`), crue seulement venant de la machine ;
+- une requête arrivée sans HTTPS est refusée, `api.https_requis`, sauf `GET /sante` ;
+- l'en-tête `Host` doit nommer le domaine ; `/docs` et `/openapi.json` ne sont pas servis ;
+- toute réponse porte `Strict-Transport-Security`, `X-Frame-Options: DENY`, `nosniff`, `no-referrer` ;
+- le serveur refuse de démarrer sans secret de 32 caractères, sans domaine, ou sans admin qui ait
+  une clé, une passkey ou une invitation en cours.
+
+### Jeton et rôles
+
+Toute route exige `Authorization: Bearer <jeton>`, sauf la connexion et `GET /sante`. À chaque
+requête, la personne est relue dans `donnees/utilisateurs.json` : c'est son rôle du moment qui
+compte, et un utilisateur retiré, réinitialisé ou dont le rôle a changé perd ses jetons aussitôt.
+
+| Rôle | Peut |
+|---|---|
+| `lecture` | tout lire : règles, comptes, affectations, paramètres sans leurs secrets, simulations, organisateurs |
+| `operateur` | en plus : simuler, lancer et arrêter l'organisateur, tout ce qui touche un téléphone (même lire : chaque état, capture ou flux coûte des crédits) |
+| `admin` | en plus : écrire les règles, les affectations, les paramètres (`.env`), gérer les utilisateurs, lire le journal d'audit |
+
+La table route par route est dans `insta_sender/interface/routes/droits.py` ; une route qui n'y
+figure pas exige `admin`, et un test vérifie que chacune y est. En mode `local`, rien n'est exigé :
+la personne est `local`, admin.
+
+### Se connecter
+
+| Route | Commande | Rôle |
+|---|---|---|
+| `GET /sante` | aucune | le serveur répond ; sans jeton ni HTTPS |
+| `GET /moi` | aucune | qui est connecté, son rôle, le mode du serveur |
+| `POST /auth/defi` | `connexion` | `{"nom"}` : un message à signer, valable 60 s, à usage unique |
+| `POST /auth/jeton` | `connexion` | `{"nonce", "signature"}` : la signature `ssh-keygen -Y sign -n insta-sender-connexion` du message, contre un jeton |
+| `POST /auth/passkey/options` | aucune | un défi WebAuthn pour `navigator.credentials.get`, sans nom (passkeys découvrables) |
+| `POST /auth/passkey/jeton` | aucune | `{"ceremonie", "reponse"}` : la signature de la passkey, contre un jeton |
+| `POST /auth/invitation/options` | aucune | `{"jeton"}` du lien d'invitation : les options de `navigator.credentials.create` |
+| `POST /auth/invitation/inscription` | aucune | `{"ceremonie", "reponse", "nom_passkey"}` : inscrit la passkey, consomme l'invitation, rend un jeton |
+| `POST /auth/ticket` | aucune | un ticket de 2 minutes pour `?ticket=` sur la capture et le flux (une balise `<img>` n'envoie pas d'en-tête) |
+
+Un nom inconnu reçoit un défi comme un autre. Tout refus sort sous `auth.refusee` avec le même
+message ; la vraie raison (clé inconnue, signature fausse, défi rejoué ou expiré) va au journal
+d'audit. Avant de signer, `insta connexion` vérifie que le message nomme le serveur contacté et la
+personne : un faux serveur ne peut pas lui faire signer une connexion à un autre. Les essais sont
+limités à 30 par minute par adresse IP et 10 par nom.
+
+Les passkeys exigent la vérification de l'utilisateur (code, empreinte, visage) ; leur compteur de
+signatures est gardé. Elles sont liées au domaine : celles inscrites en local (`localhost`) ne
+valent pas sur le serveur.
+
+### Utilisateurs et audit, réservés aux admins
+
+| Route | Commande | Rôle |
+|---|---|---|
+| `GET /utilisateurs` | `utilisateur lister` | rôles, empreintes des clés SSH, passkeys, invitation en cours |
+| `PUT /utilisateurs/{nom}` | `utilisateur ajouter` | `{"role", "cles": [...], "remplacer"}` ; changer le rôle révoque les jetons |
+| `DELETE /utilisateurs/{nom}` | `utilisateur retirer` | supprime l'utilisateur ; le dernier admin ne se retire pas |
+| `POST /utilisateurs/{nom}/cles` | `utilisateur cle` | `{"cle"}` : le contenu d'un `.pub` |
+| `POST /utilisateurs/{nom}/invitation` | `utilisateur inviter` | un lien à usage unique, 24 h, qui inscrit une passkey ; rendu une seule fois |
+| `POST /utilisateurs/{nom}/reinitialisation` | `utilisateur reinitialiser` | retire clés, passkeys et invitation, révoque les jetons |
+| `GET /audit` | `audit` | les dernières lignes du journal, `?limite=&qui=` |
+
+Le journal `donnees/audit.jsonl` reçoit une ligne JSON par connexion (réussie ou refusée, avec la
+raison), par écriture de l'API, par refus d'accès (401, 403, 429) et par changement d'utilisateur,
+y compris en ligne de commande (`qui` vaut alors `local`). Une lecture réussie n'y laisse rien. Une
+ligne ne porte jamais de jeton, de signature ni de corps de requête.
+
+### Organisateurs
+
+Écrit le 2026-11-15 (W4). Sur le serveur, l'organisateur de chaque téléphone tourne sans fin
+(`insta organiser --jours 0`) ; l'API le lance et l'arrête par un pilote choisi par
+`INSTA_API_PILOTE_ORGANISATEUR` : `processus` (un fils du serveur, arrêté avec lui ; en local) ou
+`systemd` (le service utilisateur `insta-organisateur@<telephone>`, qui survit au serveur).
+
+| Route | Commande | Rôle |
+|---|---|---|
+| `GET /organisateur` | aucune | par téléphone : l'organisateur tourne-t-il, et la journée du jour de chaque compte (numéro, sessions, statuts, à l'heure du compte) |
+| `POST /organisateur/{telephone}` | `organiser` | lance l'organisateur sans fin, `{"plafond_credits": 6000}` ; `organisateur.deja_lance` s'il tourne |
+| `DELETE /organisateur/{telephone}` | aucune | l'arrête comme un Ctrl+C : Instagram se ferme, la journée reprendra ; `organisateur.non_lance` s'il ne tourne pas |
+
+L'état d'un organisateur : `actif`, `depuis`, `pid`, `pilote`, `journal`, et, avec systemd,
+`en_relance` (l'organisateur a échoué et systemd attend une minute avant de le relancer : il
+compte encore comme actif, on peut l'arrêter) et `relances` (relances automatiques depuis le
+lancement). Un `en_relance` qui revient est un organisateur qui échoue en boucle : lire son
+`journal`.
+
+Le bac à sable de démonstration refuse de lancer un organisateur réel.

@@ -184,6 +184,24 @@ distributions:
     type: categorielle
     valeurs: {2: 0.13, 3: 0.64, 4: 0.23}
 
+  # Plusieurs comptes sur un iPhone (2026-11-12) : le telephone ne joue qu'une
+  # session a la fois. Une session qui tombe sur le telephone occupe attend la fin
+  # de la precedente plus cet ecart, tire par compte, par jour et par session pour
+  # ne jamais synchroniser deux comptes. HYPOTHESE : mediane 4 min (le temps de
+  # poser le telephone, d'y revenir, de changer de compte), entre 1 et 20 min.
+  ecart_entre_comptes_min:
+    type: lognormale
+    mu: 1.386
+    sigma: 0.5
+    min: 1
+    max: 20
+
+  # Au-dela de la fin de son creneau plus ce debordement, une session repoussee
+  # est abandonnee plutot que jouee hors de ses heures. HYPOTHESE : 30 min.
+  debordement_creneau_max_min:
+    type: constante
+    valeur: 30
+
   # LONGUEUR DU REEL, une propriete du contenu et non du comportement.
   # A ne pas confondre avec le temps passe dessus, qui en est une fraction.
   # Les reels de niche sont courts : la mediane tombe autour de dix secondes.
@@ -260,6 +278,12 @@ distributions:
     r: 2.2
     p: 0.30
 
+  # Combien de termes une visite de la recherche tape, comme quelqu'un qui affine sa
+  # recherche. HYPOTHESE du 2026-11-14, acceptee par Baptiste avec le plan R.
+  nb_termes_par_recherche:
+    type: categorielle
+    valeurs: {1: 0.70, 2: 0.25, 3: 0.05}
+
   # Le fil melange plusieurs formats. Une photo se regarde d'un bloc, un
   # carrousel se balaie slide par slide, un reel se boucle. Ce sont trois
   # dynamiques differentes, pas trois noms pour la meme chose.
@@ -325,6 +349,31 @@ distributions:
     mu: 0.6
     sigma: 0.5
     max: 12
+
+  # Le temps passe dans les surfaces ouvertes depuis un profil (T3, 2026-11-11).
+  # Sans loi, une action dure 0,7 a 2,1 s : trop court pour regarder des stories.
+  # HYPOTHESES, a recaler sur les essais reels : quelques stories a la une
+  # (mediane ~9 s), un coup d'oeil a la grille (~7 s), a la liste des abonnements (~6 s).
+  duree_stories_a_la_une_s:
+    type: lognormale
+    mu: 2.2
+    sigma: 0.45
+    min: 3
+    max: 30
+
+  duree_posts_recents_s:
+    type: lognormale
+    mu: 1.95
+    sigma: 0.5
+    min: 2
+    max: 25
+
+  duree_abonnements_s:
+    type: lognormale
+    mu: 1.8
+    sigma: 0.5
+    min: 2
+    max: 20
 
   duree_recherche_s:
     type: lognormale
@@ -825,14 +874,17 @@ activites:
         - action: regarder_stories_a_la_une
           requiert_capacite: regarder_stories_a_la_une
           probabilite: {ref: modeles_probabilite.p_regarder_stories_a_la_une}
+          duree: {ref: distributions.duree_stories_a_la_une_s}
           effets: {stories_a_la_une_vues: true}
         - action: parcourir_posts_recents
           requiert_capacite: regarder_posts_recents
           probabilite: {ref: modeles_probabilite.p_regarder_posts_recents}
+          duree: {ref: distributions.duree_posts_recents_s}
           effets: {posts_recents_vus: true}
         - action: consulter_abonnements
           requiert_capacite: consulter_abonnements
           probabilite: {ref: modeles_probabilite.p_consulter_abonnements}
+          duree: {ref: distributions.duree_abonnements_s}
         - action: reagir_story
           requiert_capacite: reagir_story
           probabilite: {ref: modeles_probabilite.p_reagir_story}
@@ -861,10 +913,14 @@ activites:
       voire deja aimes, que le moteur ne sait pas reconnaitre.
     # Appelee depuis defiler_reels, donc dans l'une ou l'autre des deux surfaces.
     ecran: herite
+    # La remontee est l'ENTREE : si l'executant dit qu'elle a echoue, on est
+    # encore sur le reel courant, et regarder, aimer ou repasser viseraient le
+    # mauvais reel. Le moteur coupe alors l'activite, sortie comprise.
+    entree:
+      - action: scroller_reel_precedent
+        geste: {type_geste: swipe_vertical_bas, categorie_vitesse: rapide}
     corps:
       sequence:
-        - action: scroller_reel_precedent
-          geste: {type_geste: swipe_vertical_bas, categorie_vitesse: rapide}
         # `memoriser` remet le temps de visionnage a zero. Sans lui, le temps
         # passe sur le reel qu'on quitte s'ajoutait a celui qu'on retrouve, et
         # le ratio vu du reel revu etait gonfle d'autant.
@@ -897,24 +953,32 @@ activites:
     ecran: recherche
     entree:
       - {action: aller_onglet_recherche, requiert_capacite: rechercher_theme_general}
+    # Plusieurs termes par visite, comme quelqu'un qui affine sa recherche (2026-11-14).
+    # Chaque terme est tire du vocabulaire de la niche du compte (regles/niches.yaml) ;
+    # avant le jour 3, la saisie n'est pas debloquee : on parcourt l'onglet Explorer.
     corps:
-      sequence:
-        - action: saisir_terme_recherche
-          requiert_capacite: rechercher_hashtag_niche
-          duree: {ref: distributions.duree_recherche_s}
-        - action: parcourir_resultats
-          duree: {ref: distributions.duree_recherche_s}
-        # Les resultats de recherche sont un mur de reels. On en ouvre un, et on
-        # retrouve la meme file verticale mono-format que l'onglet Reels : meme
-        # dynamique de visionnage, mais PAS la meme surface. Observe le 2026-09-27,
-        # ce reel est en plein ecran, sans la barre de navigation du bas, et on n'en
-        # sort que par un retour. On ne repasse donc pas par l'onglet, et l'activite
-        # se termine sur le noeud reels_plein_ecran, pas sur l'ecran de recherche.
-        # Il lui manque une sortie : voir la dette de la revue du 2026-09-27.
-        - action: ouvrir_reel_depuis_resultats
-          probabilite: 0.62
-          enchainer:
-            - sous_activite: defiler_reels
+      boucle:
+        nb_iterations: {ref: distributions.nb_termes_par_recherche}
+        iteration:
+          sequence:
+            - action: saisir_terme_recherche
+              requiert_capacite: rechercher_hashtag_niche
+              terme_de_niche: true
+              duree: {ref: distributions.duree_recherche_s}
+            - action: parcourir_resultats
+              duree: {ref: distributions.duree_recherche_s}
+            # Les resultats de recherche sont un mur de contenus. On en ouvre un, et on
+            # retrouve une file verticale, mais PAS la meme surface que l'onglet Reels :
+            # plein ecran, sans la barre de navigation du bas, et on n'en sort que par
+            # un retour (observe le 2026-09-27, revu le 2026-11-14 sur le 1953).
+            - action: ouvrir_reel_depuis_resultats
+              probabilite: 0.62
+              enchainer:
+                - sous_activite: defiler_reels
+    # La sortie qui manquait (dette de la revue du 2026-09-27) : des retours jusqu'a
+    # un ecran qui porte la barre d'onglets, pour que l'activite suivante y entre.
+    sortie:
+      - {action: quitter_recherche}
 
   parcourir_fil:
     description: >-
@@ -1030,11 +1094,11 @@ activites:
       Client : "une note Instagram a poster rarement, avec une musique dans les
       recommandations". Note MUSICALE et sans texte : la musique est prise dans
       les suggestions d'Instagram, jamais recherchee par titre. Sans texte parce
-      qu'un texte suppose de la generation, hors perimetre V1. DEUX POINTS A
-      VALIDER SUR TELEPHONE, aucune source ne les garantit : qu'Instagram accepte
-      une note musicale au champ texte vide, et le nom de la liste de musiques
-      suggerees. Une note ne se montre qu'aux abonnes reciproques ou aux amis
-      proches : pour un compte neuf, elle n'a presque aucun public.
+      qu'un texte suppose de la generation, hors perimetre V1. Valide sur le 1953
+      le 2026-11-16 : avec une musique et sans texte, "Share" s'active ; la
+      liste suggeree est l'onglet "For you" du selecteur. Une note ne se montre
+      qu'aux abonnes reciproques ou aux amis proches : pour un compte neuf, elle
+      n'a presque aucun public. Le partage reste soumis a INSTA_PARTAGER_LES_NOTES.
     ecran: creation_note
     entree:
       - {action: ouvrir_creation_note}
@@ -1280,19 +1344,24 @@ publication:
 # Facturation : pour l'estimation du cout, sans effet sur le comportement.
 # ---------------------------------------------------------------------------
 facturation:
-  prix_iphone_mois_usd: 50.0                 # iRemotech : un iPhone dedie, allume en permanence
-  remises_volume: {10: 0.05, 25: 0.10, 50: 0.15, 100: 0.20}   # des N iPhones
-  remise_annuelle: 0.0                       # 0.20 avec engagement annuel, cumulable
+  # ALI Remote V2, faits verifies le 2026-11-02 (documentation/plateforme_aliremote.md)
+  prix_iphone_mois_par_palier: {1: 49.0, 10: 45.0, 30: 40.0, 100: 35.0}   # $ par iPhone
+  remise_annuelle: 0.0                       # remise avec engagement annuel, a confirmer
   taille_flotte: 1
-  connectivite_iphone_mois_usd: 0.0          # 0 Wi-Fi heberge, 15 SIM 50 Go, 20 SIM 150 Go
-  sortie_wifi_mois_usd: 0.0                  # 40 par forfait de sortie dediee (US, DE, FR)
-  iphones_par_sortie_wifi: 5
+  connectivite_iphone_mois_usd: 0.0          # 0 ALI Wi-Fi inclus, environ 11 une SIM
+  sortie_wifi_mois_usd: 0.0                  # 90 le routeur Proxy Wi-Fi par pays
+  iphones_par_sortie_wifi: 20
   comptes_par_iphone: 1                      # un compte par identite materielle
-  jours_par_mois: 30
-  actions_incluses_par_jour: 500             # forfait du jour par iPhone, minuit UTC
-  trames_incluses_par_jour: 72000
-  trames_par_seconde: 2.0                    # cadence du flux supposee, a sonder
-  prix_mille_actions_usd: 0.10               # au-dela du forfait, d'apres Baptiste le 2026-10-21
+  jours_par_mois: 30                         # 28 si la periode ALI est de 28 jours
+  credits_inclus_par_iphone: 6000            # par jour, remis a zero a minuit UTC
+  credits_inclus_par_agence: 2500            # par jour, partages par toute la flotte
+  credits_par_requete: 1
+  credits_par_action: 2
+  credits_par_capture: 10
+  credits_par_minute_flux: 20
+  credits_par_envoi: 50                      # un fichier envoye au telephone
+  prix_mille_credits_usd: 0.45               # au-dela des credits inclus, 27 $ les 60 000
+  perception: flux                           # flux pendant les sessions, ou capture
 
 # ---------------------------------------------------------------------------
 # Profils : surcharges nommees du jeu de regles

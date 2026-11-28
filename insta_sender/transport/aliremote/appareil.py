@@ -18,12 +18,12 @@ from __future__ import annotations
 import mimetypes
 import time
 from collections.abc import Callable
-from contextlib import suppress
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
 import httpx
+import structlog
 
 from insta_sender.transport.aliremote.client import ClientAli
 from insta_sender.transport.aliremote.flux import FabriqueWS, FluxAli, connexion_websockets
@@ -35,6 +35,8 @@ from insta_sender.transport.erreurs import (
     AppareilSansReponse,
     ErreurPlateforme,
     ForfaitEpuise,
+    LimiteDebit,
+    PlateformeInjoignable,
 )
 from insta_sender.transport.modeles import (
     Accuse,
@@ -47,12 +49,17 @@ from insta_sender.transport.modeles import (
 )
 from insta_sender.transport.profils import CAPACITES_ALIREMOTE, MODELE_COUT_ALIREMOTE
 
+_journal = structlog.get_logger(sous_systeme="transport.aliremote")
+
 CONTROLES = {
     "free": Controle.LIBRE,
     "person": Controle.PERSONNE,
     "automation": Controle.AUTOMATE,
 }
 LIVE_ABSENT = {"live_unavailable", "limit_reached"}
+
+DELAIS_LIBERATION_S = (2.0, 5.0, 10.0)
+"""Les attentes entre deux tentatives de rendre le telephone, quand le reseau manque."""
 """Les refus d'une session live qui font retomber sur le pilote REST, sans erreur."""
 
 
@@ -70,6 +77,7 @@ class AppareilAli:
         temps_reel: bool = False,
         fabrique_ws: FabriqueWS = connexion_websockets,
         horloge: Callable[[], float] = time.monotonic,
+        ips_flux: int = 2,
     ) -> None:
         self._client = client
         self.modele_cout = modele_cout
@@ -77,6 +85,8 @@ class AppareilAli:
         self.temps_reel = temps_reel
         self._fabrique_ws = fabrique_ws
         self._horloge = horloge
+        self.ips_flux = ips_flux
+        """Images par seconde du flux, 1 a 5 ; la minute coute le meme prix a 2 ou a 5."""
         self.estimation = Consommation()
         """Ce que cette instance a depense selon nos propres comptes."""
         description = self._appeler(Poste.REQUETE, "GET", f"/devices/{identifiant}").json()
@@ -171,19 +181,48 @@ class AppareilAli:
         self._capacites = replace(self._base, pointeur_hz=CADENCE_LIVE_HZ)
 
     def fermer(self) -> None:
-        """Ferme flux et canal, relache la session. Ne leve pas : on ferme tout."""
+        """Ferme flux et canal, relache la session. Ne leve pas : on ferme tout.
+
+        Un echec est journalise, jamais tu : un telephone que l'on croit rendu et
+        qui reste tenu chez ALI se voit au prochain `device_in_use`, loin de sa cause.
+        """
         if self._flux is not None:
-            with suppress(Exception):
-                self._flux.fermer()
+            self._fermer_sans_lever("flux", self._flux.fermer)
         if self._canal is not None:
-            with suppress(Exception):
-                self._canal.fermer()
+            self._fermer_sans_lever("canal_live", self._canal.fermer)
             self._canal = None
         self._capacites = self._base
         if self.etiquette is not None:
-            with suppress(Exception):
-                self._client.requete("DELETE", f"/devices/{self._identifiant}/control-session")
+            self._fermer_sans_lever("session_controle", self._relacher_le_controle)
             self.etiquette = None
+
+    def _relacher_le_controle(self) -> None:
+        """`DELETE control-session`, repris apres `DELAIS_LIBERATION_S` si le reseau
+        manque : au reveil d'une veille, il revient en quelques secondes (essai du
+        2026-11-12, l'unique DELETE parti dans le vide)."""
+        chemin = f"/devices/{self._identifiant}/control-session"
+        for delai in DELAIS_LIBERATION_S:
+            try:
+                self._client.requete("DELETE", chemin)
+                return
+            except PlateformeInjoignable:
+                _journal.warning(
+                    "aliremote.liberation_reprise", appareil=self._identifiant, dans_s=delai
+                )
+                self._client.attendre(delai)
+        self._client.requete("DELETE", chemin)
+
+    def _fermer_sans_lever(self, quoi: str, fermer: Callable[[], object]) -> None:
+        try:
+            fermer()
+        except Exception:
+            _journal.warning(
+                "aliremote.liberation_echouee",
+                appareil=self._identifiant,
+                quoi=quoi,
+                etiquette=self.etiquette,
+                exc_info=True,
+            )
 
     def capture(self) -> Capture:
         """`GET snapshot`, 10 credits."""
@@ -248,6 +287,7 @@ class AppareilAli:
                 self._capacites.largeur,
                 self._capacites.hauteur,
                 self._debiter,
+                ips=self.ips_flux,
                 fabrique_ws=self._fabrique_ws,
                 horloge=self._horloge,
             )
@@ -281,25 +321,35 @@ class PlateformeAli:
         plafond_credits: float | None = None,
         temps_reel: bool = False,
         fabrique_ws: FabriqueWS = connexion_websockets,
+        ips_flux: int = 2,
     ) -> None:
         self.client = client
         self.plafond_credits = plafond_credits
         self.temps_reel = temps_reel
         self._fabrique_ws = fabrique_ws
+        self.ips_flux = ips_flux
         self._modele_cout: ModeleCout | None = None
 
     @property
     def modele_cout(self) -> ModeleCout:
         """Les prix du compte lus dans `GET /usage` (gratuit), le profil a defaut."""
-        if self._modele_cout is None:
-            self._modele_cout = self._lire_modele_cout()
-        return self._modele_cout
-
-    def _lire_modele_cout(self) -> ModeleCout:
+        if self._modele_cout is not None:
+            return self._modele_cout
         try:
             prix = self.client.lire("/usage").get("price") or {}
-        except ErreurPlateforme:
+        except (PlateformeInjoignable, LimiteDebit) as panne:
+            # Panne passagere : le profil de reference sert cette fois, sans etre
+            # retenu, pour que les vrais prix soient relus au prochain appel. Une
+            # cle refusee, elle, remonte : toutes les autres requetes echoueraient.
+            _journal.warning(
+                "aliremote.tarifs_par_defaut", cause=panne.code, detail=panne.message
+            )
             return MODELE_COUT_ALIREMOTE
+        self._modele_cout = self._modele_depuis_prix(prix)
+        return self._modele_cout
+
+    @staticmethod
+    def _modele_depuis_prix(prix: dict[str, Any]) -> ModeleCout:
         noms = {
             Poste.REQUETE: "requests",
             Poste.ACTION: "actions",
@@ -348,6 +398,7 @@ class PlateformeAli:
             plafond_credits=self.plafond_credits,
             temps_reel=self.temps_reel,
             fabrique_ws=self._fabrique_ws,
+            ips_flux=self.ips_flux,
         )
 
     def fermer(self) -> None:

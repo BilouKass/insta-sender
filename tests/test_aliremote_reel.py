@@ -46,7 +46,10 @@ DOSSIER = PARAMETRES.dossier_donnees / "sonde_aliremote"
 
 @pytest.fixture(scope="module")
 def plateforme() -> Iterator[PlateformeAli]:
+    assert PARAMETRES.aliremote_cle is not None
     plateforme = depuis_options(
+        cle=PARAMETRES.aliremote_cle.get_secret_value(),
+        url=PARAMETRES.aliremote_url,
         plafond_credits=PARAMETRES.aliremote_plafond_credits,
         temps_reel=PARAMETRES.aliremote_live,
     )

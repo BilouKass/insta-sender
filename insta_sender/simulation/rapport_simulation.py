@@ -150,12 +150,15 @@ class RapportSimulation:
                 "minutes_ajoutees_publication": round(
                     self.cout.minutes_ajoutees_publication, 1
                 ),
+                "requetes": self.cout.requetes,
                 "actions": self.cout.actions,
-                "trames": self.cout.trames,
-                "actions_hors_forfait": self.cout.actions_hors_forfait,
-                "trames_hors_forfait": self.cout.trames_hors_forfait,
+                "captures": self.cout.captures,
+                "minutes_flux": self.cout.minutes_flux,
+                "fichiers_envoyes": self.cout.fichiers_envoyes,
+                "credits": self.cout.credits,
+                "credits_hors_forfait": round(self.cout.credits_hors_forfait, 1),
                 "prix_jour_usd": round(self.cout.prix_jour_usd, 4),
-                "prix_mille_actions_usd": self.cout.prix_mille_actions_usd,
+                "prix_mille_credits_usd": self.cout.prix_mille_credits_usd,
                 "cout_loyer_usd": round(self.cout.cout_loyer_usd, 2),
                 "cout_depassement_usd": round(self.cout.cout_depassement_usd, 2),
                 "cout_usd": round(self.cout.cout_usd, 2),
@@ -392,14 +395,18 @@ def rendre_texte(rapport: RapportSimulation, largeur_barre: int = 40) -> str:
         lignes.append("  aucune")
     cout = rapport.cout
     lignes.append("")
-    lignes.append("COUT ESTIME, iPhone iRemotech loue au mois")
+    lignes.append("COUT ESTIME, iPhone loue au mois, credits par poste")
     lignes.append(f"  {'occupation, minutes':<28} {cout.minutes_occupation:>10.1f}")
     lignes.append(
         f"  {'dont ajoutees pour publier':<28} {cout.minutes_ajoutees_publication:>10.1f}"
     )
     lignes.append(f"  {'actions envoyees':<28} {cout.actions:>10}")
-    lignes.append(f"  {'trames du flux':<28} {cout.trames:>10}")
-    hors = f"{cout.actions_hors_forfait} actions, {cout.trames_hors_forfait} trames"
+    lignes.append(f"  {'minutes de flux':<28} {cout.minutes_flux:>10}")
+    lignes.append(f"  {'captures':<28} {cout.captures:>10}")
+    lignes.append(f"  {'fichiers envoyes':<28} {cout.fichiers_envoyes:>10}")
+    lignes.append(f"  {'requetes':<28} {cout.requetes:>10}")
+    lignes.append(f"  {'credits':<28} {cout.credits:>10}")
+    hors = f"{cout.credits_hors_forfait:.0f} credits"
     lignes.append(f"  {'hors forfait':<28} {hors if cout.forfait_depasse else 'aucun':>10}")
     lignes.append(
         f"  {'loyer':<28} {cout.cout_loyer_usd:>10.2f} $"
@@ -407,7 +414,8 @@ def rendre_texte(rapport: RapportSimulation, largeur_barre: int = 40) -> str:
     )
     lignes.append(
         f"  {'depassement':<28} {cout.cout_depassement_usd:>10.2f} $"
-        f"   ({cout.actions_hors_forfait} actions a {cout.prix_mille_actions_usd:.2f} $ / 1000)"
+        f"   ({cout.credits_hors_forfait:.0f} credits"
+        f" a {cout.prix_mille_credits_usd:.2f} $ / 1000)"
     )
     lignes.append(f"  {'prix de revient':<28} {cout.cout_usd:>10.2f} $")
     return "\n".join(lignes) + "\n"

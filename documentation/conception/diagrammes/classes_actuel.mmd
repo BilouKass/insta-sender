@@ -1,5 +1,5 @@
 ---
-title: Diagramme de classes, projet au 2026-10-22 (ce qui est ecrit)
+title: Diagramme de classes, projet au 2026-11-10 (ce qui est ecrit)
 ---
 classDiagram
 direction LR
@@ -302,12 +302,54 @@ namespace perception {
   }
 }
 
+namespace transport {
+  class Plateforme {
+    <<Protocol>>
+    +lister_appareils()
+    +appareil(id) Appareil
+  }
+  class Appareil {
+    <<Protocol>>
+    +capacites: CapacitesAppareil
+    +capture() Capture
+    +executer(primitive) Accuse
+  }
+  class CapacitesAppareil {
+    +verifier(primitive)
+  }
+  class PlateformeAli
+  class AppareilAli
+  class ClientAli
+  class PlateformeRejeu
+  class AppareilRejeu
+  class fabrique {
+    <<module>>
+    +ouvrir_plateforme(nom) Plateforme
+  }
+}
+
+namespace geste {
+  class Trajectoire
+  class PilotePointeur {
+    <<Protocol>>
+    +jouer(trajectoire)
+  }
+  class PiloteTempsReel
+  class PiloteRest
+  class reduction {
+    <<module>>
+    +reduire_rest(trajectoire, capacites)
+  }
+}
+
 namespace configuration {
   class Parametres {
     +dossier_donnees: Path
     +regles: Path
     +depot: json|sqlite
     +niveau_journal
+    +plateforme: rejeu|aliremote|iremotech
+    +aliremote_cle: SecretStr
   }
 }
 
@@ -318,10 +360,15 @@ namespace interface {
   }
   class cli {
     <<module>>
-    +regles valider|schema
-    +simuler
+    +regles, parametres, simuler
     +compte lister|etat
+    +appareil, api servir
   }
+  class api {
+    <<module>>
+    +creer_application()
+  }
+  class RegistreAppareils
 }
 
 LoiBase <|-- Categorielle
@@ -391,4 +438,18 @@ PileEcrans --> Catalogue
 Contexte --> Parametres
 Contexte --> DepotComptes
 cli --> Contexte
+api ..> Contexte
+api --> RegistreAppareils
+RegistreAppareils ..> fabrique
+fabrique ..> Plateforme
+Plateforme <|.. PlateformeAli
+Plateforme <|.. PlateformeRejeu
+Appareil <|.. AppareilAli
+Appareil <|.. AppareilRejeu
+AppareilAli --> ClientAli
+Appareil --> CapacitesAppareil
+PilotePointeur <|.. PiloteTempsReel
+PilotePointeur <|.. PiloteRest
+PiloteRest ..> reduction
+PilotePointeur ..> Appareil : joue sur
 cli ..> rapport_simulation

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -16,6 +17,8 @@ from insta_sender.persistance.depot import DepotFichiers
 from insta_sender.scenario.schema import ReglesWarmup
 
 lanceur = CliRunner()
+FABRIQUE: dict[str, Callable[[], cli.Contexte]] = {}
+"""La fabrique de contexte du test en cours, passee a la CLI par `obj` ; vide hors test."""
 
 
 @pytest.fixture
@@ -27,12 +30,12 @@ def contexte(
         monkeypatch.delenv(nom, raising=False)
     parametres = Parametres(_env_file=None, dossier_donnees=tmp_path, regles=chemin_regles)  # type: ignore[call-arg]
     contexte = cli.Contexte(parametres, DepotFichiers(parametres.dossier_comptes))
-    monkeypatch.setattr(cli, "FABRIQUE_CONTEXTE", lambda: contexte)
+    monkeypatch.setitem(FABRIQUE, "contexte", lambda: contexte)
     return contexte
 
 
 def _lancer(*arguments: str) -> tuple[int, dict[str, Any]]:
-    resultat = lanceur.invoke(cli.application, list(arguments))
+    resultat = lanceur.invoke(cli.application, list(arguments), obj=FABRIQUE.get("contexte"))
     assert resultat.stdout.strip(), resultat.output
     return resultat.exit_code, json.loads(resultat.stdout.strip().splitlines()[-1])
 
@@ -134,7 +137,7 @@ def test_des_parametres_invalides_ne_recopient_aucune_valeur(
     def fabrique() -> cli.Contexte:
         return cli.Contexte(Parametres(_env_file=None, depot="oracle"), None)  # type: ignore[arg-type,call-arg]
 
-    monkeypatch.setattr(cli, "FABRIQUE_CONTEXTE", fabrique)
+    monkeypatch.setitem(FABRIQUE, "contexte", fabrique)
     code, reponse = _lancer("compte", "lister")
     assert code == 1 and reponse["erreurs"][0]["code"] == "parametres.invalides"
     assert "oracle" not in json.dumps(reponse)

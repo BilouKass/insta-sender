@@ -1,0 +1,32 @@
+# L'organisateur d'un telephone, sans fin : une instance par telephone (%i = ph_...).
+#
+# L'API le lance et l'arrete (POST et DELETE /organisateur/{telephone}) quand
+# INSTA_API_PILOTE_ORGANISATEUR=systemd ; a la main :
+#   systemctl --user start insta-organisateur@ph_xxx
+#   systemctl --user stop  insta-organisateur@ph_xxx
+#   journalctl --user -u insta-organisateur@ph_xxx -f
+#
+# L'arret envoie SIGINT, comme un Ctrl+C : l'organisateur ferme Instagram et reprendra
+# sa journee au lancement suivant sans rejouer une session. Le plafond de credits du
+# jour vient de donnees/organisateurs/%i.env, ecrit par l'API (PLAFOND=6000 sinon).
+
+[Unit]
+Description=insta-sender : organisateur du telephone %i
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+WorkingDirectory=%h/insta-sender
+Environment=PLAFOND=6000
+EnvironmentFile=-%h/insta-sender/donnees/organisateurs/%i.env
+ExecStart=%h/insta-sender/.venv/bin/insta organiser --telephone %i --jours 0 --plafond-credits ${PLAFOND}
+KillSignal=SIGINT
+TimeoutStopSec=120
+Restart=on-failure
+RestartSec=60
+NoNewPrivileges=yes
+PrivateTmp=yes
+UMask=0077
+
+[Install]
+WantedBy=default.target

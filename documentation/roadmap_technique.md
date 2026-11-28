@@ -4,12 +4,84 @@
 visibles pour le client ; ce document est la vue de l'ingénieur : ce qui existe réellement dans le
 code au 2026-10-20, les chantiers, leurs dépendances, ce que chacun livre, comment on sait qu'il est
 fini, combien il coûte, et ce qui peut le faire échouer. Les durées sont en semaines à temps partiel,
-à diviser par deux à plein temps. Tout ce qui dépend d'une mesure sur un iPhone iRemotech est marqué
-**[à sonder]** et renvoie à la sonde d'un mois, section 9 de `plateforme_iremotech.md`.
+à diviser par deux à plein temps. Tout ce qui dépend d'une mesure sur un iPhone est marqué
+**[à sonder]**. Depuis le 2026-11-10, la plateforme est ALI Remote (Q1 de `decisions.md`) : la sonde
+renvoie à `sonde_aliremote.md` et à la section 9 de `plateforme_aliremote.md`. Les mentions
+d'iRemotech plus bas datent de la période du 2026-10-13 au 2026-11-10.
 
 ---
 
-## 0. État réel au 2026-10-20
+## 0. État réel au 2026-11-16
+
+Ce qui a changé depuis le 2026-11-10, en bref ; le détail vit dans les commits et dans
+`conception/changement_de_compte.md`.
+
+- **Exécutant réel** (`action/reel.py`) : joue sur un iPhone ALI l'onglet Reels (regarder, aimer,
+  défiler, remonter, repasser), le profil d'un auteur (stories à la une, posts récents, abonnements,
+  retour), depuis le chantier F du 2026-11-13 le fil d'accueil (aimer, défiler, carrousels, profil
+  depuis un en-tête), et depuis le 2026-11-14 la recherche thématique (un terme de la niche du
+  compte, les résultats, un résultat ouvert en plein écran), et depuis le 2026-11-15 l'enregistrement
+  (signet, privé) sur les trois surfaces. Chaque geste est vérifié à l'image ; la
+  main humaine tire chaque tap et chaque balayage. Chaque session ouvre Instagram par son icône et le
+  ferme à la fin (sélecteur d'apps, `app_close`).
+- **Messages et note musicale** (chantier M, 2026-11-16) : l'onglet Messages (l'avion de la
+  barre du bas), la rangée des notes, l'éditeur de note, le sélecteur de musique (« For you »),
+  l'écoute de deux ou trois extraits, le choix de l'extrait. Joué en réel sur le 1953 jusqu'à
+  « Share », puis abandonné par « Discard » : rien n'a été partagé. Instagram accepte une note
+  musicale sans texte. Partager est une publication : coupé tant que
+  `INSTA_PARTAGER_LES_NOTES` n'est pas vrai, et la note ne s'ouvre alors même pas (l'ouvrir
+  pour l'abandonner coûterait environ 250 crédits à chaque passage). Toutes les activités de
+  navigation du fichier de règles sont désormais jouées en réel.
+- **Niches** (2026-11-14) : `regles/niches.yaml`, un vocabulaire par niche (hashtags, mots-clés,
+  comptes de référence) ; la niche d'un compte est portée par son affectation.
+- **Perception** : Reels, profil, feuilles et écrans inattendus, fil d'accueil, par zones, couleurs
+  et corrélations relevées sur le 1953 (iPhone SE, 750 x 1334).
+- **Orchestration** : `insta organiser`, un processus par téléphone, avec un journal de journée par
+  compte (reprise sans rien rejouer), des affectations compte ↔ téléphone ↔ fuseau, un plafond de
+  crédits et des échecs répétés qui arrêtent le téléphone.
+- **Garde-fous** : trois échecs identiques d'affilée, ou cinq sans geste réussi entre deux, arrêtent
+  la session ; l'organisateur garde la capture de chaque échec (`donnees/echecs/`) pour le diagnostic.
+- **Mode distant de l'API** (2026-11-15, soir) : plusieurs personnes, rôles lecture, opérateur
+  et admin ; connexion par passkey dans le site ou par clé SSH en ligne de commande
+  (`insta connexion`), même jeton de 30 minutes ; HTTPS par Caddy ; journal d'audit ; organisateur
+  lancé et arrêté par l'API (service systemd sur le serveur, `--jours 0` sans fin). Écrit et testé
+  en local ; reste le serveur (VPS, domaine), prêt dans `deploiement/` et
+  `exploitation/mode_distant.md`.
+- **Ce que le réel ne joue pas encore** : la publication
+  (protocole J3-J11 et maintien), l'engagement public au-delà du like (follow, repost), et le
+  changement de compte (un seul compte par téléphone en réel tant qu'il manque).
+- **Coût mesuré** : environ 112 crédits ALI par minute de session (essai du 2026-11-13), soit 2 à
+  3 comptes par téléphone dans un forfait d'environ 6 000 crédits par jour.
+
+---
+
+## 0 bis. État réel au 2026-11-10, historique
+
+Mesuré sur le dépôt, lignes de code Python par paquet.
+
+| Paquet | Lignes | État | Ce qui manque |
+|---|---|---|---|
+| `comportement` | 828 | écrit, testé | — |
+| `scenario` | 4 200 | écrit, testé ; contraintes de non-répétition appliquées depuis C1 | — |
+| `compte` | 211 | écrit, testé | — |
+| `contenu` | 724 | écrit en JSON, testé | inchangé depuis le 2026-10-20 |
+| `persistance` | 397 | JSON et SQLite derrière `DepotComptes`, testés | — |
+| `simulation` | 2 279 | écrit, testé, simulateur à dix mille comptes ; coût en crédits ALI depuis le 2026-11-11 | le moteur passe par le port `Executant`, seul l'exécutant simulé existe |
+| `transport` | 2 138 | contrats, rejeu et adaptateur ALI Remote écrits, testés contre une API simulée | adaptateur iRemotech, option non écrite ; mesures réelles de C0 |
+| `geste` | 386 | trajectoire analytique, réduction vers les capacités, pilotes temps réel et REST, testés | branché sur aucun exécuteur |
+| `perception` | 453 | graphe de navigation, pile d'écrans, contrat et perception simulée | capteur image, gabarits, lecture de texte, classificateur |
+| `interface` | 2 737 | CLI `insta`, API HTTP, téléphones par l'API, page de démonstration | — |
+| `configuration` | 180 | paramètres `INSTA_*`, journal structlog | — |
+| `action` | — | le port `Executant` et l'exécutant simulé (2026-11-10) | l'exécutant réel |
+| `orchestration` | 0 | inexistant | tout |
+
+**Le moteur de décision passe par le port `Executant` depuis le 2026-11-10**, mais seul l'exécutant
+simulé existe : il rend la durée prévue et tient toute action pour faite. Écrire l'exécutant réel est le
+travail de C5. Le moteur sait déjà ce qu'est une action échouée, incertaine, ou une session interrompue.
+
+---
+
+## 0 ter. État au 2026-10-20, historique
 
 Mesuré sur le dépôt, pas sur les documents.
 
@@ -52,7 +124,7 @@ coût attend un commit.
 
 ```mermaid
 flowchart LR
-    C0["C0 Sonde iRemotech<br/>= paquet transport"]
+    C0["C0 Sonde ALI Remote<br/>= paquet transport"]
     C1["C1 Fin de V1<br/>CLI, SQLite, contraintes, 10 000 comptes"]
     C2["C2 Perception niveau 1<br/>gabarits, catalogue, classificateur"]
     C3["C3 Perception niveau 2<br/>lecture de texte"]
@@ -113,13 +185,15 @@ la sonde. Révisé le 2026-10-20 : dix-neuf semaines avant l'abandon de C8 et du
 *Prérequis : un iPhone loué (50 $), une clé aux périmètres `read`, `control`, `stream`, `upload`.
 Effort : 1 à 2 semaines. Détail du programme de mesures en V0 de `roadmap.md`.*
 
-Rien n'est jetable : `client_iremotech.py`, `appareil.py`, `appareil_iremotech.py`, `flux_images.py`,
-`canal_controle.py` s'écrivent ici et restent. Chaque appel de la section 4 de la fiche est enveloppé
-une fois, typé, et ses erreurs RFC 7807 remontées avec leur `code`.
+**Mis à jour le 2026-11-10.** La plateforme est ALI Remote (Q1). Le paquet est écrit : contrats
+communs dans `transport/` (`modeles`, `capacites`, `consommation`, `erreurs`, `appareil`,
+`fabrique`), adaptateur dans `transport/aliremote/` (`client`, `traduction`, `appareil`, `flux`,
+`live`). Chaque appel est enveloppé une fois, typé, et ses erreurs RFC 7807 remontées avec leur
+`code`. Restent les mesures sur le parc réel par l'API REST.
 
-Livrables : le paquet ; un dossier `captures/` d'une centaine d'images réelles d'Instagram iOS,
-nommées par écran, qui devient le corpus de rejeu de C2 ; un rapport de sonde chiffré dans
-`documentation/sonde_iremotech.md`.
+Livrables : le paquet ; un dossier `captures/`, ignoré par git, d'une centaine d'images réelles
+d'Instagram iOS, nommées par écran, qui devient le corpus de rejeu de C2 ; un rapport de sonde chiffré
+dans `documentation/sonde_aliremote.md`, commencé le 2026-11-09 par le MCP.
 
 Test d'acceptation : `insta appareil lister` et `insta appareil sonder --id T` sortent du JSON ; les
 mesures suivantes sont dans le rapport, avec leur dispersion sur cent essais :
@@ -218,9 +292,10 @@ correctement vingt reels étiquetés à la main ; aucune lecture de plus de 300 
 
 - `geste/trajectoire.py` : `Trajectoire` en (N, 3), invariants, sérialisation, mise à l'échelle
   unités normalisées vers pixels de la capture.
-- `pilote_pointeur.py` (interface), `pilote_rejeu.py` (journalise), `pilote_rest.py` (`tap` avec
-  `hold_ms`, `swipe`, `path`), puis `pilote_websocket.py` (trames `mouse`, bouton tenu, horloge
-  monotone, 120 messages par seconde au plus).
+- Écrit en novembre 2026 dans `geste/pilotes.py` : `PilotePointeur` (interface), `PiloteRejeu`
+  (journalise), `PiloteRest` (la trajectoire réduite par `geste/reduction.py` aux capacités de
+  l'appareil, marche fixe chez ALI), `PiloteTempsReel` (trames `mouse` sur le canal live, bouton
+  tenu, horloge monotone). Reste à le brancher sur l'exécuteur de C5.
 - Générateur analytique, **définitif depuis l'abandon de C8** : profil de vitesse en cloche
   asymétrique paramétré par la catégorie de vitesse que `gestes.categorie_vitesse` tire déjà dans le
   moteur ; courbure, tremblement et dépassement terminal tirés par compte depuis un sous-flux nommé
@@ -241,6 +316,7 @@ depuis un serveur européen ; le lancer à la levée non interprété comme un l
 
 *Prérequis : C2, C3, C4. Effort : 3 à 4 semaines. Sortie : jalon A.*
 
+- Le port est écrit (`action/executant.py`, 2026-11-10) : C5 écrit l'exécutant réel qui le réalise.
 - `action/action.py` : précondition, exécution, post-condition, quatre issues.
 - `action/navigation/` : les arêtes de `navigation.yaml`, la procédure d'échappement de `PileEcrans`
   exécutée pour de vrai, relance de l'application au-delà de quatre retours.
@@ -307,6 +383,11 @@ chaque session, rapport du matin en une commande. Si D retient plusieurs comptes
 forfait partagé entre eux, un ordonnancement qui ne fait jamais chevaucher deux comptes du même
 iPhone, et le changement de compte dans Instagram comme une action de navigation de plus.
 
+Changement de compte : ALI sait le faire (brique `warmup_switch_account`), tout est consigné dans
+`conception/changement_de_compte.md`, à relire avant de s'y mettre. L'organisateur tourne d'abord
+sur le PC de Baptiste, puis sur une machine distante pilotée par l'API (mode distant écrit le
+2026-11-15 ; le serveur reste à louer, voir `exploitation/mode_distant.md`).
+
 Test d'acceptation : vingt comptes sur une journée sans aucun dépassement de forfait ; un processus
 tué à la main laisse un iPhone propre (canaux fermés, forfait relevé) ; `insta flotte etat` sort tout
 au vert ou la liste de ce qui ne l'est pas.
@@ -363,7 +444,7 @@ simultanées sans dépasser cinq secondes.
 
 ## 5. Ce qui ne bouge pas
 
-Le fichier de règles, `comportement`, `scenario`, `compte`, `persistance`, les 303 tests, et la
+Le fichier de règles, `comportement`, `scenario`, `compte`, `persistance`, la suite de tests, et la
 règle que `derouler_journee` est le seul pas quotidien. Tout chantier qui demanderait de modifier le
 sens d'une loi, d'un quota ou d'une capacité pour s'adapter à l'appareil est une erreur de couche :
 l'appareil se traite dans `transport`, `geste` et `perception`, et le forfait du jour dans

@@ -1,0 +1,52 @@
+# Le vocabulaire des niches : ce qu'un compte tape dans la recherche d'Instagram.
+#
+# Ajoute le 2026-11-14 (recherche thematique, etape R1). Une niche est un vocabulaire :
+# des hashtags, des mots-cles et des comptes de reference. A chaque recherche, le moteur
+# tire d'abord un type de terme (selon `parts_types`), puis un terme de ce type (selon
+# son poids), en ecartant ceux que le compte a cherches depuis moins de
+# `delai_reprise_jours` jours. Les comptes ne se cherchent qu'a partir du jour ou la
+# capacite `rechercher_profil_connu` est debloquee (le jour 3).
+#
+# Un terme s'ecrit seul (poids 1) ou `{terme: ..., poids: ...}`. Les hashtags s'ecrivent
+# sans #, les comptes sans @ : le moteur ajoute le # au moment de taper.
+#
+# C'est le client qui connait le mieux le vocabulaire de sa niche : ce fichier est le
+# sien, il se modifie sans toucher au code. Voir conception/boucle_perception.md, 7.3.
+
+version: 1
+
+parts_types:
+  hashtag: 0.50
+  mot_cle: 0.35
+  compte: 0.15
+
+delai_reprise_jours: 3
+
+niches:
+
+  # BROUILLON du 2026-11-14, a valider par Baptiste : tire de l'historique de recherche
+  # d'avacamroll7 sur le 1953 (#jeeplife, #musclecars, #girlswhofish, « country side
+  # girl », « oregon movie vibes », « deep america oregon », « oldford pick up »).
+  campagne_americaine:
+    description: fille de la campagne americaine, jeeps, muscle cars, peche, Oregon
+    hashtags:
+      - {terme: jeeplife, poids: 3}
+      - {terme: musclecars, poids: 2}
+      - {terme: girlswhofish, poids: 2}
+      - countrygirl
+      - countrylife
+      - jeepgirl
+      - truckgirl
+      - offroad
+      - smalltownlife
+      - fishinglife
+    mots_cles:
+      - {terme: country side girl, poids: 2}
+      - oregon movie vibes
+      - deep america oregon
+      - old ford pickup
+      - country road trip
+      - lake fishing girl
+    comptes:
+      - musclecars.nyc
+    exclus: []

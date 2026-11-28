@@ -76,7 +76,7 @@ def test_le_rapport_se_serialise_et_se_lit(rapport: RapportSimulation, tmp_path:
     texte = json.dumps(rapport.vers_dict(), ensure_ascii=False)
     relu = json.loads(texte)
     assert relu["journees"] == 360 and relu["par_jour"]["3"]["journees"] == 30
-    assert relu["cout"]["cout_usd"] == pytest.approx(360 * 50 / 30, abs=0.01)
+    assert relu["cout"]["cout_usd"] == pytest.approx(360 * 49 / 30, abs=0.01)
     rendu = rendre_texte(rapport)
     assert "HISTOGRAMME minutes_budget" in rendu
     assert "CONTRAINTES RELACHEES" in rendu and "COUT ESTIME" in rendu

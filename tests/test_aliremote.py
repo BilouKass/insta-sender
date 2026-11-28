@@ -139,6 +139,29 @@ def test_une_cle_absente_est_refusee_avant_tout_appel() -> None:
         depuis_options(cle="", url=URL_DEFAUT, temps_reel=False)
 
 
+def test_la_cle_se_lit_sous_ses_deux_noms(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from insta_sender.configuration.parametres import Parametres
+
+    for nom in ("INSTA_ALIREMOTE_CLE", "ALIREMOTE_APIKEY"):
+        monkeypatch.delenv(nom, raising=False)
+    env = tmp_path / ".env"
+    env.write_text("ALIREMOTE_APIKEY=ali_live_ancien_nom\n", encoding="utf-8")
+    cle = Parametres(_env_file=env).aliremote_cle  # type: ignore[call-arg]
+    assert cle is not None and cle.get_secret_value() == "ali_live_ancien_nom"
+    env.write_text(
+        "ALIREMOTE_APIKEY=ali_live_ancien_nom\nINSTA_ALIREMOTE_CLE=ali_live_projet\n",
+        encoding="utf-8",
+    )
+    cle = Parametres(_env_file=env).aliremote_cle  # type: ignore[call-arg]
+    assert cle is not None and cle.get_secret_value() == "ali_live_projet", (
+        "le nom du projet prime"
+    )
+    cle = Parametres(_env_file=None, aliremote_cle="ali_live_par_nom").aliremote_cle  # type: ignore[call-arg]
+    assert cle is not None and cle.get_secret_value() == "ali_live_par_nom"
+
+
 def test_la_taille_de_capture_vient_du_telephone() -> None:
     serveur = ServeurAli({"ph_x": TelephoneSimule("ph_x", "x", largeur=405, hauteur=720)})
     appareil = _plateforme(serveur).appareil("ph_x")

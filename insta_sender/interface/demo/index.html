@@ -16,7 +16,27 @@
     <div class="puces" id="puces" aria-live="polite">
       <span class="puce">connexion…</span>
     </div>
+    <div class="groupe-boutons" id="session" hidden>
+      <span class="puce succes" id="session-nom"></span>
+      <button id="deconnexion" class="petit">Se déconnecter</button>
+    </div>
   </header>
+
+  <!-- Connexion du mode distant (2026-11-15) ------------------------------ -->
+  <section id="connexion" class="panneau connexion" hidden>
+    <h2>Connexion</h2>
+    <p class="discret">Ce serveur est en mode distant : chaque personne se connecte avec sa passkey, déverrouillée par l'empreinte, le visage ou le code de son appareil. Les scripts et la ligne de commande se connectent avec une clé SSH : <code>insta connexion --serveur … --nom …</code>.</p>
+    <div id="connexion-passkey" class="groupe-boutons">
+      <button id="connexion-bouton" class="principal">Se connecter avec une passkey</button>
+    </div>
+    <form id="invitation" class="formulaire" hidden>
+      <h3>Inscrire une passkey</h3>
+      <p>Invitation pour <strong id="invitation-nom">…</strong>. Conseil : inscrivez-en deux, sur votre téléphone et sur votre ordinateur, pour ne pas rester dehors si l'un se perd ; un admin vous enverra un second lien.</p>
+      <label>Nom de cet appareil <input id="invitation-appareil" maxlength="60" placeholder="téléphone de Léa"></label>
+      <div class="groupe-boutons"><button type="submit" class="principal">Créer la passkey</button></div>
+    </form>
+    <div id="connexion-resultat" aria-live="polite"></div>
+  </section>
 
   <nav class="onglets" role="tablist" aria-label="Sections">
     <button role="tab" data-onglet="etat" aria-selected="true">État</button>
@@ -24,6 +44,7 @@
     <button role="tab" data-onglet="comptes" aria-selected="false">Comptes</button>
     <button role="tab" data-onglet="parametres" aria-selected="false">Paramètres</button>
     <button role="tab" data-onglet="simulations" aria-selected="false">Simulations</button>
+    <button role="tab" data-onglet="telephones" aria-selected="false">Téléphones</button>
     <button role="tab" data-onglet="journal" aria-selected="false">Journal API <span class="compteur" id="compteur-journal">0</span></button>
   </nav>
 
@@ -42,6 +63,7 @@
         <li><strong>Comptes</strong> : la liste du dépôt et l'état complet d'un compte.</li>
         <li><strong>Paramètres</strong> : le <code>.env</code>, secrets en écriture seule, paramètres lus au démarrage, variables masquées par l'environnement.</li>
         <li><strong>Simulations</strong> : lancer une simulation en tâche de fond, suivre son état, lire son rapport.</li>
+        <li><strong>Téléphones</strong> : regarder l'écran d'un téléphone en direct, prendre la main, taper, balayer, saisir du texte. Le serveur relaie le flux : la clé de la plateforme ne quitte jamais la machine.</li>
         <li><strong>Journal API</strong> : chaque requête envoyée par cette page, avec ses en-têtes de version et la réponse complète.</li>
       </ul>
       <p class="discret">Le schéma OpenAPI est servi à <a href="/openapi.json">/openapi.json</a>, et la documentation interactive à <a href="/docs">/docs</a>.</p>
@@ -191,6 +213,50 @@
       <div id="simulation-rapport"></div>
       <h3>Simulations de ce serveur</h3>
       <div id="simulations"></div>
+    </section>
+
+    <!-- Téléphones ----------------------------------------------------- -->
+    <section id="onglet-telephones" role="tabpanel" class="panneau" hidden>
+      <div class="entete-panneau">
+        <h2>Téléphones</h2>
+        <div class="groupe-boutons">
+          <label>Téléphone <select id="telephone-choix"></select></label>
+          <button id="telephones-relire">Relire</button>
+        </div>
+      </div>
+      <div id="telephone-avertissement"></div>
+      <div class="telephone-poste">
+        <div class="telephone-ecran-cadre">
+          <img id="telephone-ecran" alt="Écran du téléphone" draggable="false" hidden>
+          <p id="telephone-ecran-vide">Flux arrêté. « Regarder » l'ouvre, « Capture » prend une seule image.</p>
+        </div>
+        <div class="telephone-commandes">
+          <div id="telephone-puces" class="puces"></div>
+          <div class="groupe-boutons">
+            <button id="telephone-regarder" class="principal">Regarder</button>
+            <button id="telephone-arreter">Arrêter</button>
+            <button id="telephone-capture">Capture</button>
+            <span id="telephone-minuteur" class="mono discret"></span>
+          </div>
+          <h3>Contrôle</h3>
+          <div class="groupe-boutons">
+            <button id="telephone-prendre">Prendre la main</button>
+            <button id="telephone-rendre">Rendre la main</button>
+          </div>
+          <p class="discret">Main prise, sur l'image : un clic tape, un glisser balaie, un appui de plus d'une demi-seconde est un appui long, la molette fait défiler.</p>
+          <div class="groupe-boutons">
+            <button id="telephone-accueil" class="pilotage" disabled>Accueil</button>
+            <button id="telephone-multitache" class="pilotage" disabled>Multitâche</button>
+            <button id="telephone-recentrer" class="pilotage" disabled>Recentrer</button>
+          </div>
+          <form id="telephone-texte" class="ligne-formulaire">
+            <input id="telephone-texte-valeur" placeholder="Texte à saisir dans le champ actif" maxlength="4096" aria-label="Texte à saisir">
+            <button type="submit" class="pilotage" disabled>Saisir</button>
+          </form>
+          <div id="telephone-detail" class="cartes"></div>
+          <div id="telephone-resultat" aria-live="polite"></div>
+        </div>
+      </div>
     </section>
 
     <!-- Journal -------------------------------------------------------- -->

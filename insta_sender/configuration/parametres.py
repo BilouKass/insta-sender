@@ -6,8 +6,9 @@ prefixe `INSTA_` : `INSTA_DOSSIER_DONNEES`, `INSTA_REGLES`, `INSTA_DEPOT`,
 `INSTA_NIVEAU_JOURNAL`.
 
 Les chemins relatifs sont ancres sur la racine du projet, jamais sur le dossier
-courant : une commande lancee d'ailleurs lit les memes donnees. Aucun secret n'est
-encore necessaire ; la cle iRemotech viendra avec le paquet `transport`.
+courant : une commande lancee d'ailleurs lit les memes donnees. Deux secrets, tous
+deux dans `.env` : la cle ALI Remote (`INSTA_ALIREMOTE_CLE`, ou `ALIREMOTE_APIKEY`)
+et le secret JWT du mode distant de l'API.
 """
 
 from __future__ import annotations
@@ -15,7 +16,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Literal
 
-from pydantic import Field, SecretStr, field_validator
+from pydantic import AliasChoices, Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 RACINE = Path(__file__).resolve().parent.parent.parent
@@ -30,6 +31,8 @@ class Parametres(BaseSettings):
         env_file=RACINE / ".env",
         env_file_encoding="utf-8",
         extra="ignore",
+        # Un champ a alias se passe aussi par son nom : Parametres(aliremote_cle=...).
+        populate_by_name=True,
     )
 
     dossier_donnees: Path = Field(
@@ -51,6 +54,8 @@ class Parametres(BaseSettings):
     )
     aliremote_cle: SecretStr | None = Field(
         default=None,
+        # Deux noms lus : celui du projet d'abord, puis le nom usuel d'ALI Remote.
+        validation_alias=AliasChoices("INSTA_ALIREMOTE_CLE", "ALIREMOTE_APIKEY"),
         description="cle d'API ALI Remote, ali_live_<id>_<secret>, a garder dans .env",
     )
     aliremote_url: str = Field(
@@ -69,6 +74,12 @@ class Parametres(BaseSettings):
         default=300.0,
         description="credits qu'une session de test peut depenser au plus",
     )
+    # La note musicale (2026-11-16) : la partager est une publication, que Baptiste
+    # permet ou non ; faux, l'executant abandonne la note juste avant « Share ».
+    partager_les_notes: bool = Field(
+        default=False,
+        description="taper Share sur une note prete ; faux : la note est abandonnee",
+    )
     # API HTTP, ajoutee le 2026-11-09. Decision avec Baptiste : le site tourne en
     # local d'abord, sans HTTPS, mais l'adresse reste reglable ; en local, l'API
     # modifie aussi ces parametres ; a distance, il faudra un JWT.
@@ -85,9 +96,28 @@ class Parametres(BaseSettings):
         default="local",
         description="local : sans jeton, sur une adresse locale ; distant : JWT obligatoire",
     )
+    api_flux_max_minutes: float = Field(
+        default=10.0,
+        gt=0,
+        le=120,
+        description="duree maximale d'un flux regarde depuis le site ; 20 credits/min chez ALI",
+    )
     api_jwt_secret: SecretStr | None = Field(
         default=None,
-        description="secret de signature des JWT du mode distant, a garder dans .env",
+        description="secret de signature des JWT du mode distant, 32 caracteres au moins,"
+        " a garder dans .env",
+    )
+    # Mode distant, ajoute le 2026-11-15 : l'API ecoute en local derriere Caddy, qui
+    # sert le HTTPS sur ce domaine ; WebAuthn lie les passkeys a ce meme domaine.
+    api_domaine: str | None = Field(
+        default=None,
+        description="nom de domaine du serveur en mode distant (insta.exemple.fr) ;"
+        " les passkeys y sont liees",
+    )
+    api_pilote_organisateur: Literal["processus", "systemd"] = Field(
+        default="processus",
+        description="comment l'API lance un organisateur : un processus fils, ou un"
+        " service systemd utilisateur insta-organisateur@<telephone> sur le serveur",
     )
 
     @field_validator("dossier_donnees", "regles", mode="after")
@@ -105,6 +135,31 @@ class Parametres(BaseSettings):
     def base_sqlite(self) -> Path:
         """Le fichier du depot SQLite."""
         return self.dossier_donnees / "insta.sqlite3"
+
+    @property
+    def fichier_affectations(self) -> Path:
+        """Quel compte vit sur quel telephone, sous quel pseudo : a cote du depot."""
+        return self.dossier_donnees / "affectations.json"
+
+    @property
+    def fichier_niches(self) -> Path:
+        """Le vocabulaire des niches, a cote du fichier de regles."""
+        return self.regles.parent / "niches.yaml"
+
+    @property
+    def fichier_utilisateurs(self) -> Path:
+        """Qui peut se connecter en mode distant, avec quelles cles et quel role."""
+        return self.dossier_donnees / "utilisateurs.json"
+
+    @property
+    def fichier_audit(self) -> Path:
+        """Le journal de qui a fait quoi, une ligne JSON par evenement."""
+        return self.dossier_donnees / "audit.jsonl"
+
+    @property
+    def dossier_journees(self) -> Path:
+        """Le plan du jour de chaque compte et le statut de ses sessions."""
+        return self.dossier_donnees / "journees"
 
 
 def fichier_env() -> Path:

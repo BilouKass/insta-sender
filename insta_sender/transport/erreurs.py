@@ -50,6 +50,16 @@ class DiffusionCoupee(ErreurPlateforme):
     code = "appareil.diffusion_coupee"
 
 
+class CanalPerdu(ErreurPlateforme):
+    """Le canal temps reel du pointeur est tombe ; retomber sur le REST ou le rouvrir.
+
+    A ne pas confondre avec `ControleRepris` : ici personne n'a pris la main, c'est
+    la connexion qui a lache.
+    """
+
+    code = "appareil.canal_perdu"
+
+
 class ControleRepris(ErreurPlateforme):
     """Quelqu'un d'autre tient l'appareil : s'arreter, ne pas reessayer."""
 
@@ -84,6 +94,30 @@ class PrimitiveNonSupportee(ErreurPlateforme):
     """L'appareil ne sait pas jouer cette primitive ; levee avant tout appel reseau."""
 
     code = "primitive.non_supportee"
+
+
+class PlateformeInjoignable(ErreurPlateforme):
+    """Pas de reponse exploitable : coupure, delai depasse, ou erreur serveur sans code connu.
+
+    `effet_incertain` vaut vrai quand la requete modifiait quelque chose : le
+    telephone a peut-etre agi. L'appelant doit alors relire l'ecran avant de
+    rejouer, jamais rejouer a l'aveugle.
+    """
+
+    code = "plateforme.injoignable"
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        effet_incertain: bool,
+        reessayer_dans_s: float | None = None,
+        code_plateforme: str | None = None,
+    ) -> None:
+        super().__init__(
+            message, reessayer_dans_s=reessayer_dans_s, code_plateforme=code_plateforme
+        )
+        self.effet_incertain = effet_incertain
 
 
 class PlateformeIndisponible(ErreurPlateforme):

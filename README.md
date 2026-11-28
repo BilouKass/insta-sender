@@ -7,6 +7,9 @@ Le projet ne cherche pas à faire des actions vite. Il cherche à ce qu'un compt
 personne : à des heures plausibles, pendant des durées qui ne se répètent jamais, avec des gestes dont le
 profil de vitesse est celui d'un vrai doigt, et sans que deux comptes du parc se ressemblent.
 
+**Reprendre le projet sur un autre appareil : lire d'abord [`PASSATION.md`](PASSATION.md)** (installation,
+état, tout ce qui a été fait, consignes, pièges connus, reste à faire).
+
 ---
 
 ## Le canal de contrôle

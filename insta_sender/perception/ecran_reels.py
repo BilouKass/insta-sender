@@ -60,7 +60,7 @@ from dataclasses import dataclass
 from functools import lru_cache
 from itertools import combinations
 from pathlib import Path
-from typing import Final
+from typing import Any, Final
 
 import numpy as np
 
@@ -323,6 +323,28 @@ def _rouge_franc(pixel: tuple[int, int, int]) -> bool:
     return saturation >= 0.5 and valeur >= 0.45 and (degres >= 300 or degres <= 40)
 
 
+def lire_zone_rvb(
+    image: Any, pixels: np.ndarray, zone: Zone, pas: int = 1
+) -> list[tuple[int, int, int]]:
+    """Les pixels d'une zone, colonne par colonne (x puis y), en entiers Python.
+
+    Meme resultat que `image.getpixel` point par point, en une tranche numpy : la
+    lecture d'une capture des Reels passait pres de la moitie de son temps dans
+    `getpixel` (2026-11-30). Les entiers sont rendus en `int` Python, pas en
+    `uint8`, pour qu'une somme de trois canaux ne deborde pas. Une zone qui sort de
+    l'image retombe sur `getpixel`, qui garde son propre comportement aux bords.
+    """
+    hauteur, largeur = pixels.shape[:2]
+    if not (0 <= zone.x0 <= zone.x1 <= largeur and 0 <= zone.y0 <= zone.y1 <= hauteur):
+        return [
+            image.getpixel((x, y))
+            for x in range(zone.x0, zone.x1, pas)
+            for y in range(zone.y0, zone.y1, pas)
+        ]
+    tranche = pixels[zone.y0 : zone.y1 : pas, zone.x0 : zone.x1 : pas, :3]
+    return [tuple(p) for p in tranche.transpose(1, 0, 2).reshape(-1, 3).tolist()]
+
+
 def lire_ecran_reels(capture: Capture, catalogue: CatalogueReels) -> EcranReels:
     """Lit la capture ; leve `ValueError` si sa taille n'est pas celle du catalogue."""
     from PIL import Image
@@ -336,16 +358,13 @@ def lire_ecran_reels(capture: Capture, catalogue: CatalogueReels) -> EcranReels:
                 f"{catalogue.largeur} x {catalogue.hauteur}"
             )
 
+    pixels = np.asarray(image)
+
     def lire_zone(zone: Zone, pas: int = 1) -> list[tuple[int, int, int]]:
-        return [
-            image.getpixel((x, y))  # type: ignore[misc]
-            for x in range(zone.x0, zone.x1, pas)
-            for y in range(zone.y0, zone.y1, pas)
-        ]
+        return lire_zone_rvb(image, pixels, zone, pas)
 
     barre = lire_zone(catalogue.barre, 5)
     luminosite = sum(sum(p) / 3 for p in barre) / len(barre)
-    pixels = np.asarray(image)
     colonne = _decalage_colonne(pixels, catalogue)
     decalage_colonne = decalage_signet = decalage = None
     if colonne is not None:

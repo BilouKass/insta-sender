@@ -10,6 +10,7 @@ from __future__ import annotations
 import io
 from pathlib import Path
 
+import numpy as np
 import pytest
 from PIL import Image, ImageDraw
 
@@ -20,6 +21,7 @@ from insta_sender.perception.ecran_reels import (
     Zone,
     a_change_de_reel,
     lire_ecran_reels,
+    lire_zone_rvb,
 )
 from insta_sender.transport.modeles import Capture
 
@@ -606,3 +608,38 @@ def test_un_encart_boost_reel_n_a_pas_de_colonne() -> None:
     (chemin,) = ESSAI_PUB.glob("007_*.jpg")
     ecran = lire_ecran_reels(Capture(chemin.read_bytes(), 750, 1334, 0.0), CATALOGUE)
     assert ecran.est_reels and ecran.decalage is None
+
+
+# ---------------------------------------------------------------------------
+# Lecture des zones : la tranche numpy rend exactement ce que rendait getpixel
+# ---------------------------------------------------------------------------
+
+ZONES_A_COMPARER = [
+    (Zone(664, 300, 716, 1185), 1),  # la colonne de droite, sur toute sa hauteur
+    (Zone(0, 1234, 750, 1334), 5),  # la barre d'onglets, au pas de 5
+    (Zone(118, 1100, 400, 1140), 2),  # le pseudo, au pas de 2
+    (Zone(0, 0, 750, 1334), 7),  # toute l'image, pas qui ne divise pas les bords
+    (Zone(745, 1330, 750, 1334), 1),  # le coin bas droit, au ras du bord
+    (Zone(10, 10, 10, 20), 1),  # zone vide en largeur
+    (Zone(700, 1300, 760, 1340), 1),  # deborde a droite et en bas : retombe sur getpixel
+]
+
+
+@pytest.mark.parametrize("graine", [0, 1, 2])
+@pytest.mark.parametrize(("zone", "pas"), ZONES_A_COMPARER)
+def test_la_lecture_d_une_zone_est_celle_de_getpixel(zone: Zone, pas: int, graine: int) -> None:
+    rng = np.random.default_rng(graine)
+    image = Image.fromarray(rng.integers(0, 256, (1334, 750, 3), dtype=np.uint8), "RGB")
+    pixels = np.asarray(image)
+    if zone.x1 > 750 or zone.y1 > 1334:
+        with pytest.raises(IndexError):
+            lire_zone_rvb(image, pixels, zone, pas)
+        return
+    attendu = [
+        image.getpixel((x, y))
+        for x in range(zone.x0, zone.x1, pas)
+        for y in range(zone.y0, zone.y1, pas)
+    ]
+    lu = lire_zone_rvb(image, pixels, zone, pas)
+    assert lu == attendu
+    assert all(type(canal) is int for p in lu for canal in p)

@@ -364,7 +364,7 @@ mémoire d'un processus.
 ## Démarrer
 
 ```bash
-uv sync
+uv sync --all-extras    # sans les extras, Pillow, websockets et FastAPI manquent aux tests
 uv run pytest
 uv run python outils/demonstration_journee.py --jours 0,3,4
 ```

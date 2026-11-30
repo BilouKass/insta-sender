@@ -35,6 +35,7 @@ from pathlib import Path
 import numpy as np
 
 from insta_sender.compte.etat import nouvel_etat
+from insta_sender.interface.operations.simulation import DemandeSimulation
 from insta_sender.scenario.chargeur import charger_regles
 from insta_sender.scenario.schema import ReglesWarmup
 from insta_sender.simulation.variabilite import (
@@ -108,6 +109,10 @@ def afficher(flotte: Flotte, entete: str, part_week_end: float) -> None:
     )
 
 
+DEBUT_DEFAUT: str = DemandeSimulation.model_fields["debut"].default
+"""La date du jour 0 par defaut, celle de `insta simuler` : une seule source."""
+
+
 def principal() -> None:
     """Point d'entree en ligne de commande."""
     analyseur = argparse.ArgumentParser(
@@ -122,7 +127,7 @@ def principal() -> None:
         default="12-41",
         help="intervalle de jours, au moins 8 consecutifs, ex : 12-41",
     )
-    analyseur.add_argument("--debut", default="2026-09-12", help="date du jour 0")
+    analyseur.add_argument("--debut", default=DEBUT_DEFAUT, help="date du jour 0")
     analyseur.add_argument("--profil", default=None, help="profil de surcharge des regles")
     analyseur.add_argument(
         "--processus",

@@ -7,6 +7,11 @@ rien perdre du contexte. Elle dit d'abord comment réinstaller, puis l'état du 
 État de référence : branche **`telephones-api`**, commit **`5b9137e`** (2026-11-20), poussée sur
 `origin`. La suite de tests complète passe à ce commit (lint ruff, format, mypy, pytest).
 
+**Mise à jour du 2026-11-30.** `telephones-api` a été fusionnée dans **`main`** le 2026-11-28
+(PR #1) : `main` est désormais la branche de travail. Le projet a été repris sur un Mac (macOS
+arm64) ; ce qui a changé depuis est résumé dans `documentation/roadmap_technique.md`, section 0,
+et signalé ci-dessous par « 2026-11-30 ».
+
 Les documents de fond restent la source de vérité ; cette passation les résume et y renvoie :
 `README.md`, `documentation/roadmap_technique.md`, `documentation/decisions.md`,
 `documentation/conception/*`, `documentation/exploitation/mode_distant.md`.
@@ -19,7 +24,7 @@ Les documents de fond restent la source de vérité ; cette passation les résum
 
 | Élément | Dans git ? | Que faire |
 |---|---|---|
-| Code, tests, règles (`regles/`), documentation, déploiement | oui | `git clone` puis `git checkout telephones-api` |
+| Code, tests, règles (`regles/`), documentation, déploiement | oui | `git clone` (branche `main` depuis le 2026-11-28) |
 | `.env` (clé ALI Remote) | **non** | à recréer à la main, voir 0.3 |
 | `donnees/` (état local d'exécution) | **non** | à copier depuis l'ancien PC, voir 0.4 |
 | `captures/` (92 Mo, captures d'écran des téléphones) | **non** | à copier depuis l'ancien PC, voir 0.4 |
@@ -29,14 +34,19 @@ Les documents de fond restent la source de vérité ; cette passation les résum
 ### 0.2 Installer
 
 ```bash
-git clone https://github.com/BilouKass/insta-sender.git
+git clone git@github.com:BilouKass/insta-sender.git
 cd insta-sender
-git checkout telephones-api
-uv sync
+uv sync --all-extras
 ```
 
 Python 3.12 ou plus (`requires-python = ">=3.12"`), gestionnaire `uv`. Sous Windows, le projet a
-été développé avec Git Bash et PowerShell 5.1.
+été développé avec Git Bash et PowerShell 5.1 ; depuis le 2026-11-30 il tourne aussi sous macOS
+arm64.
+
+**`--all-extras` est nécessaire** (2026-11-30) : un `uv sync` seul n'installe pas les extras
+`appareil` (Pillow, websockets), `api` ni `rapport`, et une dizaine de modules de tests ne se
+chargent plus. Lancer les commandes depuis le dossier du dépôt : ailleurs, `uv run` ne trouve
+pas le projet et répond « Failed to spawn: pytest ».
 
 Vérifier que tout passe :
 
@@ -60,6 +70,9 @@ perception.
 Ne jamais afficher, coller ni commiter la clé. Variables utiles :
 
 - `ALIREMOTE_APIKEY=` : la clé de l'API ALI Remote (à reprendre dans le compte ALI de l'agence).
+- `INSTA_ALIREMOTE_APPAREIL=ph_7868eba358664b45ba99` : le seul téléphone que le test réel
+  (`pytest -m appareil`) a le droit de toucher. La suite ordinaire exclut ce marqueur
+  (`addopts = -m "not appareil"`) : ne jamais l'écraser par `-o addopts=""` quand la clé est là.
 - `INSTA_PLATEFORME=aliremote` : sans elle, la plateforme par défaut est le **rejeu** (aucun
   téléphone touché). Les scripts de journée la posent eux-mêmes.
 - `INSTA_PARTAGER_LES_NOTES` : faux par défaut, et doit le rester tant que Baptiste n'a pas décidé
@@ -147,11 +160,10 @@ passkeys, clés SSH, audit), `configuration`, `compte`, `contenu`.
 
 ## 2. Les branches
 
-- `telephones-api` : **la branche de travail**, 104 commits d'avance sur `main` au 2026-11-28,
-  toute poussée sur `origin`. Tout le travail réel (téléphones, exécutant, perception, organisateur,
-  mode distant) y vit.
-- `main` : arrêtée au 2026-11-10 (`d6fa614`). La fusion de `telephones-api` dans `main` n'a été ni
-  faite ni demandée.
+- `main` : **la branche de travail** depuis le 2026-11-28, date à laquelle `telephones-api` y a
+  été fusionnée (PR #1, merge `b0ac7b9`). Tout le travail réel (téléphones, exécutant,
+  perception, organisateur, mode distant) y vit désormais.
+- `telephones-api` : fusionnée dans `main` le 2026-11-28 ; ne plus y travailler.
 - `archive/geelark` : l'ancienne voie GeeLark, abandonnée le 2026-10-13.
 - `api-web`, `demo-web` : branches de l'API web du 2026-11-09, déjà fusionnées dans `main`.
 
@@ -362,6 +374,10 @@ Les corrections, dans l'ordre :
 - Avant de toucher à la personnalité : `uv run python outils/mesure_variabilite.py` et
   `tests/test_variabilite.py`. Toute modification qui change un tirage fait échouer l'empreinte du
   simulateur : la refiger exprès, jamais par accident.
+- L'empreinte hache minutes et durées **au millionième** depuis le 2026-11-30 (`ca4e605`) : `exp`,
+  `log` et `pow` de la libm, sous les tirages de numpy, diffèrent d'un bit entre Windows et macOS
+  arm64, et le `repr` complet faisait échouer le test sur Mac sans qu'aucun tirage n'ait bougé. La
+  nouvelle valeur a été calculée sur Mac : **la confirmer une fois sous Windows**.
 
 ### 5.4 Windows
 
@@ -372,6 +388,14 @@ Les corrections, dans l'ordre :
   l'organisateur, pose `INSTA_PLATEFORME=aliremote`, puis lance
   `uv run insta organiser --telephone ph_7868eba358664b45ba99 --plafond-credits 3000 [--accelere]`
   vers `donnees\rapports\organiser_AAAAMMJJ.log`. À réécrire sur le nouvel appareil.
+
+### 5.5 macOS (2026-11-30)
+
+- `uv sync --all-extras`, et toujours depuis le dossier du dépôt (voir 0.2).
+- `interface/organisateurs.py` teste `sys.platform == "win32"` et non `os.name == "nt"` : mypy ne
+  restreint que le premier, et `subprocess.CREATE_NEW_PROCESS_GROUP` n'existe que sous Windows.
+- Un Mac se met aussi en veille : pour une journée réelle, lancer l'organisateur sous
+  `caffeinate -i` (l'équivalent de `SetThreadExecutionState`).
 
 ---
 
@@ -451,15 +475,17 @@ inscrire les passkeys sur le vrai domaine, puis lancer l'organisateur en service
 - Un pseudo suivi d'un badge vérifié n'est pas toujours lu (sallie.gracee) : aucun geste, sans
   danger, mais le profil ne s'ouvre pas.
 - Une pub capturée en plein défilement n'est pas reconnue sur cette capture-là.
-- Lire une capture des Reels prend environ 240 ms, surtout à cause de lectures pixel par pixel
-  (`getpixel`) dans `perception/ecran_reels.py` : sans effet sur une session (ALI répond en
-  secondes), mais lent dans les tests qui parcourent toutes les captures.
+- Lire une capture des Reels prenait environ 240 ms (mesure sous Windows, sur les vraies captures).
+  Le 2026-11-30, les lectures de zones par `getpixel` sont passées à une tranche numpy
+  (`lire_zone_rvb`, identique pixel pour pixel, testé) : sur une image synthétique, 23 → 21 ms par
+  lecture, le reste étant le décodage JPEG et `_zone_pseudo` (un `min` sur toute l'image). **À
+  remesurer sur le corpus `captures/`**, absent du Mac : le coût réel vient peut-être d'un chemin
+  que l'image synthétique ne prend pas (colonne trouvée, variantes du cœur).
 - La niche `campagne_americaine` attend des termes plus précis de Baptiste.
-- Des défauts de simulation sont encore recopiés dans `insta_sender/interface/demo/index.html` et
-  dans les `--debut` des outils (relevé par la revue du 2026-11-10).
-- Fusionner `telephones-api` dans `main`, quand Baptiste le demandera.
-- `documentation/roadmap_technique.md`, section 0, s'arrête au 2026-11-16 : la mettre à jour avec la
-  section 3.5 de cette passation.
+- Fait le 2026-11-30 : les défauts de simulation ne sont plus recopiés dans la page de
+  démonstration ni dans les `--debut` des outils ; une seule source, `DemandeSimulation`.
+- Fait le 2026-11-28 : `telephones-api` fusionnée dans `main`.
+- Fait le 2026-11-30 : `documentation/roadmap_technique.md`, section 0, à jour.
 
 ### 7.6 Hors périmètre tant que Baptiste ne le demande pas
 

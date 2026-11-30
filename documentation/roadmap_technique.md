@@ -11,7 +11,35 @@ d'iRemotech plus bas datent de la période du 2026-10-13 au 2026-11-10.
 
 ---
 
-## 0. État réel au 2026-11-16
+## 0. État réel au 2026-11-30
+
+Ce qui a changé depuis le 2026-11-16, en bref ; le détail vit dans les commits et dans
+`PASSATION.md` (section 3.5 pour les vraies journées).
+
+- **Vraies journées** : le 2026-11-16 (2 sessions, environ 2 000 crédits) et le 2026-11-18 en
+  `--accelere` (4 sessions, environ 2 350 crédits, 2 pubs refusées, aucune aimée). Elles ont
+  corrigé, dans l'ordre : les compteurs absents de la colonne des Reels (`1810080`, tout descend
+  de 51 px), le refus des pubs (`ba8db6e` : ni like, ni enregistrement, ni profil), la carte entre
+  deux reels (`4131f78`), le plein écran reconnu à son chevron (`2b0c62b`), la sûreté du chevron
+  (`e229cf3` : jamais tapé s'il n'est ni vu ni ouvert par nous, sinon le « + » de création), le
+  cœur des photos en carrousel et le libellé « Ad » du fil (`5b9137e`). **Aucune de ces
+  corrections n'a encore tourné sur le téléphone** : la validation attend le serveur.
+- **`telephones-api` fusionnée dans `main`** le 2026-11-28 (PR #1).
+- **Reprise sur un Mac** le 2026-11-30 : `uv sync --all-extras` (sans les extras, Pillow et
+  websockets manquent) ; l'empreinte du simulateur est désormais hachée au millionième, la libm
+  différant d'un bit entre Windows et macOS arm64 (`ca4e605`, sans changement de modèle) ; la
+  documentation des 16 routes ALI appelées est dans `api_aliremote_implementee.md`.
+- **Petites dettes du 2026-11-30** : les défauts de simulation ne sont plus recopiés dans la page
+  de démonstration ni dans les `--debut` des outils (une seule source, `DemandeSimulation`) ; la
+  lecture des zones de `perception/ecran_reels.py` passe par une tranche numpy au lieu de
+  `getpixel` (identique pixel pour pixel, testé), le reste du temps de lecture étant le décodage
+  JPEG et la recherche du pseudo.
+- **Toujours pas joué en réel** : la publication (chantier suivant), l'engagement public au-delà
+  du like, le changement de compte.
+
+---
+
+## 0 bis. État réel au 2026-11-16, historique
 
 Ce qui a changé depuis le 2026-11-10, en bref ; le détail vit dans les commits et dans
 `conception/changement_de_compte.md`.
@@ -55,7 +83,7 @@ Ce qui a changé depuis le 2026-11-10, en bref ; le détail vit dans les commits
 
 ---
 
-## 0 bis. État réel au 2026-11-10, historique
+## 0 ter. État réel au 2026-11-10, historique
 
 Mesuré sur le dépôt, lignes de code Python par paquet.
 
@@ -81,7 +109,7 @@ travail de C5. Le moteur sait déjà ce qu'est une action échouée, incertaine,
 
 ---
 
-## 0 ter. État au 2026-10-20, historique
+## 0 quater. État au 2026-10-20, historique
 
 Mesuré sur le dépôt, pas sur les documents.
 

@@ -1035,11 +1035,15 @@ async function lancerSimulation(evenement) {
   const processus = $("#simulation-processus").value;
   const corps = {
     comptes: Number($("#simulation-comptes").value),
-    jours: $("#simulation-jours").value,
     profil: $("#simulation-profil").value || null,
-    debut: $("#simulation-debut").value,
     processus: processus ? Number(processus) : null,
   };
+  // Un champ vide n'est pas envoye : le serveur applique son propre defaut
+  // (`DemandeSimulation`), au lieu d'une valeur recopiee ici.
+  for (const cle of ["jours", "debut"]) {
+    const valeur = $(`#simulation-${cle}`).value;
+    if (valeur) corps[cle] = valeur;
+  }
   await avecAttente(bouton, async () => {
     const r = await api("POST", "/simulations", { corps });
     if (!r.ok) {
@@ -1050,6 +1054,25 @@ async function lancerSimulation(evenement) {
     suivre(r.donnees.identifiant);
     chargerSimulations();
   });
+}
+
+// Les defauts de la simulation, lus dans le schema OpenAPI quand le serveur le sert
+// (jamais en mode distant) : seule source, `DemandeSimulation` cote Python. Sans
+// schema, les champs restent vides et le serveur applique ses defauts a l'envoi.
+async function remplirDefautsSimulation() {
+  try {
+    const reponse = await fetch("/openapi.json");
+    if (!reponse.ok) return;
+    const schema = await reponse.json();
+    const proprietes = schema?.components?.schemas?.CorpsSimulation?.properties || {};
+    for (const cle of ["jours", "debut"]) {
+      const champ = $(`#simulation-${cle}`);
+      const defaut = proprietes[cle]?.default;
+      if (champ && !champ.value && typeof defaut === "string") champ.value = defaut;
+    }
+  } catch {
+    // Pas de schema : les defauts du serveur s'appliqueront a l'envoi.
+  }
 }
 
 function suivre(identifiant) {
@@ -1531,6 +1554,7 @@ document.addEventListener("DOMContentLoaded", () => {
   $("#deconnexion").addEventListener("click", () => { oublierSession(); demanderConnexion(); });
 
   rendreExemples();
+  remplirDefautsSimulation();
   rendreLot();
   basculerValeur();
   lireSession();

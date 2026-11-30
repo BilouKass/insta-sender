@@ -89,6 +89,7 @@ from insta_sender.contenu.moulinette import MoulinetteSimulee
 from insta_sender.contenu.publicateur import PublicateurSimule
 from insta_sender.contenu.registre import RegistreDerivation, RegistreFichier, RegistreMemoire
 from insta_sender.contenu.source import SourceBibliotheque
+from insta_sender.interface.operations.simulation import DemandeSimulation
 from insta_sender.persistance.depot import DepotComptes, DepotFichiers, charger_ou_creer
 from insta_sender.scenario.chargeur import charger_regles
 from insta_sender.scenario.personnalite import AjustementsJour, valeurs_traits
@@ -781,6 +782,10 @@ def _registre(depot_dossier: str | None, identifiants: list[str]) -> RegistreDer
     return registre
 
 
+DEBUT_DEFAUT: str = DemandeSimulation.model_fields["debut"].default
+"""La date du jour 0 par defaut, celle de `insta simuler` : une seule source."""
+
+
 def principal() -> None:
     """Point d'entree en ligne de commande."""
     analyseur = argparse.ArgumentParser(
@@ -791,7 +796,7 @@ def principal() -> None:
     )
     analyseur.add_argument("--profil", default=None, help="profil de surcharge des regles")
     analyseur.add_argument("--jours", default="0,3,4", help="liste de jours, ex : 2,3,4")
-    analyseur.add_argument("--debut", default="2026-09-12", help="date du jour 0")
+    analyseur.add_argument("--debut", default=DEBUT_DEFAUT, help="date du jour 0")
     analyseur.add_argument(
         "--depot",
         default=None,

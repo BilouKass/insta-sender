@@ -45,6 +45,7 @@ from insta_sender.transport.modeles import (
     DescriptionAppareil,
     EtatAppareil,
     MediaEnvoye,
+    MediaSurAppareil,
     Primitive,
 )
 from insta_sender.transport.profils import CAPACITES_ALIREMOTE, MODELE_COUT_ALIREMOTE
@@ -245,9 +246,20 @@ class AppareilAli:
         return accuse_depuis(primitive, reponse)
 
     def envoyer_media(
-        self, chemin: Path, delai_livraison_s: float = 300.0, intervalle_s: float = 5.0
+        self,
+        chemin: Path,
+        delai_livraison_s: float = 300.0,
+        intervalle_s: float = 5.0,
+        grace_echec_s: float = 90.0,
     ) -> MediaEnvoye:
-        """Reserve, depose au stockage, termine, puis attend la livraison au telephone."""
+        """Reserve, depose au stockage, termine, puis attend la livraison au telephone.
+
+        Un `failed` n'est pas cru tout de suite : le 2026-11-30, deux envois de suite sont
+        revenus `failed` (« we could not confirm the result on the phone yet. We recheck
+        the phone automatically »), et ALI dit qu'un envoi en echec a pu arriver. On
+        sonde encore `grace_echec_s` ; l'echec ne remonte que s'il dure. L'erreur porte
+        la reference, pour que l'appelant puisse retirer un fichier arrive quand meme.
+        """
         donnees = chemin.read_bytes()
         type_mime = mimetypes.guess_type(chemin.name)[0] or "application/octet-stream"
         base = f"/devices/{self._identifiant}/media"
@@ -262,21 +274,91 @@ class AppareilAli:
         self._client.deposer(ticket["upload_url"], donnees, type_mime)
         self._appeler(Poste.REQUETE, "POST", f"{base}/{reference}/complete")
         echeance = self._horloge() + delai_livraison_s
+        echec_depuis: float | None = None
         while True:
             livraison = self._appeler(Poste.REQUETE, "GET", f"{base}/{reference}").json()
             statut = livraison.get("status")
             if statut == "delivered":
                 return MediaEnvoye(reference, chemin.name, len(donnees))
             if statut == "failed":
-                raise ErreurPlateforme(
-                    f"livraison echouee : {livraison.get('error') or '?'}",
-                    code_plateforme=livraison.get("error_code") or "media_failed",
-                )
+                if echec_depuis is None:
+                    echec_depuis = self._horloge()
+                if self._horloge() - echec_depuis >= grace_echec_s:
+                    raise ErreurPlateforme(
+                        f"livraison de {reference} echouee : {livraison.get('error') or '?'}",
+                        code_plateforme=livraison.get("error_code") or "media_failed",
+                    )
+            else:
+                echec_depuis = None
             if self._horloge() >= echeance:
                 raise AppareilSansReponse(
                     f"media {reference} non livre en {delai_livraison_s:g} s"
                 )
             self._client.attendre(intervalle_s)
+
+    def retirer_media(
+        self, reference: str, delai_s: float = 300.0, intervalle_s: float = 5.0
+    ) -> None:
+        """`DELETE …/media/{asset_id}`, puis attend `removed` ; sans effet si deja parti.
+
+        ALI confirme un retrait en relisant l'album du telephone, jamais sur parole :
+        un retrait non confirme revient `delivered` avec une erreur (ou `failed`), et
+        le fichier est alors tenu pour present. Le premier retrait sur un telephone
+        reste en `removing` tant que personne n'a repondu a la fenetre d'iOS
+        « Delete Always » : l'attente finit en `AppareilSansReponse`, que l'appelant
+        traite en allant voir l'ecran.
+        """
+        chemin = f"/devices/{self._identifiant}/media/{reference}"
+        try:
+            self._appeler(Poste.REQUETE, "DELETE", chemin, idempotent=True)
+        except ErreurPlateforme as erreur:
+            if erreur.code_plateforme == "not_found":
+                return
+            raise
+        echeance = self._horloge() + delai_s
+        while True:
+            etat = self._appeler(Poste.REQUETE, "GET", chemin).json()
+            statut = etat.get("status")
+            if statut == "removed":
+                return
+            if statut in ("delivered", "failed"):
+                raise ErreurPlateforme(
+                    f"retrait de {reference} non confirme : {etat.get('error') or statut}",
+                    code_plateforme=etat.get("error_code") or "media_removal_unconfirmed",
+                )
+            if self._horloge() >= echeance:
+                raise AppareilSansReponse(
+                    f"media {reference} toujours {statut} apres {delai_s:g} s "
+                    "(fenetre « Delete Always » d'iOS en attente ?)"
+                )
+            self._client.attendre(intervalle_s)
+
+    def lister_medias(self) -> list[MediaSurAppareil]:
+        """`GET …/media` : ce que nous avons envoye au telephone, page par page."""
+        medias: list[MediaSurAppareil] = []
+        curseur: str | None = None
+        while True:
+            params: dict[str, Any] = {"limit": 60}
+            if curseur:
+                params["cursor"] = curseur
+            page = self._appeler(
+                Poste.REQUETE, "GET", f"/devices/{self._identifiant}/media", params=params
+            ).json()
+            for element in page.get("items", []):
+                # Releve du 2026-11-30 sur le 1953 : chaque element est
+                # `{"asset": {...}, "delivery": {"asset_id", "status", "error", ...}}`,
+                # et non une `MediaDelivery` a plat comme le laisse lire la doc.
+                livraison = element.get("delivery") or element
+                medias.append(
+                    MediaSurAppareil(
+                        str(livraison["asset_id"]),
+                        str(livraison.get("status")),
+                        livraison.get("error"),
+                    )
+                )
+            curseur = page.get("next_cursor")
+            if not curseur:
+                return medias
 
     def flux(self) -> FluxAli:
         """Le flux d'images ; cree a la premiere demande, ouvert par l'appelant."""

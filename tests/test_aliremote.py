@@ -361,3 +361,78 @@ def test_un_media_est_depose_au_stockage_sans_la_cle(
     assert depot.method == "PUT" and depot.headers["Content-Type"] == "image/jpeg"
     assert "Authorization" not in depot.headers
     assert _requetes(serveur, "POST", "/media/asset_simule/complete")
+
+
+def _envoyer(appareil: AppareilAli, tmp_path: Path, nom: str) -> str:
+    fichier = tmp_path / nom
+    fichier.write_bytes(b"\xff\xd8 " + nom.encode())
+    return appareil.envoyer_media(fichier, intervalle_s=0).reference
+
+
+def test_un_media_se_retire_et_le_retrait_est_attendu(
+    serveur: ServeurAli, tmp_path: Path
+) -> None:
+    appareil = _appareil(serveur)
+    reference = _envoyer(appareil, tmp_path, "photo.jpg")
+    appareil.retirer_media(reference, intervalle_s=0)
+    (retrait,) = _requetes(serveur, "DELETE", f"/media/{reference}")
+    assert retrait.headers.get("Idempotency-Key")
+    assert serveur.medias[reference] == "removed"
+    assert [m.present for m in appareil.lister_medias()] == [False]
+
+
+def test_retirer_un_media_deja_parti_ne_leve_pas(serveur: ServeurAli, tmp_path: Path) -> None:
+    appareil = _appareil(serveur)
+    reference = _envoyer(appareil, tmp_path, "photo.jpg")
+    appareil.retirer_media(reference, intervalle_s=0)
+    appareil.retirer_media(reference, intervalle_s=0)  # 404 not_found : deja fait
+
+
+def test_un_retrait_non_confirme_laisse_le_media_tenu_pour_present(
+    serveur: ServeurAli, tmp_path: Path
+) -> None:
+    appareil = _appareil(serveur)
+    reference = _envoyer(appareil, tmp_path, "photo.jpg")
+    serveur.statut_retrait = "delivered"
+    with pytest.raises(ErreurPlateforme) as erreur:
+        appareil.retirer_media(reference, intervalle_s=0)
+    assert erreur.value.code_plateforme == "removal_unconfirmed"
+    assert appareil.lister_medias()[0].present
+
+
+def test_un_retrait_bloque_finit_sans_reponse(serveur: ServeurAli, tmp_path: Path) -> None:
+    # La fenetre « Delete Always » d'iOS jamais repondue : le retrait reste en `removing`.
+    appareil = _appareil(serveur)
+    reference = _envoyer(appareil, tmp_path, "photo.jpg")
+    serveur.statut_retrait = "removing"
+    with pytest.raises(AppareilSansReponse, match="Delete Always"):
+        appareil.retirer_media(reference, delai_s=0, intervalle_s=0)
+
+
+def test_la_liste_des_medias_va_du_plus_recent_au_plus_ancien(
+    serveur: ServeurAli, tmp_path: Path
+) -> None:
+    appareil = _appareil(serveur)
+    premier = _envoyer(appareil, tmp_path, "a.jpg")
+    second = _envoyer(appareil, tmp_path, "b.jpg")
+    assert [m.reference for m in appareil.lister_medias()] == [second, premier]
+    assert all(m.present for m in appareil.lister_medias())
+
+
+def test_un_echec_de_livraison_passager_n_est_pas_cru(
+    serveur: ServeurAli, tmp_path: Path
+) -> None:
+    serveur.echecs_de_livraison = 2
+    media = _envoyer(_appareil(serveur), tmp_path, "photo.jpg")
+    assert media == "asset_simule"
+
+
+def test_un_echec_de_livraison_qui_dure_remonte_avec_la_reference(
+    serveur: ServeurAli, tmp_path: Path
+) -> None:
+    serveur.echecs_de_livraison = 1_000
+    fichier = tmp_path / "photo.jpg"
+    fichier.write_bytes(b"\xff\xd8 photo")
+    with pytest.raises(ErreurPlateforme, match="asset_simule") as erreur:
+        _appareil(serveur).envoyer_media(fichier, intervalle_s=0, grace_echec_s=0)
+    assert erreur.value.code_plateforme == "unconfirmed"

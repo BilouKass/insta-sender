@@ -64,6 +64,11 @@ application.add_typer(compte_app, name="compte")
 application.add_typer(parametres_app, name="parametres")
 application.add_typer(api_app, name="api")
 application.add_typer(appareil_app, name="appareil")
+media_app = typer.Typer(
+    no_args_is_help=True,
+    help="Les fichiers que nous deposons dans la galerie d'un telephone (credits).",
+)
+appareil_app.add_typer(media_app, name="media")
 affectation_app = typer.Typer(
     no_args_is_help=True,
     help="Quel compte vit sur quel telephone, sous quel pseudo Instagram.",
@@ -660,6 +665,39 @@ def appareil_action(
         return appareils.agir_appareil(contexte, identifiant, donnees)
 
     _executer(ctx, commande)
+
+
+@media_app.command("lister")
+def media_lister(
+    ctx: typer.Context,
+    identifiant: Annotated[str, typer.Argument(help="identifiant du telephone")],
+) -> None:
+    """Les fichiers que nous avons deposes sur le telephone, et ou en est chacun."""
+    _executer(ctx, lambda contexte: appareils.lister_medias_appareil(contexte, identifiant))
+
+
+@media_app.command("envoyer")
+def media_envoyer(
+    ctx: typer.Context,
+    identifiant: Annotated[str, typer.Argument(help="identifiant du telephone")],
+    fichier: Annotated[Path, typer.Argument(help="image ou video a deposer dans la galerie")],
+) -> None:
+    """Depose un fichier dans la galerie du telephone (50 credits chez ALI, des minutes)."""
+    _executer(
+        ctx, lambda contexte: appareils.envoyer_media_appareil(contexte, identifiant, fichier)
+    )
+
+
+@media_app.command("retirer")
+def media_retirer(
+    ctx: typer.Context,
+    identifiant: Annotated[str, typer.Argument(help="identifiant du telephone")],
+    reference: Annotated[str, typer.Argument(help="reference rendue par l'envoi")],
+) -> None:
+    """Retire de la galerie un fichier que nous y avons depose, et attend la confirmation."""
+    _executer(
+        ctx, lambda contexte: appareils.retirer_media_appareil(contexte, identifiant, reference)
+    )
 
 
 # ---------------------------------------------------------------------------

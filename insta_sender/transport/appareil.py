@@ -26,6 +26,7 @@ from insta_sender.transport.modeles import (
     DescriptionAppareil,
     EtatAppareil,
     MediaEnvoye,
+    MediaSurAppareil,
     Primitive,
 )
 
@@ -104,6 +105,18 @@ class Appareil(Protocol):
 
     def envoyer_media(self, chemin: Path) -> MediaEnvoye:
         """Depose un fichier dans la galerie de l'appareil."""
+        ...
+
+    def retirer_media(self, reference: str) -> None:
+        """Retire de la galerie un fichier que l'on y a depose ; sans effet s'il n'y est plus.
+
+        Leve si le retrait ne peut pas etre confirme : le fichier est alors tenu pour
+        encore present, jamais pour efface.
+        """
+        ...
+
+    def lister_medias(self) -> list[MediaSurAppareil]:
+        """Les fichiers que l'on a deposes sur l'appareil, du plus recent au plus ancien."""
         ...
 
     def flux(self) -> SourceTrames | None:

@@ -6,7 +6,8 @@ d'ALI elle-même est `documentation/reference/aliremoteapiv1.json` (OpenAPI) et 
 ligne d'ALI (`read_docs` du MCP, chemin `api`). Les faits mesurés sur le parc sont dans
 `sonde_aliremote.md` et `plateforme_aliremote.md`.
 
-En une phrase : l'application recode **16 routes** de l'API ALI v1, toutes centrées sur
+En une phrase : l'application recode **18 routes** de l'API ALI v1 (16 au départ, plus le retrait
+et la liste des médias le 2026-11-30), toutes centrées sur
 la conduite d'un téléphone pendant une session (le voir, le toucher, le prendre et le rendre,
 compter ce qu'il coûte). Tout ce qui relève de l'administration de l'agence reste chez ALI.
 
@@ -72,6 +73,8 @@ Toutes relatives à `https://api.aliremote.com/api/v1`, avec `Authorization: Bea
 | 14 | `GET /devices/{id}/media/{asset_id}` | `AppareilAli.envoyer_media` | Attente de la livraison, toutes les 5 s | 1 par lecture |
 | 15 | `GET /usage` | `AppareilAli.consommation`, `PlateformeAli.modele_cout` | Crédits réels du jour, grille de prix | — (gratuit chez ALI) |
 | 16 | `PUT <upload_url signée>` | `ClientAli.deposer` | Dépôt du fichier au stockage, **sans** la clé | — |
+| 17 | `DELETE /devices/{id}/media/{asset_id}` | `AppareilAli.retirer_media` | Retirer un média de la galerie, puis sonder `GET …/{asset_id}` jusqu'à `removed` (2026-11-30) | 1 + 1 par lecture |
+| 18 | `GET /devices/{id}/media?limit=60&cursor=…` | `AppareilAli.lister_medias` | Ce que nous avons déposé sur le téléphone, et où en est chaque livraison (2026-11-30) | 1 par page |
 
 La route 16 n'est pas une route ALI à proprement parler : c'est l'URL de stockage signée rendue
 par la route 12.
@@ -191,11 +194,32 @@ Deux choix délibérés :
 2. `PUT upload_url` avec le fichier, sans la clé ;
 3. `POST /devices/{id}/media/{asset_id}/complete` ;
 4. `GET /devices/{id}/media/{asset_id}` toutes les 5 s jusqu'à `status == "delivered"` (rend un
-   `MediaEnvoye`), `failed` (lève `ErreurPlateforme` avec `error_code`), ou 300 s
-   (`AppareilSansReponse`).
+   `MediaEnvoye`) ou 300 s (`AppareilSansReponse`). Un `failed` n'est cru qu'après
+   `grace_echec_s` (90 s) de suite : ALI dit revérifier lui-même et qu'un envoi en échec a pu
+   arriver. L'erreur porte alors la référence, pour retirer un fichier arrivé quand même.
 
-**Aucun appelant aujourd'hui** en dehors du transport : la brique existe pour le futur chantier de
-publication (PASSATION 7.2).
+**Retrait** (`retirer_media`, 2026-11-30) : `DELETE` idempotent, puis lecture jusqu'à `removed`.
+`404 not_found` vaut « déjà parti ». Un retrait non confirmé revient `delivered` avec une erreur,
+ou `failed` : `ErreurPlateforme`, le fichier est tenu pour présent. Rien au bout de 300 s :
+`AppareilSansReponse`. Le **premier** retrait sur un téléphone attend que quelqu'un réponde, sur
+l'iPhone, à la fenêtre d'iOS « Allow "ALI Remote relay26" to delete 1 photo? » (Cancel, Delete,
+**Delete Always**) ; tant que ce n'est pas fait, la livraison revient `delivered` avec
+`error_code: approval_needed_on_phone`. **Sur le 1953, « Delete Always » a été accepté le
+2026-11-30** (avec l'accord de Baptiste) : les retraits passent désormais seuls.
+
+**Liste** (`lister_medias`) : chaque élément réel est `{"asset": {…}, "delivery": {"asset_id",
+"status", "error", "error_code", …}}`, et non une `MediaDelivery` à plat comme le laisse lire la
+documentation. Un média retiré disparaît de la liste.
+
+**Ce qu'on a appris sur le 1953 le 2026-11-30** :
+
+- Un envoi prend environ 13 s, livré dans « Recents » en tête de galerie.
+- **Renvoyer un fichier identique à un fichier déjà envoyé puis retiré échoue** : `failed`, « we
+  could not confirm the result on the phone yet », et cela dure (trois essais). Un fichier au
+  contenu neuf passe du premier coup. Chaque média publié doit donc être unique : c'est déjà le
+  cas des sources du client, et la moulinette le garantira pour leurs variantes.
+
+Appelants : `insta appareil media lister|envoyer|retirer` et `outils/essai_publication.py`.
 
 ### 4.8 Les crédits
 
@@ -303,7 +327,8 @@ La documentation d'ALI compte plusieurs centaines de routes. Ne sont pas appelé
   `temps_reel=False` en dur : le paramètre `INSTA_ALIREMOTE_LIVE` n'a donc aucun effet hors des
   tests. Sa cadence réelle, la fidélité des positions et sa disponibilité par téléphone restent à
   sonder (`[a sonder]` dans `profils.py` et `live.py`).
-- **`envoyer_media` n'a pas d'appelant.** Il n'a jamais tourné sur un vrai téléphone.
+- **Envoi et retrait de média** : joués sur le 1953 le 2026-11-30 (voir 4.7), par la ligne de
+  commande et l'essai de publication ; pas encore par les journées de l'organisateur.
 - **Paramètres obsolètes de `swipe`.** ALI annonce le refus prochain de `duration_ms`, `span`,
   `steps`, `step_ms`, `stepping`, `step_sleep`, `brake` : le code ne les envoie pas, rien à faire.
 - **`scroll` marche en 16 pas** (un peu plus d'une demi-seconde) selon la documentation actuelle

@@ -220,6 +220,47 @@ def agir_appareil(
     return decrire_accuse(accuse)
 
 
+def lister_medias_appareil(contexte: Contexte, identifiant: str) -> list[dict[str, Any]]:
+    """Les fichiers que nous avons deposes sur le telephone, du plus recent au plus ancien."""
+    plateforme = plateforme_depuis(contexte.parametres)
+    try:
+        medias = plateforme.appareil(identifiant).lister_medias()
+    finally:
+        _fermer_plateforme(plateforme)
+    return [
+        {"reference": m.reference, "statut": m.statut, "present": m.present, "erreur": m.erreur}
+        for m in medias
+    ]
+
+
+def envoyer_media_appareil(
+    contexte: Contexte, identifiant: str, fichier: Path
+) -> dict[str, Any]:
+    """Depose un fichier dans la galerie du telephone et attend qu'il y soit (minutes)."""
+    if not fichier.is_file():
+        raise ErreurOperation("argument", f"fichier introuvable : {fichier}")
+    plateforme = plateforme_depuis(contexte.parametres)
+    try:
+        media = plateforme.appareil(identifiant).envoyer_media(fichier)
+    finally:
+        _fermer_plateforme(plateforme)
+    _journal.info("appareil.media_envoye", appareil=identifiant, reference=media.reference)
+    return {"reference": media.reference, "fichier": media.nom_fichier, "octets": media.octets}
+
+
+def retirer_media_appareil(
+    contexte: Contexte, identifiant: str, reference: str
+) -> dict[str, Any]:
+    """Retire de la galerie un fichier que nous y avons depose, et attend la confirmation."""
+    plateforme = plateforme_depuis(contexte.parametres)
+    try:
+        plateforme.appareil(identifiant).retirer_media(reference)
+    finally:
+        _fermer_plateforme(plateforme)
+    _journal.info("appareil.media_retire", appareil=identifiant, reference=reference)
+    return {"reference": reference, "retire": True}
+
+
 # ---------------------------------------------------------------------------
 # Registre du serveur : flux partages, sessions
 # ---------------------------------------------------------------------------

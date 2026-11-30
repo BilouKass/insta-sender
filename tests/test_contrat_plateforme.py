@@ -10,6 +10,7 @@ branchable.
 from __future__ import annotations
 
 from collections.abc import Callable
+from pathlib import Path
 
 import pytest
 
@@ -155,6 +156,16 @@ def test_le_flux_se_ferme_avec_la_session(appareil: Appareil) -> None:
         flux.ouvrir()
         assert flux.derniere_trame() is not None
     assert flux.derniere_trame() is None
+
+
+def test_un_media_depose_se_liste_puis_se_retire(appareil: Appareil, tmp_path: Path) -> None:
+    fichier = tmp_path / "photo.jpg"
+    fichier.write_bytes(b"\xff\xd8 photo")
+    media = appareil.envoyer_media(fichier)
+    assert [m.reference for m in appareil.lister_medias() if m.present] == [media.reference]
+    appareil.retirer_media(media.reference)
+    assert not [m for m in appareil.lister_medias() if m.present]
+    appareil.retirer_media(media.reference)  # deja retire : sans effet
 
 
 def test_les_codes_d_erreur_sont_stables_et_uniques() -> None:

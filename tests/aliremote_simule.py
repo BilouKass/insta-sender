@@ -146,6 +146,13 @@ class ServeurAli:
     """Champs a imposer a la reponse d'un renouvellement live ; None retire le champ."""
     ws_refusees: set[str] = field(default_factory=set)
     """Adresses WebSocket dont la poignee de main echoue."""
+    medias: dict[str, str] = field(default_factory=dict)
+    """Les medias envoyes, par `asset_id`, et leur statut de livraison."""
+    echecs_de_livraison: int = 0
+    """Combien de lectures d'une livraison rendent `failed` avant `delivered` (le
+    2026-11-30, ALI a rendu `failed` sur des envois qu'il revérifiait encore)."""
+    statut_retrait: str = "removed"
+    """Ou aboutit un retrait : `removed`, `removing` (bloque) ou `delivered` (non confirme)."""
 
     # -- branchements ----------------------------------------------------------
 
@@ -350,15 +357,62 @@ class ServeurAli:
     def _media(self, methode: str, telephone: TelephoneSimule, suite: str) -> httpx.Response:
         if suite == "/media" and methode == "POST":
             self._depenser(telephone.public_id, "uploads")
+            rang = len(self.medias)
+            reference = f"asset_simule_{rang}" if rang else "asset_simule"
+            self.medias[reference] = "awaiting_upload"
             return httpx.Response(
                 201,
                 json={
-                    "asset_id": "asset_simule",
-                    "upload_url": "https://stockage.simule/put/asset_simule",
+                    "asset_id": reference,
+                    "upload_url": f"https://stockage.simule/put/{reference}",
                     "upload_expires_at": "2099-01-01T00:15:00Z",
                     "status": "awaiting_upload",
                 },
             )
+        if suite == "/media" and methode == "GET":
+            self._depenser(telephone.public_id, "requests")
+            # La forme relevee sur le 1953 le 2026-11-30 : le media et sa livraison.
+            livraisons = [
+                {
+                    "asset": {"id": ref, "filename": f"{ref}.jpg", "status": "ready"},
+                    "delivery": {
+                        "device": telephone.public_id,
+                        "asset_id": ref,
+                        "status": statut,
+                        "album": None,
+                        "error": None,
+                        "error_code": None,
+                        "updated_at": "2099-01-01T00:00:00Z",
+                    },
+                }
+                for ref, statut in reversed(self.medias.items())
+            ]
+            return httpx.Response(
+                200,
+                json={"device": telephone.public_id, "items": livraisons, "next_cursor": None},
+            )
+        reference = suite.removeprefix("/media/").removesuffix("/complete")
         if suite.endswith("/complete"):
-            return httpx.Response(202, json={"asset_id": "asset_simule", "status": "queued"})
-        return httpx.Response(200, json={"asset_id": "asset_simule", "status": "delivered"})
+            self.medias[reference] = "delivered"
+            return httpx.Response(202, json={"asset_id": reference, "status": "queued"})
+        if methode == "DELETE":
+            if self.medias.get(reference) in (None, "removed"):
+                return self._probleme(404, "not_found")
+            self.medias[reference] = self.statut_retrait
+            return httpx.Response(202, json={"asset_id": reference, "status": "removing"})
+        statut = self.medias.get(reference, "delivered")
+        if statut == "delivered" and self.echecs_de_livraison > 0:
+            self.echecs_de_livraison -= 1
+            return httpx.Response(
+                200,
+                json={
+                    "asset_id": reference,
+                    "status": "failed",
+                    "error": "This ran, but we could not confirm the result on the phone yet.",
+                    "error_code": "unconfirmed",
+                },
+            )
+        corps: dict[str, Any] = {"asset_id": reference, "status": statut}
+        if statut == "delivered" and self.statut_retrait == "delivered":
+            corps.update(error="removal not confirmed", error_code="removal_unconfirmed")
+        return httpx.Response(200, json=corps)

@@ -192,3 +192,22 @@ class MediaEnvoye:
     reference: str
     nom_fichier: str
     octets: int
+
+
+@dataclass(frozen=True)
+class MediaSurAppareil:
+    """Un fichier que la plateforme a envoye a l'appareil, et ou en est sa livraison.
+
+    `statut` reprend celui de la plateforme : `queued`, `sending`, `delivered`,
+    `failed`, `removing` ou `removed`. Seul ce que nous avons envoye y figure, pas le
+    reste de la galerie du telephone.
+    """
+
+    reference: str
+    statut: str
+    erreur: str | None = None
+
+    @property
+    def present(self) -> bool:
+        """Vrai tant que le fichier peut encore etre dans la galerie du telephone."""
+        return self.statut not in ("removed", "queued")

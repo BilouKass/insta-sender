@@ -69,6 +69,10 @@ COMMANDES_SANS_ROUTE = {
     "api schema": "ecrit ce que le serveur sert deja a /openapi.json",
     "connexion": "le client de POST /auth/defi et POST /auth/jeton : il signe le defi sur "
     "la machine de la personne (2026-11-15)",
+    "appareil media lister": "outil de releve et de l'organisateur (2026-11-30) ; le site "
+    "n'en a pas encore l'usage",
+    "appareil media envoyer": "idem",
+    "appareil media retirer": "idem",
 }
 ROUTES_SANS_COMMANDE = {
     "GET /etat": "decrit le serveur lance, que la ligne de commande n'est pas",

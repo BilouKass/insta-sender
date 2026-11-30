@@ -26,6 +26,7 @@ from insta_sender.transport.modeles import (
     DescriptionAppareil,
     EtatAppareil,
     MediaEnvoye,
+    MediaSurAppareil,
     Primitive,
 )
 
@@ -178,6 +179,15 @@ class AppareilRejeu:
         media = MediaEnvoye(f"rejeu-{len(self.medias) + 1}", chemin.name, octets)
         self.medias.append(media)
         return media
+
+    def retirer_media(self, reference: str) -> None:
+        """Oublie le fichier ; sans effet s'il n'y est plus."""
+        self.debiter(Poste.REQUETE)
+        self.medias = [m for m in self.medias if m.reference != reference]
+
+    def lister_medias(self) -> list[MediaSurAppareil]:
+        """Les fichiers retenus, du plus recent au plus ancien."""
+        return [MediaSurAppareil(m.reference, "delivered") for m in reversed(self.medias)]
 
     def flux(self) -> FluxRejeu | None:
         """Le flux, si les capacites en declarent un."""

@@ -395,6 +395,10 @@ def test_l_executant_dit_quelles_actions_il_joue() -> None:
             "ecouter_extrait_suggere",
             "choisir_musique_suggeree",
             "partager_note",
+            # La publication des stories et les stats, 2026-11-30.
+            "publier_story_modele",
+            "publier_story_lifestyle",
+            "consulter_stats",
         }
     )
 

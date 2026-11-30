@@ -34,8 +34,14 @@ Ce qui a changé depuis le 2026-11-16, en bref ; le détail vit dans les commits
   lecture des zones de `perception/ecran_reels.py` passe par une tranche numpy au lieu de
   `getpixel` (identique pixel pour pixel, testé), le reste du temps de lecture étant le décodage
   JPEG et la recherche du pseudo.
-- **Toujours pas joué en réel** : la publication (chantier suivant), l'engagement public au-delà
-  du like, le changement de compte.
+- **Publication, chantier B (2026-11-30, rien publié)** : envoi, retrait et liste des médias ALI ;
+  relevé de la story et du profil ; `perception/ecran_creation.py` ; `action/publication.py`
+  (stories et stats, `publier` faux par défaut) ; essai à blanc réussi sur le 1953
+  (`outils/essai_publication.py`). Bloqués : post, carrousel, reel, dont le « Next » est sous
+  AssistiveTouch. Restent la chaîne de contenu dans l'organisateur, la lecture des stats et la
+  première vraie story. Détail dans `PASSATION.md`, 7.2.
+- **Toujours pas joué en réel** : la publication réelle, l'engagement public au-delà du like, le
+  changement de compte.
 
 ---
 

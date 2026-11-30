@@ -93,11 +93,20 @@ from insta_sender.action.executant import (
     ResultatAction,
     SessionInterrompue,
 )
+from insta_sender.action.publication import (
+    PUBLICATION_A_BLANC,
+    PUBLICATION_DESACTIVEE,
+    PublicationMixin,
+)
 from insta_sender.geste.humain import Cadre, GesteImpossible, MainHumaine
 from insta_sender.perception.ecran_accueil_ios import (
     CATALOGUE_ACCUEIL_IOS_750X1334,
     CatalogueAccueilIos,
     lire_accueil_ios,
+)
+from insta_sender.perception.ecran_creation import (
+    CATALOGUE_CREATION_750X1334,
+    CatalogueCreation,
 )
 from insta_sender.perception.ecran_feuille import (
     CATALOGUE_FEUILLE_750X1334,
@@ -213,7 +222,9 @@ PUBLICITE = "publicite"
 """Raison d'un like, d'un enregistrement ou d'un profil refuse sur une pub : jamais les
 pubs, consigne de Baptiste du 2026-11-17."""
 
-RAISONS_CHOISIES = frozenset({"non supportee", PARTAGE_DESACTIVE, PUBLICITE})
+RAISONS_CHOISIES = frozenset(
+    {"non supportee", PARTAGE_DESACTIVE, PUBLICITE, PUBLICATION_DESACTIVEE, PUBLICATION_A_BLANC}
+)
 """Des echecs voulus, pas des blocages : ni capture gardee, ni compte d'echecs."""
 
 ECART_VIGNETTE_MIN = 10.0
@@ -242,7 +253,7 @@ def _cadre(zone: Zone) -> Cadre:
     return zone.x0, zone.y0, zone.x1, zone.y1
 
 
-class ExecutantReel:
+class ExecutantReel(PublicationMixin):
     """Un `Executant` qui joue les Reels sur un appareil et verifie chaque geste a l'image."""
 
     def __init__(
@@ -262,7 +273,19 @@ class ExecutantReel:
         messages: CatalogueMessages = CATALOGUE_MESSAGES_750X1334,
         partager_les_notes: bool = False,
         note_a_blanc: bool = False,
+        creation: CatalogueCreation = CATALOGUE_CREATION_750X1334,
+        publier: bool = False,
+        publication_a_blanc: bool = False,
     ) -> None:
+        self._creation = creation
+        self._publier = publier
+        """Toucher « Your story » : une publication, permise par Baptiste seulement
+        (INSTA_PUBLIER, faux par defaut) ; faux, la creation ne s'ouvre meme pas."""
+        self._publication_a_blanc = publication_a_blanc
+        """Pour un essai : la story se joue jusqu'a son editeur, puis s'abandonne."""
+        self.medias_publication: dict[int, bytes] = {}
+        """Le premier fichier du media depose pour chaque rang de publication du jour,
+        pour reconnaitre la bonne case du selecteur ; rempli par l'appelant."""
         self._messages = messages
         self._partager_les_notes = partager_les_notes
         """Taper « Share » sur une note prete : une publication, permise par Baptiste
@@ -358,6 +381,8 @@ class ExecutantReel:
             "choisir_musique_suggeree": self._choisir_musique,
             "partager_note": self._partager_note,
         }
+        # La publication et les stats (2026-11-30), dans `action/publication.py`.
+        self._actions.update(self._actions_publication())  # type: ignore[arg-type]
 
     @property
     def actions_supportees(self) -> frozenset[str]:

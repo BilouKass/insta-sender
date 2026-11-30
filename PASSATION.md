@@ -437,8 +437,9 @@ tourne sur le PC de Baptiste, ou en service sur le serveur). Puis lire le journa
 ### 7.2 La publication (le chantier suivant, en partie bloqué)
 
 avacamroll7 est en maintien : le protocole voudrait un carrousel et un reel par jour (J3 à J11 :
-un post et deux stories par jour, stories épinglées à la une au J8, premier reel au J11). **Il n'a
-encore rien publié.** La simulation sait déjà placer les publications
+un post et deux stories par jour, stories épinglées à la une au J8, premier reel au J11). **Le
+logiciel n'a encore rien publié** (le profil montrait 14 posts, 256 abonnés et deux stories à la
+une, « mee » et « moments », le 2026-11-30 : faits à la main). La simulation sait déjà placer les publications
 (`scenario/placement_publications.py`, `insta_sender/contenu/`) ; l'exécutant réel les refuse
 (`non supportee`).
 
@@ -451,6 +452,39 @@ le branchement de la moulinette ffmpeg de Baptiste et du registre de dérivation
 Ce qui dépend de Baptiste : les médias du client ; l'accord de publier pour de vrai ; la façon de
 mettre les médias sur le téléphone (ALI sait pousser des médias dans la galerie) ;
 `INSTA_PARTAGER_LES_NOTES` ; les dix questions client sur la publication.
+
+**Avancement du 2026-11-30 (chantier B, rien publié).**
+
+- Fait :
+  - **Transport** : envoi, retrait et liste des médias (`insta appareil media
+    lister|envoyer|retirer`), voir `api_aliremote_implementee.md` 4.7.
+  - **Relevé de la story et du profil** sur le 1953 : `captures/releve_publication/`, hors dépôt.
+  - **Perception** : `perception/ecran_creation.py` reconnaît les cookies, « New post », la caméra,
+    « Add to story », l'éditeur de story, le profil, et un post ouvert depuis le profil.
+  - **Exécutant** : `action/publication.py` joue `publier_story_modele`,
+    `publier_story_lifestyle` et `consulter_stats`. L'option `publier` est fausse par défaut, et
+    le mode `publication_a_blanc` sert aux essais.
+  - **Essai à blanc réussi** : `outils/essai_publication.py`, 5e essai, `captures/essai_publication/`.
+- Gestes faits sur le 1953 avec l'accord de Baptiste :
+  - la fenêtre des cookies d'Instagram, apparue à l'ouverture, a reçu « Decline optional
+    cookies » ;
+  - la fenêtre d'iOS « Delete Always » a été acceptée, et les retraits de médias passent seuls.
+- **Bloqué** : le post, le carrousel et le reel. Leur bouton « Next » (en haut à droite) est
+  entièrement sous le bouton AssistiveTouch : un tap juste à côté (x 619) ne le déclenche pas.
+  Il faut déplacer AssistiveTouch. Le mode auto de Claude a refusé ce glissement, la décision
+  revient à Baptiste.
+- **À savoir** :
+  - le « + » rouvre la création dans le dernier mode employé (POST, STORY…), et l'exécutant
+    repasse en STORY ;
+  - renvoyer un fichier identique à un fichier retiré échoue chez ALI : chaque média doit être
+    unique.
+- **Reste** :
+  - B5 : brancher la chaîne de contenu dans les journées de l'organisateur. Il faut préparer
+    (réserver les sources, déposer les médias), jouer (`medias_publication` par rang), puis clore
+    (retirer, marquer publié), avec un paramètre `INSTA_PUBLIER` et la reprise après arrêt.
+  - B6 : lire les chiffres des stats.
+  - B8 : première vraie story, sur l'accord explicite de Baptiste.
+  - B9 : la moulinette ffmpeg.
 
 ### 7.3 Plusieurs comptes par téléphone (reporté, bloqué)
 

@@ -17,7 +17,6 @@ Instagram et reprend sa journee au lancement suivant sans rejouer une session.
 
 from __future__ import annotations
 
-import os
 import re
 import signal
 import subprocess
@@ -133,7 +132,9 @@ class PiloteProcessus:
             journal = dossier / f"organisateur_{telephone}.log"
             sortie = journal.open("ab")
             options: dict[str, Any] = {}
-            if os.name == "nt":
+            # `sys.platform`, et non `os.name` : mypy ne restreint que lui, et la
+            # constante n'existe que sous Windows.
+            if sys.platform == "win32":
                 options["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP
             else:
                 options["start_new_session"] = True

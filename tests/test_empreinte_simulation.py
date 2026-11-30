@@ -25,8 +25,21 @@ JOURS = range(0, 14)
 # parcourir_posts_recents et consulter_abonnements ont recu une loi de duree.
 # Refigee le 2026-11-14 (recherche thematique) : la recherche tape de 1 a 3 termes par
 # visite (nb_termes_par_recherche) et gagne sa sortie, quitter_recherche.
-EMPREINTE = "44ba89b0afbb91169cfba65934ada7f84b3089f66c79ec2f40cf95ca492829e4"
+# Refigee le 2026-11-30 sans changement de modele : minutes et durees sont hachees au
+# millionieme (`_arrondi`), l'ancienne valeur ne passait que sous Windows.
+EMPREINTE = "7d1f40cec9fcab5244a59bd5126b723aa44fa092d6d2775576d4dadfac7d42ed"
 """sha256 des journees simulees de reference ; a ne changer que pour un changement de modele."""
+
+
+def _arrondi(valeur: float) -> str:
+    """Une minute ou une duree au millionieme, sans le bruit du dernier bit.
+
+    `exp`, `log` et `pow`, sous les tirages lognormal, beta, gamma et binomial negatif
+    de numpy, viennent de la libm de la plateforme : Windows et macOS arm64 different
+    parfois d'une unite sur le dernier bit. Hacher le `repr` complet faisait donc
+    changer l'empreinte d'une machine a l'autre sans qu'aucun tirage n'ait bouge.
+    """
+    return f"{valeur:.6f}"
 
 
 def empreinte_simulation(regles: ReglesWarmup) -> str:
@@ -39,8 +52,8 @@ def empreinte_simulation(regles: ReglesWarmup) -> str:
             condense.update(f"{compte}|{numero}|{journee.date}\n".encode())
             for evenement in journee.evenements():
                 ligne = (
-                    f"{evenement.libelle}|{evenement.issue}|{evenement.minute!r}|"
-                    f"{evenement.duree_s!r}|{evenement.detail}\n"
+                    f"{evenement.libelle}|{evenement.issue}|{_arrondi(evenement.minute)}|"
+                    f"{_arrondi(evenement.duree_s)}|{evenement.detail}\n"
                 )
                 condense.update(ligne.encode())
     return condense.hexdigest()

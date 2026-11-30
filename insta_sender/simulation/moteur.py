@@ -59,7 +59,9 @@ from insta_sender.action.simule import ExecutantSimule
 from insta_sender.comportement.aleatoire import Aleatoire
 from insta_sender.comportement.contraintes import tirer_sous_contrainte
 from insta_sender.compte.etat import HistoriqueQuotas
+from insta_sender.configuration.journalisation import journal
 from insta_sender.perception.perception import CaracteristiquesContenu, Perception
+from insta_sender.scenario.actions_uniques import ActionUniquePrevue
 from insta_sender.scenario.modeles import ModeleBase, Reference, decaler_logit, expression
 from insta_sender.scenario.niches import RechercheNiche, TermeTire, TypeTerme, tirer_terme
 from insta_sender.scenario.personnalite import AjustementsJour
@@ -78,6 +80,8 @@ from insta_sender.scenario.schema import (
     resoudre_loi,
     resoudre_modele,
 )
+
+_journal = journal("simulation.moteur")
 
 # Duree d'une action sans duree declaree : un appui, un retour en arriere.
 _DUREE_ACTION_MIN_S = 0.7
@@ -136,10 +140,18 @@ ACTIVITE_PUBLICATION = "publication"
 ACTIVITE_STATS = "stats"
 """Nom d'activite porte par la visite du profil qui consulte les stats."""
 
+ACTIVITE_ACTION_UNIQUE = "action_unique"
+"""Nom d'activite porte par une action unique du programme : pseudo, bio..."""
+
+ElementSession = ElementPlace | ActionUniquePrevue
+"""Ce qui s'intercale entre deux activites : publication, consultation, action unique."""
+
 LIBELLE_CONSULTATION = "consulter_stats"
 
-_ACTIVITES_INTERCALEES = frozenset({ACTIVITE_PUBLICATION, ACTIVITE_STATS})
-"""Ce qui n'est pas de la consommation : ni l'un ni l'autre ne compte comme tel."""
+_ACTIVITES_INTERCALEES = frozenset(
+    {ACTIVITE_PUBLICATION, ACTIVITE_STATS, ACTIVITE_ACTION_UNIQUE}
+)
+"""Ce qui n'est pas de la consommation : rien de tout cela ne compte comme tel."""
 
 
 def libelle_publication(prevue: PublicationPrevue) -> str:
@@ -379,15 +391,17 @@ class MoteurSession:
         self._minute = 0.0
         self._fin = 0.0
         self._activite = ""
-        self._en_attente: list[ElementPlace] = []
+        self._en_attente: list[ElementSession] = []
         self._a_consomme = False
         self._fin_dernier_element = 0.0
         self._apres_dernier_element = 0.0
         self.publications_emises: list[PublicationPrevue] = []
         """Les publications effectivement emises, sans celles restees sans source."""
         self.consultations_emises: list[ConsultationEmise] = []
-        self.elements_non_emis: list[ElementPlace] = []
+        self.elements_non_emis: list[ElementSession] = []
         """Ce qui etait prevu et n'est pas parti : a liberer, jamais perdu en silence."""
+        self.actions_uniques_faites: list[str] = []
+        """Les actions uniques que l'executant a faites (ou dont l'effet est incertain)."""
         self._derniere_echouee = ""
         """La derniere action que l'executant a rendue echouee, pour couper une entree."""
         self._echecs = 0
@@ -413,7 +427,7 @@ class MoteurSession:
     def derouler(
         self,
         session: SessionPlanifiee,
-        elements: Sequence[ElementPlace] = (),
+        elements: Sequence[ElementSession] = (),
         sans_source: Collection[int] = (),
         publiees_du_jour: Collection[int] = (),
     ) -> list[Evenement]:
@@ -471,6 +485,8 @@ class MoteurSession:
                     if isinstance(element, PublicationPrevue):
                         self._publier(element, element.rang in manquantes)
                         publiees.update(p.rang for p in self.publications_emises)
+                    elif isinstance(element, ActionUniquePrevue):
+                        self._action_unique(element)
                     else:
                         self._consulter(element, publiees)
                 # Un element encore attendu garde la session ouverte : publier passe
@@ -499,7 +515,7 @@ class MoteurSession:
         self._en_attente = []
         return self.journal
 
-    def _echeance(self, element: ElementPlace) -> float:
+    def _echeance(self, element: ElementSession) -> float:
         """Instant a partir duquel un element peut partir.
 
         Sa minute visee, et au moins la consommation exigee depuis le debut de la
@@ -543,6 +559,26 @@ class MoteurSession:
             self._apres_element(prevue.apres_min)
         self._activite = precedente
 
+    def _action_unique(self, prevue: ActionUniquePrevue) -> None:
+        """Emet une action unique entre deux activites ; ratee, elle reste due."""
+        precedente, self._activite = self._activite, ACTIVITE_ACTION_UNIQUE
+        resultat = self.executant.executer(DemandeAction(prevue.action, prevue.duree_s, ""))
+        issue = _ISSUE_DE[resultat.issue]
+        self._noter(prevue.action, issue, 0, resultat.raison, resultat.duree_s)
+        if issue is Issue.ECHOUEE:
+            # Decide le 2026-11-30 : retentee le lendemain, et le ratage journalise.
+            _journal.warning(
+                "moteur.action_unique_ratee",
+                action=prevue.action,
+                jour=self.jour.jour,
+                raison=resultat.raison,
+            )
+        else:
+            self.actions_uniques_faites.append(prevue.action)
+        self._minute += resultat.duree_s / 60.0
+        self._apres_element(prevue.apres_min)
+        self._activite = precedente
+
     def _consulter(self, prevue: ConsultationPrevue, publiees: set[int]) -> None:
         """Va sur son profil et lit les chiffres de ce qui a vraiment ete publie."""
         precedente, self._activite = self._activite, ACTIVITE_STATS
@@ -575,9 +611,12 @@ class MoteurSession:
             self._apres_element(prevue.apres_min)
         self._activite = precedente
 
-    def _noter_non_emis(self, element: ElementPlace) -> None:
+    def _noter_non_emis(self, element: ElementSession) -> None:
         precedente = self._activite
-        if isinstance(element, PublicationPrevue):
+        if isinstance(element, ActionUniquePrevue):
+            self._activite = ACTIVITE_ACTION_UNIQUE
+            libelle, detail = element.action, ""
+        elif isinstance(element, PublicationPrevue):
             self._activite = ACTIVITE_PUBLICATION
             libelle = libelle_publication(element)
             detail = f"rang {element.rang}"

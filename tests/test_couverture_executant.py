@@ -27,6 +27,12 @@ NON_SUPPORTEES: dict[str, str] = {
     "republier_contenu": "T8",
     "reagir_story": "T8",
     "aimer_commentaire": "T8",
+    # Les actions uniques du programme, emises depuis le 2026-11-30 (A1) : leurs
+    # ecrans (Edit profile, compte professionnel) restent a relever et a jouer (A2).
+    "definir_pseudo": "A2",
+    "definir_nom_utilisateur": "A2",
+    "passer_en_compte_professionnel": "A2",
+    "definir_bio": "A2",
     # T9, les publications : les stories, les stats et le post sont joues depuis le
     # 2026-11-30 (AssistiveTouch ecarte le temps du post). Le carrousel attend le releve
     # de la selection multiple, le reel une video.
@@ -51,7 +57,8 @@ def _ordres_du_moteur(regles: ReglesWarmup) -> set[str]:
         if noeud.action is not None
     }
     publications = {f"publier_{type_.value}" for type_ in TypePublication}
-    return actions | publications | {LIBELLE_CONSULTATION}
+    uniques = set(regles.actions_uniques.duree_s) if regles.actions_uniques else set()
+    return actions | publications | uniques | {LIBELLE_CONSULTATION}
 
 
 def _supportees() -> frozenset[str]:

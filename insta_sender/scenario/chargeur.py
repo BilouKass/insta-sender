@@ -409,6 +409,15 @@ def valider_semantique(regles: ReglesWarmup, donnees: Any) -> list[str]:
                 erreurs.append(f"jour {jour.jour} : quota inconnu {quota!r}")
 
     erreurs.extend(_valider_publications(regles, resolus))
+    erreurs.extend(_valider_actions_uniques(regles, resolus))
+    if regles.actions_uniques is not None:
+        section = regles.actions_uniques
+        lois_uniques = {f"duree_s.{nom}": loi for nom, loi in section.duree_s.items()}
+        lois_uniques["consommation_avant_min"] = section.consommation_avant_min
+        lois_uniques["consommation_apres_min"] = section.consommation_apres_min
+        for champ, loi in lois_uniques.items():
+            if hasattr(loi, "ref"):
+                verifier_reference(loi.ref, f"actions_uniques.{champ}")
 
     # --- 6. Contraintes et gestes ---
     # `media_publie` n'est plus une cle disjointe depuis le 2026-09-21 : trente jours
@@ -483,6 +492,29 @@ def _valider_publications(regles: ReglesWarmup, resolus: dict[int, JourEffectif]
                 erreurs.append(
                     f"jour {jour.jour} : {nombre} story(s) a la une {type_publication.value!r} "
                     f"pour {publies[type_publication]} publiee(s) ce jour-la"
+                )
+    return erreurs
+
+
+def _valider_actions_uniques(
+    regles: ReglesWarmup, resolus: dict[int, JourEffectif]
+) -> list[str]:
+    """Chaque action unique du programme est soit faite hors de l'outil, soit dotee d'une
+    duree ; jamais les deux. Sans section `actions_uniques`, rien n'est verifie : elles
+    ne sont alors jamais emises."""
+    section = regles.actions_uniques
+    if section is None:
+        return []
+    erreurs: list[str] = []
+    for action in sorted(set(section.hors_outil) & set(section.duree_s)):
+        erreurs.append(f"actions_uniques : {action!r} est a la fois hors de l'outil et emise")
+    connues = set(section.hors_outil) | set(section.duree_s)
+    for jour in sorted(resolus.values(), key=lambda j: j.jour):
+        for action in jour.actions_uniques:
+            if action not in connues:
+                erreurs.append(
+                    f"jour {jour.jour} : action unique {action!r} sans duree dans "
+                    "actions_uniques.duree_s, ni declaree hors_outil"
                 )
     return erreurs
 

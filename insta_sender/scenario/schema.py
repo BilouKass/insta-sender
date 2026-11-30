@@ -645,6 +645,26 @@ class Publication(Base):
     consultation_stats: ConsultationStats | None = None
 
 
+class ActionsUniques(Base):
+    """Les actions uniques du programme : quand et combien de temps. Decide le 2026-11-30.
+
+    Une action unique (pseudo, nom d'utilisateur, passage en compte professionnel, bio)
+    arrive une fois dans la vie d'un compte. Baptiste, le 2026-11-30 : tiree au hasard
+    parmi les sessions du jour, jamais au tout debut ni a la toute fin d'une session ;
+    ratee, elle est retentee le lendemain, et journalisee.
+    """
+
+    hors_outil: list[str] = Field(default_factory=list)
+    """Faites hors de l'outil : `enregistrer_compte`, un compte du depot existant deja.
+    Notees faites a la creation de son etat, jamais emises."""
+    duree_s: dict[str, LoiOuRef] = Field(default_factory=dict)
+    """Duree du parcours de chaque action emise. Comptee dans le temps de la session."""
+    consommation_avant_min: LoiOuRef
+    """Consommation au moins, depuis le debut de la session ou l'element precedent."""
+    consommation_apres_min: LoiOuRef
+    """Consommation au moins, apres elle, avant la fin de la session."""
+
+
 class Facturation(Base):
     """Ce que coute un iPhone loue au mois. Sert a l'estimation, pas au comportement.
 
@@ -788,6 +808,8 @@ class ReglesWarmup(Base):
     programme: list[JourProgramme] = Field(min_length=1)
     maintien: Maintien | None = None
     publication: Publication | None = None
+    actions_uniques: ActionsUniques | None = None
+    """Sans cette section, les actions uniques du programme ne sont jamais emises."""
     facturation: Facturation | None = None
     profils: dict[str, Profil] = Field(default_factory=dict)
     variantes: Variantes = Variantes()

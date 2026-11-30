@@ -15,6 +15,7 @@ import pytest
 
 from insta_sender.scenario.schema import ReglesWarmup, TypePublication, types_epinglables
 from insta_sender.simulation.moteur import (
+    ACTIVITE_ACTION_UNIQUE,
     ACTIVITE_PUBLICATION,
     ACTIVITE_STATS,
     Evenement,
@@ -48,7 +49,7 @@ def _publiees(journal: tuple[Evenement, ...] | list[Evenement]) -> list[Evenemen
 
 def _est_consommation(evenement: Evenement) -> bool:
     return (
-        evenement.activite not in (ACTIVITE_PUBLICATION, ACTIVITE_STATS)
+        evenement.activite not in (ACTIVITE_PUBLICATION, ACTIVITE_STATS, ACTIVITE_ACTION_UNIQUE)
         and evenement.issue is Issue.FAITE
         and evenement.temps_consomme
         and evenement.duree_s > 0
@@ -208,7 +209,8 @@ def _intercales(journal: tuple[Evenement, ...]) -> list[int]:
     return [
         i
         for i, e in enumerate(journal)
-        if e.activite in (ACTIVITE_PUBLICATION, ACTIVITE_STATS) and e.issue is Issue.FAITE
+        if e.activite in (ACTIVITE_PUBLICATION, ACTIVITE_STATS, ACTIVITE_ACTION_UNIQUE)
+        and e.issue is Issue.FAITE
     ]
 
 
@@ -253,7 +255,9 @@ def test_au_moins_une_minute_de_scroll_apres_chaque_publication(
                     if position + 1 < len(indices)
                     else fin_session
                 )
-                assert suivant - fin >= 1.0 - 1e-6, (journee.compte, journee.jour.jour)
+                # Deux secondes de grace : la pause qui suit le dernier geste d'une
+                # session n'est pas journalisee, le moteur, lui, la compte (2026-11-30).
+                assert suivant - fin >= 1.0 - 2 / 60, (journee.compte, journee.jour.jour)
 
 
 def test_les_sessions_ne_s_allongent_que_dans_la_limite_declaree(

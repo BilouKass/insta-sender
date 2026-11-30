@@ -16,7 +16,7 @@ client ne peut pas s'y exprimer, le format est incomplet.
 
 ---
 
-## 1. Les dix-neuf sections
+## 1. Les vingt sections
 
 | Section | Rôle |
 |---|---|
@@ -36,6 +36,7 @@ client ne peut pas s'y exprimer, le format est incomplet.
 | `programme` | le calendrier J0 à J11 |
 | `maintien` | le régime permanent après le warmup |
 | `publication` | placement des publications dans la journée, réutilisation des sources, durées |
+| `actions_uniques` | les actions uniques du programme : faites hors de l'outil, durées, consommation avant et après |
 | `facturation` | loyer mensuel de l'iPhone iRemotech, remises, connectivité, comptes par iPhone et forfait du jour, pour l'estimation du coût, sans effet sur le comportement |
 | `profils` | surcharges nommées par chemins pointés |
 | `variantes` | bras A/B pondérés |
@@ -47,6 +48,7 @@ sont arrivées, `personnalite` et `rupture`. Les trois chronotypes discrets, `st
 et `matinal`, faisaient trois grappes de comptes. Le chronotype est devenu continu : c'est le trait
 `heure_de_pointe` du profil de chaque compte. Le 2026-09-21, la section `publication` est arrivée
 avec la publication pendant le warmup, section 2.7, et le 2026-09-22 la section `facturation`.
+Le 2026-11-30, la section `actions_uniques`, section 2.1.
 
 ### 1.1 La personnalité
 
@@ -179,6 +181,31 @@ Ce qui est déclaré en absolu **remplace** : `capacites`, `quotas_actifs`.
 Ce qui est déclaré en delta **s'ajoute** : `capacites_ajoutees`, `capacites_retirees`.
 Les `actions_uniques` ne sont **jamais** héritées. Donner un pseudo arrive une fois dans la vie d'un
 compte. Si le jour 2 en héritait, le compte redemanderait un pseudo tous les jours jusqu'au jour 11.
+
+**Leur émission, depuis le 2026-11-30.** Le programme les datait, mais rien ne les émettait. La
+section `actions_uniques` dit comment, décidé avec Baptiste :
+
+```yaml
+actions_uniques:
+  hors_outil: [enregistrer_compte]     # le compte arrive déjà créé et connecté
+  duree_s:
+    definir_pseudo: {type: lognormale, mu: 3.8, sigma: 0.3, min: 20, max: 120}
+    # ... une loi par action émise
+  consommation_avant_min: {type: uniforme, bas: 2.0, haut: 4.0}
+  consommation_apres_min: {type: uniforme, bas: 1.0, haut: 3.0}
+```
+
+- Une action `hors_outil` est notée faite à la création de l'état du compte, jamais émise.
+- Une action due tombe au hasard parmi les sessions du jour où elle tient, jamais au tout début ni
+  à la toute fin : au moins `consommation_avant_min` de consommation avant elle, au moins
+  `consommation_apres_min` après (`scenario/actions_uniques.py`).
+- Ratée, elle reste due : retentée le lendemain, et le ratage journalisé
+  (`moteur.action_unique_ratee`).
+- L'état du compte retient les actions faites (`actions_uniques_faites`). Un état enregistré avant,
+  ou un compte qui commence dans l'outil au jour N, répute faites celles des jours avant N : un
+  compte déjà en maintien ne se voit jamais redonner un pseudo.
+- Le chargeur refuse une action unique du programme sans loi de durée ni place dans `hors_outil`.
+  Sans la section, aucune action unique n'est émise.
 
 ### 2.2 Les capacités débloquées
 

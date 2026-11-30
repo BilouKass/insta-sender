@@ -27,7 +27,10 @@ JOURS = range(0, 14)
 # visite (nb_termes_par_recherche) et gagne sa sortie, quitter_recherche.
 # Refigee le 2026-11-30 sans changement de modele : minutes et durees sont hachees au
 # millionieme (`_arrondi`), l'ancienne valeur ne passait que sous Windows.
-EMPREINTE = "7d1f40cec9fcab5244a59bd5126b723aa44fa092d6d2775576d4dadfac7d42ed"
+# Refigee le 2026-11-30 (A1) : les actions uniques du programme sont emises, pseudo et
+# nom d'utilisateur a J1, compte professionnel a J2, bio a J6 ; seuls ces trois jours
+# changent, verifie journee par journee.
+EMPREINTE = "97d0b514b6eb577b882e13049031b3591382708303d1d8a1883eea6a00902a61"
 """sha256 des journees simulees de reference ; a ne changer que pour un changement de modele."""
 
 

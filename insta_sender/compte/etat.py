@@ -23,6 +23,7 @@ from datetime import date
 from typing import Any
 
 from insta_sender.comportement.aleatoire import Aleatoire, graine_compte
+from insta_sender.scenario.actions_uniques import faites_d_office
 from insta_sender.scenario.personnalite import ProfilCompte, humeur_initiale, tirer_profil
 from insta_sender.scenario.placement_publications import PublicationAConsulter
 from insta_sender.scenario.schema import ReglesWarmup
@@ -126,6 +127,10 @@ class EtatCompte:
     recherches_recentes: dict[str, str] = field(default_factory=dict)
     """Le dernier jour (ISO) ou chaque terme de la niche a ete tape dans la recherche :
     un terme ne revient pas avant `delai_reprise_jours` (2026-11-14)."""
+    actions_uniques_faites: list[str] | None = None
+    """Les actions uniques du programme deja faites (pseudo, bio...), hors de l'outil
+    comprises (2026-11-30). None pour un etat enregistre avant : la preparation du
+    jour suivant repute faites celles des jours passes, sans jamais les rejouer."""
 
     def noter_recherches(self, termes: list[str], jour: date) -> None:
         """Retient les termes tapes ce jour-la, en oubliant ceux d'il y a plus d'un mois."""
@@ -178,6 +183,9 @@ class EtatCompte:
             ],
             "style_geste": dict(self.style_geste) if self.style_geste is not None else None,
             "recherches_recentes": dict(self.recherches_recentes),
+            "actions_uniques_faites": None
+            if self.actions_uniques_faites is None
+            else list(self.actions_uniques_faites),
         }
 
     @classmethod
@@ -221,6 +229,10 @@ class EtatCompte:
             recherches_recentes={
                 str(t): str(d) for t, d in (donnees.get("recherches_recentes") or {}).items()
             },
+            # Absent des etats enregistres avant le 2026-11-30 : None, voir le champ.
+            actions_uniques_faites=None
+            if donnees.get("actions_uniques_faites") is None
+            else [str(a) for a in donnees["actions_uniques_faites"]],
         )
 
 
@@ -234,6 +246,7 @@ def nouvel_etat(regles: ReglesWarmup, identifiant: str) -> EtatCompte:
         humeur=humeur_initiale(regles, graine),
         historique_minutes=[],
         quotas=HistoriqueQuotas(_alea_quotas(graine)),
+        actions_uniques_faites=faites_d_office(regles),
     )
 
 

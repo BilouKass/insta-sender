@@ -39,6 +39,12 @@ from insta_sender.contenu.moulinette import MediaPret
 from insta_sender.contenu.publicateur import Publicateur, ResultatPublication
 from insta_sender.contenu.registre import ReleveStats
 from insta_sender.contenu.source import SourceContenu
+from insta_sender.scenario.actions_uniques import (
+    ActionUniquePrevue,
+    dues,
+    faites_avant,
+    placer_actions_uniques,
+)
 from insta_sender.scenario.niches import RechercheNiche
 from insta_sender.scenario.personnalite import (
     AjustementsJour,
@@ -171,6 +177,8 @@ class JourneeEnCours:
     recherche: RechercheNiche | None = None
     """Le vocabulaire de la niche du compte, pose par l'organisateur ; None en
     simulation, ou pour un compte sans niche : les recherches ne tapent rien."""
+    actions_uniques: tuple[ActionUniquePrevue, ...] = ()
+    """Les actions uniques dues ce jour (pseudo, bio...), chacune placee dans sa session."""
 
     def a_jouer(self) -> tuple[SessionPlanifiee, ...]:
         """Les sessions du plan ni jouees ni ecartees, dans l'ordre du plan."""
@@ -233,6 +241,18 @@ def preparer_journee(
     etat.humeur = avancer_humeur(regles, etat.humeur, etat.graine, date_jour)
     intensite = intensite_rupture(regles, etat.profil, etat.graine, date_jour, en_maintien)
     ajustements = ajustements_du_jour(regles, etat.profil, etat.humeur, intensite)
+    if etat.actions_uniques_faites is None or etat.dernier_jour is None:
+        # Un etat d'avant le 2026-11-30, ou un compte qui commence dans l'outil au jour
+        # `numero` : ce qui etait du les jours d'avant est repute fait, ailleurs ou a la
+        # main. Un compte deja loin dans le programme ne refait rien.
+        etat.actions_uniques_faites = [
+            *(etat.actions_uniques_faites or []),
+            *(
+                a
+                for a in faites_avant(regles, resolus, numero)
+                if a not in (etat.actions_uniques_faites or [])
+            ),
+        ]
     etat.dernier_jour = numero
     etat.derniere_date = date_jour
 
@@ -282,6 +302,12 @@ def preparer_journee(
         if contenu is not None
         else frozenset()
     )
+    actions_uniques = placer_actions_uniques(
+        regles,
+        plan,
+        dues(regles, resolus, numero, etat.actions_uniques_faites),
+        alea_jour.derive("actions_uniques"),
+    )
     return JourneeEnCours(
         etat.identifiant,
         numero,
@@ -293,6 +319,7 @@ def preparer_journee(
         placement,
         medias,
         sans_source,
+        actions_uniques=actions_uniques,
     )
 
 
@@ -344,13 +371,20 @@ def jouer_session(
     )
     journal = moteur.derouler(
         jouee,
-        placement.de_la_session(session.index),
+        placement.de_la_session(session.index)
+        + tuple(a for a in en_cours.actions_uniques if a.session == session.index),
         en_cours.sans_source,
         {p.rang for p in en_cours.emises},
     )
     simulee = SessionSimulee(jouee, tuple(journal))
     if moteur.termes_cherches:
         etat.noter_recherches(moteur.termes_cherches, en_cours.date)
+    if moteur.actions_uniques_faites:
+        # Une action ratee n'y est pas : elle reste due, et sera retentee le lendemain.
+        etat.actions_uniques_faites = [
+            *(etat.actions_uniques_faites or []),
+            *moteur.actions_uniques_faites,
+        ]
     en_cours.sessions.append(simulee)
     en_cours.emises.extend(moteur.publications_emises)
     en_cours.consultations.extend(moteur.consultations_emises)

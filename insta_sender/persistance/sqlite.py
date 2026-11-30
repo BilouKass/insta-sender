@@ -161,6 +161,8 @@ class DepotSqlite:
                             ],
                             # Depuis le 2026-11-14 : relu avec le reste, sans migration.
                             "recherches_recentes": donnees["recherches_recentes"],
+                            # Depuis le 2026-11-30, de meme.
+                            "actions_uniques_faites": donnees["actions_uniques_faites"],
                         },
                         ensure_ascii=False,
                     ),

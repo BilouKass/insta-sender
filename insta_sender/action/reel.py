@@ -128,6 +128,7 @@ from insta_sender.perception.ecran_messages import (
     ecart_vignettes,
     lire_ecran_messages,
 )
+from insta_sender.perception.ecran_post import CATALOGUE_POST_750X1334, CataloguePost
 from insta_sender.perception.ecran_profil import (
     CATALOGUE_PROFIL_750X1334,
     CatalogueProfil,
@@ -276,16 +277,24 @@ class ExecutantReel(PublicationMixin):
         creation: CatalogueCreation = CATALOGUE_CREATION_750X1334,
         publier: bool = False,
         publication_a_blanc: bool = False,
+        post: CataloguePost = CATALOGUE_POST_750X1334,
+        musique_post: bool = False,
     ) -> None:
         self._creation = creation
+        self._post = post
+        self._musique_post = musique_post
+        """Ajouter au post la premiere musique suggeree sous « Add audio »."""
         self._publier = publier
-        """Toucher « Your story » : une publication, permise par Baptiste seulement
-        (INSTA_PUBLIER, faux par defaut) ; faux, la creation ne s'ouvre meme pas."""
+        """Toucher « Your story » ou « Share » : une publication, permise par Baptiste
+        seulement (INSTA_PUBLIER, faux par defaut) ; faux, la creation ne s'ouvre meme pas."""
         self._publication_a_blanc = publication_a_blanc
-        """Pour un essai : la story se joue jusqu'a son editeur, puis s'abandonne."""
+        """Pour un essai : story et post se jouent jusqu'au bouton qui publie, puis
+        s'abandonnent."""
         self.medias_publication: dict[int, bytes] = {}
         """Le premier fichier du media depose pour chaque rang de publication du jour,
         pour reconnaitre la bonne case du selecteur ; rempli par l'appelant."""
+        self.legendes_publication: dict[int, str] = {}
+        """La legende de chaque rang de publication du jour, s'il en a une."""
         self._messages = messages
         self._partager_les_notes = partager_les_notes
         """Taper « Share » sur une note prete : une publication, permise par Baptiste

@@ -27,6 +27,7 @@ import structlog
 
 from insta_sender.transport.aliremote.client import ClientAli
 from insta_sender.transport.aliremote.flux import FabriqueWS, FluxAli, connexion_websockets
+from insta_sender.transport.aliremote.instagram import SuiviInstagram
 from insta_sender.transport.aliremote.live import CADENCE_LIVE_HZ, CanalLiveAli
 from insta_sender.transport.aliremote.traduction import accuse_depuis, vers_action
 from insta_sender.transport.capacites import CapacitesAppareil
@@ -482,6 +483,10 @@ class PlateformeAli:
             fabrique_ws=self._fabrique_ws,
             ips_flux=self.ips_flux,
         )
+
+    def suivi_instagram(self) -> SuiviInstagram:
+        """Les stats des comptes Instagram suivis par ALI, en lecture (gratuites)."""
+        return SuiviInstagram(self.client)
 
     def fermer(self) -> None:
         """Ferme les connexions HTTP du client."""

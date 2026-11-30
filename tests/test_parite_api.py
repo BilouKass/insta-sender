@@ -73,6 +73,9 @@ COMMANDES_SANS_ROUTE = {
     "n'en a pas encore l'usage",
     "appareil media envoyer": "idem",
     "appareil media retirer": "idem",
+    "stats comptes": "le suivi Instagram d'ALI, lu en ligne de commande (2026-11-30) ; le "
+    "site n'en a pas encore l'usage",
+    "stats publications": "idem",
 }
 ROUTES_SANS_COMMANDE = {
     "GET /etat": "decrit le serveur lance, que la ligne de commande n'est pas",

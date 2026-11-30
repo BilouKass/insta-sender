@@ -6,10 +6,11 @@ d'ALI elle-même est `documentation/reference/aliremoteapiv1.json` (OpenAPI) et 
 ligne d'ALI (`read_docs` du MCP, chemin `api`). Les faits mesurés sur le parc sont dans
 `sonde_aliremote.md` et `plateforme_aliremote.md`.
 
-En une phrase : l'application recode **18 routes** de l'API ALI v1 (16 au départ, plus le retrait
-et la liste des médias le 2026-11-30), toutes centrées sur
+En une phrase : l'application recode **20 routes** de l'API ALI v1 (16 au départ, plus le retrait
+et la liste des médias, puis la lecture du suivi Instagram, le 2026-11-30). Presque toutes servent
 la conduite d'un téléphone pendant une session (le voir, le toucher, le prendre et le rendre,
-compter ce qu'il coûte). Tout ce qui relève de l'administration de l'agence reste chez ALI.
+compter ce qu'il coûte) ; les deux dernières lisent les stats que le suivi d'ALI relève. Tout ce
+qui relève de l'administration de l'agence reste chez ALI.
 
 ---
 
@@ -23,6 +24,7 @@ compter ce qu'il coûte). Tout ce qui relève de l'administration de l'agence re
 | `insta_sender/transport/aliremote/traduction.py` | Fonctions pures : nos primitives vers le corps de `POST /actions`, la réponse vers un `Accuse`. |
 | `insta_sender/transport/aliremote/flux.py` | `FluxAli` : le WebSocket d'images `GET /devices/{id}/stream`. |
 | `insta_sender/transport/aliremote/live.py` | `CanalLiveAli` : la session live et son WebSocket de contrôle. |
+| `insta_sender/transport/aliremote/instagram.py` | `SuiviInstagram` : les stats des comptes que le suivi Instagram d'ALI lit chaque jour (2026-11-30). |
 | `insta_sender/transport/profils.py` | `CAPACITES_ALIREMOTE` et `MODELE_COUT_ALIREMOTE` : ce que sait faire un iPhone ALI et ce qu'il coûte. |
 | `insta_sender/transport/erreurs.py` | Les erreurs du projet, à code stable, vers lesquelles les codes ALI sont traduits. |
 | `insta_sender/interface/appareils.py` | `plateforme_depuis(parametres)` : la racine de composition qui lit `.env` et ouvre la plateforme. |
@@ -75,6 +77,8 @@ Toutes relatives à `https://api.aliremote.com/api/v1`, avec `Authorization: Bea
 | 16 | `PUT <upload_url signée>` | `ClientAli.deposer` | Dépôt du fichier au stockage, **sans** la clé | — |
 | 17 | `DELETE /devices/{id}/media/{asset_id}` | `AppareilAli.retirer_media` | Retirer un média de la galerie, puis sonder `GET …/{asset_id}` jusqu'à `removed` (2026-11-30) | 1 + 1 par lecture |
 | 18 | `GET /devices/{id}/media?limit=60&cursor=…` | `AppareilAli.lister_medias` | Ce que nous avons déposé sur le téléphone, et où en est chaque livraison (2026-11-30) | 1 par page |
+| 19 | `GET /instagram/accounts?window=…` | `SuiviInstagram.comptes` | Les comptes suivis : abonnés et leur variation, vues, posts, dernière lecture (2026-11-30) | — (lecture du suivi) |
+| 20 | `GET /instagram/posts?window=…&sort=…&limit=…&account_id=…` | `SuiviInstagram.publications` | Les posts et reels suivis, avec vues, likes, commentaires (2026-11-30) | — (lecture du suivi) |
 
 La route 16 n'est pas une route ALI à proprement parler : c'est l'URL de stockage signée rendue
 par la route 12.
@@ -221,7 +225,29 @@ documentation. Un média retiré disparaît de la liste.
 
 Appelants : `insta appareil media lister|envoyer|retirer` et `outils/essai_publication.py`.
 
-### 4.8 Les crédits
+### 4.8 Les stats Instagram (`transport/aliremote/instagram.py`)
+
+ALI suit lui-même les comptes Instagram de nos téléphones : une lecture par jour à l'heure de
+l'agence (`GET /instagram/settings`), plus souvent pour les comptes actifs. On ne fait que lire ce
+suivi, portée `instagram.read` ; aucune capture, aucun geste. Lire ces chiffres à l'écran
+demanderait de lire du texte, captures payantes en plus.
+
+- `comptes(fenetre)` : `GET /instagram/accounts` rend `CompteSuivi` (pseudo, statut `pending` /
+  `active` / `unavailable`, abonnés, variation sur la fenêtre, posts, vues, nouvelles vues,
+  `public_id` du téléphone, dernière lecture).
+- `publications(compte, fenetre, tri, limite)` : `GET /instagram/posts` rend `PublicationSuivie`
+  (genre `post` / `reel`, URL, légende, date, vues, likes, commentaires, nouvelles vues) et
+  `truncated`. Fenêtres `24h`, `7d`, `30d`, `90d`, `all` ; tris `newest`, `views`, `new_views`,
+  `engagement` ; 200 au plus. Une valeur hors de ces listes est refusée avant tout appel.
+- Relevé du 2026-11-30 : `avacamroll7` (le 1953) est suivi, `active`, 254 abonnés, 7 posts
+  suivis (des reels), relu le 28.
+- Lecture seule : suivre un compte (`POST /instagram/accounts`), couper le suivi ou changer ses
+  réglages modifient la configuration de l'agence et se font dans le tableau de bord d'ALI.
+
+Appelants : `insta stats comptes [--fenetre 7d]` et `insta stats publications [--pseudo …]
+[--tri …] [--limite …]`, qui ont besoin de la clé ALI quelle que soit `INSTA_PLATEFORME`.
+
+### 4.9 Les crédits
 
 - `consommation()` lit `GET /usage` (gratuit) et additionne les `credits` de chaque poste du
   téléphone dans `devices[<public_id>]` ; rend aussi `resets_at`. Sert à `insta appareil etat` et
@@ -314,7 +340,7 @@ La documentation d'ALI compte plusieurs centaines de routes. Ne sont pas appelé
 | Coffre média de l'agence | `/media…`, dossiers, tags, `push`, `reconcile` | Le chantier publication (7.2) pourra y venir ; on n'utilise que l'envoi direct à un téléphone. |
 | Galerie des « special phones » | `/devices/{id}/gallery…`, `/gallery/…` | Le 1953 n'est pas un special phone. |
 | Special phones et Oopsie | `/devices/{id}/special/…`, `/devices/{id}/oopsie/…` (~150 routes : apps, tweaks, identités, conteneurs, GPS, trousseau…) | Sans objet sur notre parc, et hors des consignes (aucun réglage système). |
-| Suivi Instagram | `/instagram/accounts…`, `overview`, `posts`, `settings` | Pas branché ; pourrait servir aux statistiques client. |
+| Suivi Instagram, le reste | `POST/PATCH/DELETE /instagram/accounts…`, `/instagram/overview`, `/instagram/posts/{id}/history`, `/instagram/settings` | La lecture des comptes et des posts est branchée (4.8) ; changer le suivi touche la configuration de l'agence, l'historique d'un post et la vue d'ensemble attendent un besoin. |
 | Administration du téléphone | `sim-recharge`, `face-verification`, `replacement` | Hors du rôle de l'application. |
 | Agence | `/groups`, `/analytics/…`, `/members…`, `/roles`, `/invitations…`, `/agency`, `/events`, `/support/tickets…` | Hors du rôle de l'application. |
 | Documentation | `/docs…` | Lue par le MCP, pas par le code. |

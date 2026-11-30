@@ -399,6 +399,8 @@ def test_l_executant_dit_quelles_actions_il_joue() -> None:
             "publier_story_modele",
             "publier_story_lifestyle",
             "consulter_stats",
+            # Le post, AssistiveTouch ecarte le temps du parcours, 2026-11-30.
+            "publier_post",
         }
     )
 

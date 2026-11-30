@@ -25,10 +25,9 @@ depot. Rien n'a ete publie : la story s'est arretee a son editeur, puis la croix
   son profil montre « View insights » et le nombre de vues en bas a gauche, et
   « Boost post » (bleu, en bas a droite) : une publicite payante, jamais touchee.
 - **Le post** : « New post », puis « Next » en haut a droite, sous le bouton
-  AssistiveTouch : injoignable tant qu'il y est, d'ou un parcours de story seulement.
-  Le « + » rouvre la creation dans le dernier mode employe : sur « New post », le
-  libelle STORY de la pilule des modes (490, 1277) ramene a la camera story, et la croix
-  (59, 45) au fil. Releve du 2026-11-30, apres un premier essai qui y etait tombe.
+  AssistiveTouch. Ses ecrans se lisent dans `perception/ecran_post.py`. Le « + » rouvre
+  la creation dans le dernier mode employe : sur « New post », le libelle STORY de la
+  pilule des modes (490, 1277) ramene a la camera story, et la croix (59, 45) au fil.
 
 Une fonction pure : une capture et un catalogue en entree, aucun acces a l'appareil.
 """

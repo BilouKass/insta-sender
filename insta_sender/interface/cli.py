@@ -79,6 +79,11 @@ utilisateur_app = typer.Typer(
     help="Les utilisateurs du mode distant : role, cles SSH, passkeys, invitations.",
 )
 application.add_typer(utilisateur_app, name="utilisateur")
+stats_app = typer.Typer(
+    no_args_is_help=True,
+    help="Les stats Instagram que le suivi d'ALI Remote lit chaque jour (gratuites).",
+)
+application.add_typer(stats_app, name="stats")
 
 
 def _executer(ctx: typer.Context, commande: Callable[[Contexte], Any]) -> None:
@@ -697,6 +702,38 @@ def media_retirer(
     """Retire de la galerie un fichier que nous y avons depose, et attend la confirmation."""
     _executer(
         ctx, lambda contexte: appareils.retirer_media_appareil(contexte, identifiant, reference)
+    )
+
+
+# ---------------------------------------------------------------------------
+# stats
+# ---------------------------------------------------------------------------
+
+FENETRE = Annotated[
+    str, typer.Option(help="ou les variations commencent : 24h, 7d, 30d, 90d ou all")
+]
+
+
+@stats_app.command("comptes")
+def stats_comptes(ctx: typer.Context, fenetre: FENETRE = "7d") -> None:
+    """Les comptes suivis : abonnes et leur variation, vues, posts, derniere lecture."""
+    _executer(ctx, lambda contexte: appareils.stats_comptes(contexte, fenetre))
+
+
+@stats_app.command("publications")
+def stats_publications(
+    ctx: typer.Context,
+    pseudo: Annotated[
+        str | None, typer.Option(help="un seul compte, par son pseudo ; tous sinon")
+    ] = None,
+    fenetre: FENETRE = "7d",
+    tri: Annotated[str, typer.Option(help="newest, views, new_views ou engagement")] = "newest",
+    limite: Annotated[int, typer.Option(help="200 au plus")] = 20,
+) -> None:
+    """Les posts et reels suivis, avec leurs vues, likes et commentaires."""
+    _executer(
+        ctx,
+        lambda contexte: appareils.stats_publications(contexte, pseudo, fenetre, tri, limite),
     )
 
 

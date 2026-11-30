@@ -17,6 +17,7 @@ from PIL import Image, ImageDraw
 
 from insta_sender.perception.ecran_feuille import CATALOGUE_FEUILLE_750X1334, lire_ecran_feuille
 from insta_sender.perception.ecran_messages import lire_ecran_messages
+from insta_sender.perception.ecran_post import lire_ecran_post
 from insta_sender.transport.modeles import Capture
 
 CAPTURES = Path(__file__).resolve().parent.parent / "captures"
@@ -138,7 +139,12 @@ def test_aucun_autre_ecran_n_est_pris_pour_une_feuille() -> None:
             feuille = lire_ecran_feuille(capture)
         except ValueError:
             continue  # une autre taille d'ecran
-        if feuille.est_feuille and not lire_ecran_messages(capture).est_selecteur_musique:
-            # Le selecteur de musique de la note (2026-11-16) est une vraie feuille.
+        if (
+            feuille.est_feuille
+            and not lire_ecran_messages(capture).est_selecteur_musique
+            and not lire_ecran_post(capture).est_feuille_musique
+        ):
+            # Le selecteur de musique de la note (2026-11-16) et celui du post
+            # (2026-11-30) sont de vraies feuilles.
             fausses.append(f"{chemin.parent.name}/{chemin.name}")
     assert fausses == []

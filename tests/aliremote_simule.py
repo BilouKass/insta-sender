@@ -153,6 +153,10 @@ class ServeurAli:
     2026-11-30, ALI a rendu `failed` sur des envois qu'il revérifiait encore)."""
     statut_retrait: str = "removed"
     """Ou aboutit un retrait : `removed`, `removing` (bloque) ou `delivered` (non confirme)."""
+    comptes_instagram: list[dict[str, Any]] = field(default_factory=list)
+    """Les comptes du suivi Instagram, au schema `InstagramAccount`."""
+    posts_instagram: list[dict[str, Any]] = field(default_factory=list)
+    """Leurs posts et reels, au schema `InstagramPost`."""
 
     # -- branchements ----------------------------------------------------------
 
@@ -228,6 +232,12 @@ class ServeurAli:
             return self._lister(requete)
         if chemin == "/usage":
             return self._usage()
+        if chemin == "/instagram/accounts":
+            return httpx.Response(
+                200, json={"accounts": self.comptes_instagram, "allowance": {}, "devices": []}
+            )
+        if chemin == "/instagram/posts":
+            return self._posts_instagram(requete)
         trouve = re.fullmatch(r"/devices/([^/]+)(/.*)?", chemin)
         if trouve is None:
             return self._probleme(404, "not_found")
@@ -244,6 +254,26 @@ class ServeurAli:
         curseur = str(suivant) if suivant < len(tous) else None
         return httpx.Response(
             200, json={"devices": [t.vers_json() for t in page], "next_cursor": curseur}
+        )
+
+    def _posts_instagram(self, requete: httpx.Request) -> httpx.Response:
+        params = requete.url.params
+        if params.get("window", "7d") not in ("24h", "7d", "30d", "90d", "all"):
+            return self._probleme(400, "invalid_request")
+        posts = [
+            p
+            for p in self.posts_instagram
+            if "account_id" not in params or p["account_id"] == params["account_id"]
+        ]
+        limite = int(params.get("limit", "60"))
+        return httpx.Response(
+            200,
+            json={
+                "posts": posts[:limite],
+                "summary": {},
+                "by_account": [],
+                "truncated": len(posts) > limite,
+            },
         )
 
     def _usage(self) -> httpx.Response:

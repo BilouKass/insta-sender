@@ -37,9 +37,11 @@ Ce qui a changé depuis le 2026-11-16, en bref ; le détail vit dans les commits
 - **Publication, chantier B (2026-11-30, rien publié)** : envoi, retrait et liste des médias ALI ;
   relevé de la story et du profil ; `perception/ecran_creation.py` ; `action/publication.py`
   (stories et stats, `publier` faux par défaut) ; essai à blanc réussi sur le 1953
-  (`outils/essai_publication.py`). Bloqués : post, carrousel, reel, dont le « Next » est sous
-  AssistiveTouch. Restent la chaîne de contenu dans l'organisateur, la lecture des stats et la
-  première vraie story. Détail dans `PASSATION.md`, 7.2.
+  (`outils/essai_publication.py`). Le soir, le post : AssistiveTouch écarté le temps du parcours
+  puis rangé (`perception/assistive.py`), `perception/ecran_post.py`, légende et musique, essai
+  à blanc réussi ; les stats lues dans le suivi Instagram d'ALI (`insta stats`). Restent le
+  carrousel (relever « Select »), le reel (une vidéo), la chaîne de contenu dans l'organisateur
+  et la première vraie publication. Détail dans `PASSATION.md`, 7.2.
 - **Toujours pas joué en réel** : la publication réelle, l'engagement public au-delà du like, le
   changement de compte.
 
@@ -389,7 +391,7 @@ Sortie : jalon B. Contenu en V3 bis de `roadmap.md`.*
 à la une, reel, carrousel, légende par `text`, musique dans les suggestions, post-condition sur la
 grille, l'anneau ou la bio, effacement par le parcours de l'application Photos **[à sonder]**.
 Branchement de la moulinette derrière `Moulinette`. Lecture des stats dans la session suivante par
-lecture de texte sur le profil.
+lecture de texte sur le profil (remplacée le 2026-11-30 par le suivi Instagram d'ALI, `insta stats`).
 
 Test d'acceptation : les 28 publications d'un warmup vérifiées une à une ; 100 Mo par jour jamais
 dépassés ; aucune source publiée deux fois (test existant, rejoué sur le réel).

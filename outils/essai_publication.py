@@ -1,15 +1,22 @@
-"""Essai a blanc d'une story sur un vrai telephone : rien n'est jamais publie.
+"""Essai a blanc d'une story ou d'un post sur un vrai telephone : rien n'est publie.
 
     uv run python outils/essai_publication.py --appareil ph_7868eba358664b45ba99 \\
-        --media captures/releve_publication/medias/neutre_a.jpg
+        --media captures/releve_publication/medias/neutre_a.jpg [--genre post]
 
 Le media est depose dans la galerie (50 credits), Instagram s'ouvre par son icone,
-l'executant reel joue `publier_story_modele` en mode a blanc : le « + », la galerie,
-la case la plus recente si c'est bien ce media, l'editeur, puis les croix jusqu'au fil.
+l'executant reel joue en mode a blanc :
+
+- `publier_story_modele` : le « + », la galerie, la case la plus recente si c'est bien
+  ce media, l'editeur, puis les croix jusqu'au fil ;
+- `publier_post` (`--genre post`) : le « + », POST, la case la plus recente verifiee,
+  AssistiveTouch ecarte, « Next », l'editeur, « Next », la legende (`--legende`), une
+  musique suggeree (`--musique`), AssistiveTouch range, puis retour, croix, « Discard »
+  et croix jusqu'au fil.
+
 Instagram se ferme, et le media est retire de la galerie, quoi qu'il arrive.
 
 Cet outil ne sait pas publier : `publication_a_blanc` est force, et l'executant ne
-touche « Your story » que si `publier` est vrai, ce qu'il n'est jamais ici. Chaque
+touche « Your story » ni « Share » que si `publier` est vrai, ce qu'il n'est jamais ici. Chaque
 capture est gardee dans `--dossier` (sous `captures/`, hors depot), avec un
 `journal.json`. Le telephone doit etre libre : on ne prend jamais la main a quelqu'un.
 
@@ -74,6 +81,11 @@ def analyser(argv: list[str] | None) -> argparse.Namespace:
         help="un media deja livre de ce fichier : pas de nouvel envoi (un fichier identique "
         "renvoye apres un retrait ne se livre plus, 2026-11-30) ; retire a la fin",
     )
+    analyseur.add_argument("--genre", choices=("story", "post"), default="story")
+    analyseur.add_argument("--legende", default=None, help="legende du post, saisie puis OK")
+    analyseur.add_argument(
+        "--musique", action="store_true", help="ajouter au post la premiere musique suggeree"
+    )
     analyseur.add_argument(
         "--plafond-credits", type=float, default=400.0, help="depense maximale de l'essai"
     )
@@ -90,7 +102,11 @@ def principal(argv: list[str] | None = None) -> int:
     horodatage = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
     dossier = arguments.dossier or RACINE / "captures" / "essai_publication" / horodatage
     dossier.mkdir(parents=True, exist_ok=True)
-    journal: dict[str, Any] = {"debut": horodatage, "media": str(arguments.media)}
+    journal: dict[str, Any] = {
+        "debut": horodatage,
+        "media": str(arguments.media),
+        "genre": arguments.genre,
+    }
     plateforme = depuis_options(
         cle=parametres.aliremote_cle.get_secret_value(),
         url=parametres.aliremote_url,
@@ -117,17 +133,22 @@ def principal(argv: list[str] | None = None) -> int:
             reference = appareil.envoyer_media(arguments.media).reference
         journal["media_depose"] = reference
         gardees = CapturesGardees(appareil, dossier)
-        executant = ExecutantReel(gardees, publication_a_blanc=True)  # type: ignore[arg-type]
+        executant = ExecutantReel(
+            gardees,  # type: ignore[arg-type]
+            publication_a_blanc=True,
+            musique_post=arguments.musique,
+        )
         executant.medias_publication = {0: arguments.media.read_bytes()}
+        if arguments.legende:
+            executant.legendes_publication = {0: arguments.legende}
+        libelle = "publier_post" if arguments.genre == "post" else "publier_story_modele"
         with session_appareil(appareil, ETIQUETTE):
             journal["ouverture"] = executant.ouvrir_instagram()
             try:
                 if journal["ouverture"]:
                     debut = time.monotonic()
-                    resultat = executant.executer(
-                        DemandeAction("publier_story_modele", 20.0, "rang 0")
-                    )
-                    journal["story"] = {
+                    resultat = executant.executer(DemandeAction(libelle, 20.0, "rang 0"))
+                    journal[arguments.genre] = {
                         "issue": resultat.issue.value,
                         "raison": resultat.raison,
                         "duree_s": round(time.monotonic() - debut, 1),
@@ -136,7 +157,8 @@ def principal(argv: list[str] | None = None) -> int:
                 # Meme bloque dans la creation, Instagram est au premier plan : le
                 # selecteur d'apps le ferme, et le telephone revient a l'ecran d'accueil.
                 journal["fermeture"] = executant.fermer_instagram()
-        code = 0 if journal.get("story", {}).get("raison") == "publication a blanc" else 1
+        raison = journal.get(arguments.genre, {}).get("raison")
+        code = 0 if raison == "publication a blanc" else 1
     except Exception as erreur:
         journal["erreur"] = f"{type(erreur).__name__} : {erreur}"
     finally:

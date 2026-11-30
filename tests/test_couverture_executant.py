@@ -27,12 +27,18 @@ NON_SUPPORTEES: dict[str, str] = {
     "republier_contenu": "T8",
     "reagir_story": "T8",
     "aimer_commentaire": "T8",
-    # T9, les publications : les stories et les stats sont jouees depuis le 2026-11-30.
-    # Le post, le carrousel et le reel attendent : leur « Next » est sous AssistiveTouch.
+    # T9, les publications : les stories, les stats et le post sont joues depuis le
+    # 2026-11-30 (AssistiveTouch ecarte le temps du post). Le carrousel attend le releve
+    # de la selection multiple, le reel une video.
     **{
         f"publier_{type_.value}": "T9"
         for type_ in TypePublication
-        if type_ not in (TypePublication.STORY_MODELE, TypePublication.STORY_LIFESTYLE)
+        if type_
+        not in (
+            TypePublication.STORY_MODELE,
+            TypePublication.STORY_LIFESTYLE,
+            TypePublication.POST,
+        )
     },
 }
 

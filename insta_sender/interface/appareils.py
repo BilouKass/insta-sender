@@ -33,7 +33,7 @@ from collections.abc import Callable, Iterator
 from contextlib import suppress
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from insta_sender.configuration.journalisation import journal
 from insta_sender.configuration.parametres import Parametres
@@ -49,6 +49,10 @@ from insta_sender.transport.modeles import (
     Controle,
     Primitive,
 )
+
+if TYPE_CHECKING:
+    from insta_sender.transport.aliremote import PlateformeAli
+    from insta_sender.transport.aliremote.instagram import SuiviInstagram
 
 _journal = journal("interface.appareils")
 
@@ -231,6 +235,61 @@ def lister_medias_appareil(contexte: Contexte, identifiant: str) -> list[dict[st
         {"reference": m.reference, "statut": m.statut, "present": m.present, "erreur": m.erreur}
         for m in medias
     ]
+
+
+def _suivi_instagram(contexte: Contexte) -> tuple[PlateformeAli, SuiviInstagram]:
+    """Le suivi Instagram d'ALI, quelle que soit `INSTA_PLATEFORME` : ce sont les chiffres
+    de l'agence, pas un telephone. Il faut la cle ALI."""
+    from insta_sender.transport import aliremote
+
+    cle = contexte.parametres.aliremote_cle
+    if cle is None:
+        raise ErreurOperation(
+            "argument", "les stats viennent d'ALI Remote : il faut ALIREMOTE_APIKEY dans .env"
+        )
+    plateforme = aliremote.depuis_options(
+        cle=cle.get_secret_value(), url=contexte.parametres.aliremote_url
+    )
+    return plateforme, plateforme.suivi_instagram()
+
+
+def stats_comptes(contexte: Contexte, fenetre: str = "7d") -> list[dict[str, Any]]:
+    """Les comptes Instagram suivis par ALI : abonnes, vues, posts, sur la fenetre."""
+    plateforme, suivi = _suivi_instagram(contexte)
+    try:
+        return [compte.vers_dict() for compte in suivi.comptes(fenetre)]
+    except ValueError as erreur:
+        raise ErreurOperation("argument", str(erreur)) from erreur
+    finally:
+        plateforme.fermer()
+
+
+def stats_publications(
+    contexte: Contexte,
+    pseudo: str | None = None,
+    fenetre: str = "7d",
+    tri: str = "newest",
+    limite: int = 60,
+) -> dict[str, Any]:
+    """Les posts et reels suivis par ALI, d'un compte (son pseudo) ou de tous."""
+    plateforme, suivi = _suivi_instagram(contexte)
+    try:
+        compte: str | None = None
+        if pseudo:
+            pseudo = pseudo.removeprefix("@")
+            compte = next(
+                (c.identifiant for c in suivi.comptes(fenetre) if c.pseudo == pseudo), None
+            )
+            if compte is None:
+                raise ErreurOperation("compte.inconnu", f"{pseudo} n'est pas suivi par ALI")
+        publications, tronque = suivi.publications(
+            compte=compte, fenetre=fenetre, tri=tri, limite=limite
+        )
+    except ValueError as erreur:
+        raise ErreurOperation("argument", str(erreur)) from erreur
+    finally:
+        plateforme.fermer()
+    return {"publications": [p.vers_dict() for p in publications], "tronque": tronque}
 
 
 def envoyer_media_appareil(

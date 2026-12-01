@@ -146,7 +146,8 @@ Une autre erreur HTTP du serveur sort en `api.http` avec son statut.
 | `POST /regles/restaurer` | `regles restaurer` | remet une version de l'historique ; `If-Match` |
 | `GET /comptes` | `compte lister` | les comptes du dépôt |
 | `GET /comptes/{identifiant}` | `compte etat` | l'état complet d'un compte |
-| `GET /affectations` | `affectation lister` | quel compte vit sur quel téléphone, sous quel pseudo, dans quel fuseau, depuis quel jour 0, dans quelle niche |
+| `GET /flotte/rapport` | `flotte rapport` | le rapport du matin d'une journée (hier par défaut, `?jour=`) : sessions, publications, médias, échecs, crédits, abonnés et alertes ; `?sans_reseau=true` n'interroge pas ALI |
+| `GET /affectations` | `affectation lister` | quel compte vit sur quel téléphone, sous quel pseudo, dans quel fuseau, depuis quel jour 0, dans quelle niche, avec quel modèle de contenu |
 | `PUT /affectations/{compte}` | `affectation ajouter` | place le compte sur un téléphone ; `remplacer` pour en changer |
 | `DELETE /affectations/{compte}` | `affectation retirer` | retire le compte de son téléphone ; son état au dépôt reste |
 | `GET /parametres` | `parametres lire` | les paramètres en vigueur ; un secret ne dit que s'il est défini |

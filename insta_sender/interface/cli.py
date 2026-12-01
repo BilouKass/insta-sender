@@ -79,6 +79,10 @@ utilisateur_app = typer.Typer(
     help="Les utilisateurs du mode distant : role, cles SSH, passkeys, invitations.",
 )
 application.add_typer(utilisateur_app, name="utilisateur")
+flotte_app = typer.Typer(
+    no_args_is_help=True, help="La flotte : le rapport du matin, tout au vert ou pas."
+)
+application.add_typer(flotte_app, name="flotte")
 stats_app = typer.Typer(
     no_args_is_help=True,
     help="Les stats Instagram que le suivi d'ALI Remote lit chaque jour (gratuites).",
@@ -407,13 +411,17 @@ def affectation_ajouter(
         str | None,
         typer.Option(help="niche du compte, une cle de regles/niches.yaml : ses recherches"),
     ] = None,
+    modele: Annotated[
+        str | None,
+        typer.Option(help="modele du compte dans INSTA_BIBLIOTHEQUE : ce qu'il publie"),
+    ] = None,
 ) -> None:
     """Place un compte sur un telephone : cinq comptes au plus par telephone."""
 
     def commande(contexte: Contexte) -> Any:
         jour_0 = _lire_date(debut) if debut is not None else None
         return operations.affecter_compte(
-            contexte, compte, telephone, pseudo, fuseau, jour_0, remplacer, niche
+            contexte, compte, telephone, pseudo, fuseau, jour_0, remplacer, niche, modele
         )
 
     _executer(ctx, commande)
@@ -703,6 +711,30 @@ def media_retirer(
     _executer(
         ctx, lambda contexte: appareils.retirer_media_appareil(contexte, identifiant, reference)
     )
+
+
+# ---------------------------------------------------------------------------
+# flotte
+# ---------------------------------------------------------------------------
+
+
+@flotte_app.command("rapport")
+def flotte_rapport(
+    ctx: typer.Context,
+    jour: Annotated[
+        str | None, typer.Option(help="la journee, AAAA-MM-JJ ; hier par defaut")
+    ] = None,
+    sans_reseau: Annotated[
+        bool, typer.Option("--sans-reseau", help="ne rien demander a ALI (credits, stats)")
+    ] = False,
+) -> None:
+    """Le rapport de flotte : sessions, publications, echecs, credits, abonnes, alertes."""
+
+    def commande(contexte: Contexte) -> Any:
+        date_jour = _lire_date(jour) if jour is not None else None
+        return operations.rapport_flotte(contexte, date_jour, reseau=not sans_reseau)
+
+    _executer(ctx, commande)
 
 
 # ---------------------------------------------------------------------------

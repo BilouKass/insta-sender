@@ -34,8 +34,8 @@ NON_SUPPORTEES: dict[str, str] = {
     "passer_en_compte_professionnel": "A2",
     "definir_bio": "A2",
     # T9, les publications : les stories, les stats et le post sont joues depuis le
-    # 2026-11-30 (AssistiveTouch ecarte le temps du post). Le carrousel attend le releve
-    # de la selection multiple, le reel une video.
+    # 2026-11-30 (AssistiveTouch ecarte le temps du post), le carrousel depuis le
+    # 2026-12-01. Le reel attend une video.
     **{
         f"publier_{type_.value}": "T9"
         for type_ in TypePublication
@@ -44,6 +44,7 @@ NON_SUPPORTEES: dict[str, str] = {
             TypePublication.STORY_MODELE,
             TypePublication.STORY_LIFESTYLE,
             TypePublication.POST,
+            TypePublication.CARROUSEL,
         )
     },
 }

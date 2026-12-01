@@ -40,10 +40,12 @@ def affecter_compte(
     debut: date | None = None,
     remplacer: bool = False,
     niche: str | None = None,
+    modele: str | None = None,
 ) -> dict[str, Any]:
     """Place le compte sur un telephone ; son jour 0 est `debut`, aujourd'hui par defaut.
 
-    `niche` est une cle du vocabulaire des niches (`regles/niches.yaml`).
+    `niche` est une cle du vocabulaire des niches (`regles/niches.yaml`) ; `modele`, le
+    dossier du modele dans la bibliotheque de contenu (`INSTA_BIBLIOTHEQUE`).
 
     Raises:
         ErreurAffectation: champ impropre ou niche inconnue, compte ou pseudo deja
@@ -57,7 +59,7 @@ def affecter_compte(
                 f"niche inconnue : {niche!r} (connues : {', '.join(sorted(connues))})",
             )
     affectation = Affectation(
-        compte, telephone, pseudo, fuseau, debut or date.today(), niche or None
+        compte, telephone, pseudo, fuseau, debut or date.today(), niche or None, modele or None
     )
     return registre_affectations(contexte).affecter(affectation, remplacer).vers_dict()
 

@@ -42,6 +42,7 @@ DROITS: dict[str, Role] = {
     "GET /regles/historique": "lecture",
     "POST /regles/valider": "lecture",
     "GET /comptes": "lecture",
+    "GET /flotte/rapport": "lecture",
     "GET /comptes/{identifiant}": "lecture",
     "GET /affectations": "lecture",
     "GET /parametres": "lecture",

@@ -47,6 +47,7 @@ from insta_sender.scenario.placement_publications import PublicationAConsulter
 from insta_sender.scenario.schema import ReglesWarmup
 from insta_sender.simulation.moteur import CompteurQuotas, ConsultationEmise, Issue
 from insta_sender.simulation.parcours import (
+    ChaineContenu,
     JourneeEnCours,
     JourneeSimulee,
     SessionSimulee,
@@ -77,15 +78,18 @@ def ouvrir_journee(
     affectation: Affectation,
     jour: date,
     lexique: LexiqueNiches | None = None,
+    contenu: ChaineContenu | None = None,
 ) -> JourneeOuverte | None:
     """Prepare la journee du compte, ou la reprend si elle l'a deja ete.
 
     Rend None si le jour 0 du compte n'est pas encore venu, ou si la journee est
     deja close. Un compte que le depot ne connait pas part d'un etat neuf. Avec un
     `lexique` et une niche a l'affectation, les recherches tapent les termes de la
-    niche (2026-11-14).
+    niche (2026-11-14). Avec un `contenu`, une journee neuve reserve ses sources et
+    les note au journal, avant tout depot (2026-12-01) ; une journee reprise ne
+    reserve rien, ses medias se relisent dans le journal (`restaurer_medias`).
     """
-    ouverte = _ouvrir(regles, depot, journees, affectation, jour)
+    ouverte = _ouvrir(regles, depot, journees, affectation, jour, contenu)
     if ouverte is not None and lexique is not None and affectation.niche is not None:
         ouverte.en_cours.recherche = RechercheNiche(lexique, affectation.niche)
     return ouverte
@@ -97,6 +101,7 @@ def _ouvrir(
     journees: RegistreJournees,
     affectation: Affectation,
     jour: date,
+    contenu: ChaineContenu | None = None,
 ) -> JourneeOuverte | None:
     numero = affectation.numero_du_jour(jour)
     if numero < 0:
@@ -109,11 +114,22 @@ def _ouvrir(
 
     if journal is None:
         avant = vivant.vers_dict()
-        en_cours = preparer_journee(regles, vivant, numero, jour)
+        en_cours = preparer_journee(regles, vivant, numero, jour, contenu)
         sessions = en_cours.plan.sessions if en_cours.plan is not None else ()
         journal = JournalJournee.depuis_plan(
             compte, affectation.telephone, jour, numero, avant, sessions
         )
+        # Les sources reservees, notees avant tout depot : un arret les retrouve.
+        journal.medias = {
+            str(rang): {
+                "source": media.source.identifiant,
+                "fichiers": [str(f) for f in media.fichiers],
+                "references": [],
+                "retire": False,
+                "echec": None,
+            }
+            for rang, media in sorted(en_cours.medias.items())
+        }
         journees.enregistrer(journal)
         depot.enregistrer(vivant)
         return JourneeOuverte(vivant, en_cours, journal)
@@ -256,11 +272,16 @@ def clore_journee_notee(
     depot: DepotComptes,
     journees: RegistreJournees,
     ouverte: JourneeOuverte,
+    contenu: ChaineContenu | None = None,
 ) -> JourneeSimulee:
-    """Clot la journee : les sessions encore prevues sont manquees, l'etat enregistre."""
+    """Clot la journee : les sessions encore prevues sont manquees, l'etat enregistre.
+
+    Avec un `contenu`, les publications emises sont conclues au registre et les
+    sources des autres liberees (`simulation.parcours.clore_journee`).
+    """
     for session in ouverte.journal.a_statut(PREVUE):
         manquer_session(journees, ouverte, session.index, PAS_JOUEE)
-    journee = clore_journee(regles, ouverte.etat, ouverte.en_cours)
+    journee = clore_journee(regles, ouverte.etat, ouverte.en_cours, contenu)
     depot.enregistrer(ouverte.etat)
     ouverte.journal.close = True
     journees.enregistrer(ouverte.journal)

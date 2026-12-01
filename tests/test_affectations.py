@@ -65,6 +65,7 @@ def test_le_fichier_est_lisible_par_un_humain(registre: RegistreAffectations) ->
                 "fuseau": "Europe/Paris",
                 "debut": "2026-11-13",
                 "niche": None,
+                "modele": None,
             }
         ],
     }

@@ -80,6 +80,26 @@ class Parametres(BaseSettings):
         default=False,
         description="taper Share sur une note prete ; faux : la note est abandonnee",
     )
+    # La publication dans les vraies journees (2026-12-01) : la bibliotheque de contenu,
+    # et la permission de publier, que Baptiste donne ou non. A blanc, chaque
+    # publication va jusqu'au bouton qui publie, puis s'abandonne.
+    bibliotheque: Path | None = Field(
+        default=None,
+        description="dossier <modele>/<type>/<source>/ des medias a publier ; vide : rien",
+    )
+    publier: bool = Field(
+        default=False,
+        description="toucher Your story ou Share : publier pour de vrai",
+    )
+    plafond_agence: float | None = Field(
+        default=None,
+        description="credits de toute l'agence au-dela desquels aucune session ne part ;"
+        " vide : le forfait inclus du jour",
+    )
+    publication_a_blanc: bool = Field(
+        default=False,
+        description="jouer chaque publication jusqu'au bouton qui publie, sans le toucher",
+    )
     # API HTTP, ajoutee le 2026-11-09. Decision avec Baptiste : le site tourne en
     # local d'abord, sans HTTPS, mais l'adresse reste reglable ; en local, l'API
     # modifie aussi ces parametres ; a distance, il faudra un JWT.

@@ -8,7 +8,9 @@ l'executant reel joue en mode a blanc :
 
 - `publier_story_modele` : le « + », la galerie, la case la plus recente si c'est bien
   ce media, l'editeur, puis les croix jusqu'au fil ;
-- `publier_post` (`--genre post`) : le « + », POST, la case la plus recente verifiee,
+- `publier_carrousel` (`--genre carrousel`, plusieurs `--media`) : comme le post, les
+  medias choisis dans l'ordre en selection multiple ;
+- `publier_post` (`--genre post`) : le « + », POST, la case du media verifiee,
   AssistiveTouch ecarte, « Next », l'editeur, « Next », la legende (`--legende`), une
   musique suggeree (`--musique`), AssistiveTouch range, puis retour, croix, « Discard »
   et croix jusqu'au fil.
@@ -68,7 +70,13 @@ def analyser(argv: list[str] | None) -> argparse.Namespace:
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
     analyseur.add_argument("--appareil", required=True, help="public_id du telephone")
-    analyseur.add_argument("--media", type=Path, required=True, help="image a deposer")
+    analyseur.add_argument(
+        "--media",
+        type=Path,
+        nargs="+",
+        required=True,
+        help="image(s) a deposer, dans l'ordre du carrousel ; une seule pour story et post",
+    )
     analyseur.add_argument(
         "--dossier",
         type=Path,
@@ -81,7 +89,7 @@ def analyser(argv: list[str] | None) -> argparse.Namespace:
         help="un media deja livre de ce fichier : pas de nouvel envoi (un fichier identique "
         "renvoye apres un retrait ne se livre plus, 2026-11-30) ; retire a la fin",
     )
-    analyseur.add_argument("--genre", choices=("story", "post"), default="story")
+    analyseur.add_argument("--genre", choices=("story", "post", "carrousel"), default="story")
     analyseur.add_argument("--legende", default=None, help="legende du post, saisie puis OK")
     analyseur.add_argument(
         "--musique", action="store_true", help="ajouter au post la premiere musique suggeree"
@@ -104,7 +112,7 @@ def principal(argv: list[str] | None = None) -> int:
     dossier.mkdir(parents=True, exist_ok=True)
     journal: dict[str, Any] = {
         "debut": horodatage,
-        "media": str(arguments.media),
+        "media": [str(m) for m in arguments.media],
         "genre": arguments.genre,
     }
     plateforme = depuis_options(
@@ -112,7 +120,7 @@ def principal(argv: list[str] | None = None) -> int:
         url=parametres.aliremote_url,
         plafond_credits=arguments.plafond_credits,
     )
-    reference: str | None = None
+    references: list[str] = []
     avant: set[str] | None = None
     """Nos medias deja presents avant l'essai : tout autre present apres est le sien."""
     code = 1
@@ -127,21 +135,26 @@ def principal(argv: list[str] | None = None) -> int:
             return 3
         avant = {m.reference for m in appareil.lister_medias() if m.present}
         if arguments.reference:
-            reference = arguments.reference
-            avant.discard(reference)
+            references = [arguments.reference]
+            avant.discard(arguments.reference)
         else:
-            reference = appareil.envoyer_media(arguments.media).reference
-        journal["media_depose"] = reference
+            for media in arguments.media:
+                references.append(appareil.envoyer_media(media).reference)
+        journal["medias_deposes"] = references
         gardees = CapturesGardees(appareil, dossier)
         executant = ExecutantReel(
             gardees,  # type: ignore[arg-type]
             publication_a_blanc=True,
             musique_post=arguments.musique,
         )
-        executant.medias_publication = {0: arguments.media.read_bytes()}
+        executant.medias_publication = {0: tuple(m.read_bytes() for m in arguments.media)}
         if arguments.legende:
             executant.legendes_publication = {0: arguments.legende}
-        libelle = "publier_post" if arguments.genre == "post" else "publier_story_modele"
+        libelle = {
+            "story": "publier_story_modele",
+            "post": "publier_post",
+            "carrousel": "publier_carrousel",
+        }[arguments.genre]
         with session_appareil(appareil, ETIQUETTE):
             journal["ouverture"] = executant.ouvrir_instagram()
             try:
@@ -169,7 +182,7 @@ def principal(argv: list[str] | None = None) -> int:
             try:
                 telephone = plateforme.appareil(arguments.appareil)
                 nouveaux = {m.reference for m in telephone.lister_medias() if m.present}
-                for ref in sorted((nouveaux - avant) | ({reference} if reference else set())):
+                for ref in sorted((nouveaux - avant) | set(references)):
                     telephone.retirer_media(ref)
                 journal["medias_retires"] = sorted(nouveaux - avant)
             except Exception as erreur:

@@ -507,6 +507,7 @@ def test_affectations(client: TestClient) -> None:
         "fuseau": "Europe/Paris",
         "debut": "2026-11-13",
         "niche": None,
+        "modele": None,
     }
     deja = client.put("/affectations/c1", json=corps)
     assert deja.status_code == 409

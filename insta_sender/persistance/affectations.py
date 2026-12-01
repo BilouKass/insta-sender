@@ -13,6 +13,9 @@ jour 0. Le moteur, lui, ne connait que l'identifiant du compte.
 - `debut` est la date du jour 0 du protocole.
 - `niche` (depuis le 2026-11-14) est une cle de `regles/niches.yaml` : le vocabulaire
   de ses recherches ; None, il ne tape rien.
+- `modele` (depuis le 2026-12-01) est le dossier du modele dans la bibliotheque de
+  contenu (`INSTA_BIBLIOTHEQUE/<modele>/<type>/<source>/`) : ce que le compte publie ;
+  None, il ne publie rien.
 
 Un fichier JSON unique, ecrit par remplacement atomique : il change rarement, par la
 main d'un humain, et l'organisateur ne fait que le lire. Il vit a cote du depot,
@@ -61,6 +64,8 @@ class Affectation:
     niche: str | None = None
     """La niche du compte, une cle de `regles/niches.yaml` : le vocabulaire de ses
     recherches. None : le compte ne tape rien dans la recherche."""
+    modele: str | None = None
+    """Le modele du compte dans la bibliotheque de contenu ; None : il ne publie rien."""
 
     @property
     def zone(self) -> ZoneInfo:
@@ -80,6 +85,7 @@ class Affectation:
             "fuseau": self.fuseau,
             "debut": self.debut.isoformat(),
             "niche": self.niche,
+            "modele": self.modele,
         }
 
     @classmethod
@@ -93,6 +99,8 @@ class Affectation:
             debut=date.fromisoformat(str(donnees["debut"])),
             # Absente des affectations ecrites avant le 2026-11-14.
             niche=None if donnees.get("niche") is None else str(donnees["niche"]),
+            # Absent des affectations ecrites avant le 2026-12-01.
+            modele=None if donnees.get("modele") is None else str(donnees["modele"]),
         )
 
 
@@ -131,7 +139,19 @@ def valider(affectation: Affectation) -> Affectation:
             "affectation.invalide",
             f"niche impropre : {affectation.niche!r} (minuscules, chiffres, soulignes)",
         )
-    return replace(affectation, compte=compte, telephone=telephone, pseudo=pseudo, niche=niche)
+    modele = (affectation.modele or "").strip() or None
+    if modele is not None and (modele.startswith(".") or _INTERDITS_IDENTIFIANT & set(modele)):
+        raise ErreurAffectation(
+            "affectation.invalide", f"modele impropre : {affectation.modele!r}"
+        )
+    return replace(
+        affectation,
+        compte=compte,
+        telephone=telephone,
+        pseudo=pseudo,
+        niche=niche,
+        modele=modele,
+    )
 
 
 class RegistreAffectations:

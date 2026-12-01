@@ -50,7 +50,7 @@ TRANSITIONS: dict[str, list[tuple[Zone, str]]] = {
         (POST.cible_mode_post, "p_selecteur"),
     ],
     "selecteur": [
-        (CREATION.cible_recente, "selecteur>editeur"),
+        *((cible, "selecteur>editeur") for cible in CREATION.cibles_selecteur),
         (CREATION.cible_fermer_selecteur, "camera"),
     ],
     "editeur": [
@@ -75,16 +75,16 @@ TRANSITIONS: dict[str, list[tuple[Zone, str]]] = {
     "p_legende": [
         (POST.cible_champ_legende, "p_saisie"),
         (POST.cible_audio_suggere, "p_musique"),
-        (POST.cible_retour_legende, "p_editeur"),
+        (decalee(POST.cible_retour_legende, 40), "p_editeur"),
         (POST.cible_partager, "publie"),
     ],
-    "p_saisie": [(POST.cible_ok, "p_legende")],
+    "p_saisie": [(decalee(POST.cible_ok, 40), "p_legende")],
     "p_musique": [
         (POST.cible_fini_musique, "p_legende_musique"),
         (POST.cible_annuler_musique, "p_legende"),
     ],
     "p_legende_musique": [
-        (POST.cible_retour_legende, "p_editeur"),
+        (decalee(POST.cible_retour_legende, 40), "p_editeur"),
         (POST.cible_partager, "publie"),
     ],
     "p_abandon": [(POST.cible_abandonner, "p_transition")],
@@ -236,7 +236,7 @@ def _executant(telephone: TelephoneDuReleve, **options: bool) -> ExecutantReel:
         **options,
     )
     executant._surface = Ecran.FIL  # le releve n'a pas d'ecran des Reels
-    executant.medias_publication = {0: (RELEVE / "medias" / "neutre_a.jpg").read_bytes()}
+    executant.medias_publication = {0: ((RELEVE / "medias" / "neutre_a.jpg").read_bytes(),)}
     return executant
 
 
@@ -283,10 +283,10 @@ def test_permis_la_story_est_publiee_par_your_story_seulement() -> None:
 def test_un_autre_media_en_tete_de_galerie_n_est_jamais_choisi() -> None:
     telephone = TelephoneDuReleve()
     executant = _executant(telephone, publier=True)
-    executant.medias_publication = {0: (RELEVE / "13_profil_post_ouvert.jpg").read_bytes()}
+    executant.medias_publication = {0: ((RELEVE / "13_profil_post_ouvert.jpg").read_bytes(),)}
     resultat = executant.executer(STORY)
     assert resultat.issue is IssueAction.ECHOUEE
-    assert resultat.raison == "le media le plus recent n'est pas celui depose"
+    assert resultat.raison == "un media depose n'est pas dans la galerie"
     assert not telephone.publie and telephone.ecran == "fil"
 
 
@@ -328,7 +328,7 @@ CAPTURE_POST = RELEVE / "medias" / "capture_post_1.jpg"
 
 def _executant_post(telephone: TelephoneDuReleve, **options: bool) -> ExecutantReel:
     executant = _executant(telephone, **options)
-    executant.medias_publication = {0: CAPTURE_POST.read_bytes()}
+    executant.medias_publication = {0: (CAPTURE_POST.read_bytes(),)}
     executant.legendes_publication = {0: "Bonjour"}
     return executant
 
@@ -388,9 +388,10 @@ def test_la_musique_suggeree_s_ajoute_si_on_la_veut() -> None:
 def test_un_autre_media_en_tete_de_new_post_n_est_jamais_choisi() -> None:
     telephone = TelephoneDuReleve(releve_post=True)
     executant = _executant_post(telephone, publier=True)
-    executant.medias_publication = {0: (RELEVE / "medias" / "neutre_a.jpg").read_bytes()}
+    # Une image absente de la galerie releve (les copies de neutre_a, elles, y sont).
+    executant.medias_publication = {0: ((RELEVE / "medias" / "carrousel_b.jpg").read_bytes(),)}
     resultat = executant.executer(POST_DEMANDE)
-    assert resultat.raison == "le media le plus recent n'est pas celui depose"
+    assert resultat.raison == "un media depose n'est pas dans la galerie"
     assert telephone.ecran == "fil" and not telephone.publie
     assert _rang(telephone, Balayage) == []  # le bouton n'a pas bouge
 
@@ -440,3 +441,20 @@ def test_un_bouton_qui_ne_se_range_pas_arrete_la_session() -> None:
     with pytest.raises(AssistiveBloque, match="pas range"):
         _executant_post(telephone, publier=True).executer(POST_DEMANDE)
     assert not telephone.publie
+
+
+def test_le_media_de_la_story_se_trouve_aussi_plus_loin_dans_la_galerie() -> None:
+    # 2026-12-01 : les medias du jour sont deposes ensemble le matin ; celui d'une
+    # story n'est pas forcement le plus recent. Ici, la photo de la quatrieme case.
+    zone = CREATION.cases_selecteur[3]
+    cadre = (zone.x0, zone.y0, zone.x1, zone.y1)
+    image = Image.open(RELEVE / "04_story_galerie.jpg").crop(cadre)
+    tampon = io.BytesIO()
+    image.save(tampon, format="JPEG", quality=95)
+    telephone = TelephoneDuReleve()
+    executant = _executant(telephone, publication_a_blanc=True)
+    executant.medias_publication = {0: (tampon.getvalue(),)}
+    resultat = executant.executer(STORY)
+    assert resultat.raison == PUBLICATION_A_BLANC
+    cible = CREATION.cibles_selecteur[3]
+    assert any(isinstance(p, Tap) and cible.contient(p.x, p.y) for p in telephone.primitives)

@@ -63,6 +63,19 @@ class ModeleCout:
         ) * appareils + self.inclus_par_agence.get(compteur, 0.0)
 
 
+@dataclass(frozen=True)
+class ConsommationAgence:
+    """Les credits de toute l'agence aujourd'hui, et le forfait inclus (2026-12-01).
+
+    Chez ALI : `agency_credits_used` (toutes les cles, les assistantes comprises) et
+    `included_credits` (6 000 par telephone et 2 500 pour l'agence) de `GET /usage`.
+    """
+
+    utilises: float
+    inclus: float
+    remise_a_zero: str | None = None
+
+
 @dataclass
 class Consommation:
     """Les compteurs consommes depuis la derniere remise a zero."""

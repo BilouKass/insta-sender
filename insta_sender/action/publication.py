@@ -1,26 +1,31 @@
-"""Publier une story ou un post, et consulter son profil, sur un vrai telephone.
+"""Publier une story, un post ou un carrousel, et consulter son profil, sur un telephone.
 
 Chantier B du 2026-11-30, sur le releve de `perception/ecran_creation.py`. Un melange
 (`PublicationMixin`) que `ExecutantReel` herite : il emploie ses gestes verifies
 (`_geste`), ses captures et sa main.
 
 - `publier_story_modele`, `publier_story_lifestyle` : depuis le fil, le « + », la
-  vignette de la galerie, la case la plus recente, si elle ressemble bien au media
-  depose pour ce rang (`medias_publication`), puis l'editeur. **Publier n'est permis
+  vignette de la galerie, la case du media depose pour ce rang (`medias_publication`),
+  cherchee parmi les cinq plus recentes (2026-12-01 : les medias du jour sont deposes
+  ensemble le matin), puis l'editeur. **Publier n'est permis
   que si `publier` est vrai** : « Your story » est alors touche, et l'action est faite
   si le fil revient. Sinon rien ne s'ouvre (`PUBLICATION_DESACTIVEE`, un choix), sauf a
   l'essai (`publication_a_blanc`) : le parcours va jusqu'a l'editeur, puis les croix
   ramenent au fil, sans rien publier (`PUBLICATION_A_BLANC`, un choix aussi).
-- `publier_post` : depuis le fil, le « + » (la camera repasse en POST), « New post »
-  dont la case la plus recente doit etre le media depose (`perception/ecran_post.py`).
+- `publier_post` : depuis le fil, le « + » (la camera repasse en POST), « New post »,
+  ou le media depose est cherche parmi les sept cases les plus recentes et choisi s'il
+  ne l'est pas (`perception/ecran_post.py`).
   Son « Next » est sous le bouton AssistiveTouch du 1953 : le bouton est glisse au
   milieu du bord droit (permis par Baptiste le 2026-11-30), sa zone interdite le suit,
   puis il est range dans son coin avant de publier ou de sortir, quoi qu'il arrive.
   Ensuite l'editeur, « Next », la legende (`legendes_publication`, saisie puis « OK »),
   une musique suggeree si `musique_post`, et « Share » si la publication est permise.
   A l'essai : retour, croix, « Discard » (jamais « Save draft »), croix, le fil.
-- `publier_carrousel`, `publier_reel` : non supportes (pas de releve de la selection
-  multiple ; pas de video pour le reel).
+- `publier_carrousel` : le meme parcours, ses medias choisis dans l'ordre en selection
+  multiple (« Select »), chacun verifie a sa pastille ; « Cancel » avant de sortir.
+  Releve du 2026-12-01. Les fenetres de premiere fois (« Share more », « Find your
+  vibe ») se ferment par « OK ».
+- `publier_reel` : non supporte (pas de video, pas de releve).
 - `consulter_stats` : l'onglet du profil, la duree prevue, puis retour au fil. Les
   chiffres, eux, se lisent par l'API d'ALI (`insta stats`), pas a l'ecran.
 
@@ -42,17 +47,15 @@ from insta_sender.action.executant import DemandeAction, IssueAction, SessionInt
 from insta_sender.perception import assistive
 from insta_sender.perception.ecran_creation import (
     EcranCreation,
-    ecart_vignettes,
+    case_du_media_story,
     lire_ecran_creation,
-    vignette_du_fichier,
 )
 from insta_sender.perception.ecran_post import (
-    RESSEMBLANCE_MIN,
     EcranPost,
+    case_du_media,
     decalee,
-    grille_du_fichier,
+    est_voilee,
     lire_ecran_post,
-    ressemblance,
 )
 from insta_sender.perception.ecran_reels import Zone
 from insta_sender.perception.ecrans import Ecran, PileEcrans
@@ -90,7 +93,7 @@ ATTENTES_TRANSITION = 2
 captures (essai du 2026-11-30)."""
 
 LIBELLES_STORY = frozenset({"publier_story_modele", "publier_story_lifestyle"})
-LIBELLES_NON_JOUES = frozenset({"publier_carrousel", "publier_reel"})
+LIBELLES_NON_JOUES = frozenset({"publier_reel"})
 
 _journal = structlog.get_logger(sous_systeme="action.publication")
 
@@ -113,7 +116,7 @@ class PublicationMixin:
     _publier: bool
     _publication_a_blanc: bool
     _musique_post: bool
-    medias_publication: dict[int, bytes]
+    medias_publication: dict[int, tuple[bytes, ...]]
     legendes_publication: dict[int, str]
     _coin_assistive: CatalogueReels
     """Le catalogue des Reels, bouton AssistiveTouch dans son coin, pendant qu'il est ecarte."""
@@ -153,6 +156,7 @@ class PublicationMixin:
         """Les actions a ajouter a la table de l'executant."""
         actions: dict[str, object] = dict.fromkeys(LIBELLES_STORY, self._publier_story)
         actions["publier_post"] = self._publier_post
+        actions["publier_carrousel"] = self._publier_carrousel
         actions["consulter_stats"] = self._consulter_stats
         return actions
 
@@ -177,9 +181,10 @@ class PublicationMixin:
         if not (self._publier or self._publication_a_blanc):
             return IssueAction.ECHOUEE, PUBLICATION_DESACTIVEE
         rang = rang_du_detail(demande.detail)
-        attendu = self.medias_publication.get(rang) if rang is not None else None
-        if attendu is None:
+        fichiers = self.medias_publication.get(rang, ()) if rang is not None else ()
+        if not fichiers:
             return IssueAction.ECHOUEE, "aucun media depose pour cette publication"
+        attendu = fichiers[0]
         debut = self._horloge()
         surface = self._surface
         if not self._sur_le_fil(self._capturer()):
@@ -220,14 +225,12 @@ class PublicationMixin:
             self._quitter_la_creation()
             return issue, raison
         selecteur = self._creation_lue(self._capturer())
-        vignette = vignette_du_fichier(attendu, cat.case_recente)
-        if selecteur.vignette_recente is None or (
-            ecart_vignettes(vignette, selecteur.vignette_recente) > ECART_MEDIA_MAX
-        ):
+        rang_case = case_du_media_story(selecteur, attendu, ECART_MEDIA_MAX, cat)
+        if rang_case is None:
             self._quitter_la_creation()
-            return IssueAction.ECHOUEE, "le media le plus recent n'est pas celui depose"
+            return IssueAction.ECHOUEE, "un media depose n'est pas dans la galerie"
         issue, raison = self._geste(
-            self._tap_dans(cat.cible_recente),
+            self._tap_dans(cat.cibles_selecteur[rang_case]),
             lambda capture: self._creation_lue(capture).est_editeur_story,
             "l'editeur de la story ne s'ouvre pas",
             relire=True,
@@ -298,13 +301,27 @@ class PublicationMixin:
     # -- le post -------------------------------------------------------------
 
     def _publier_post(self, demande: DemandeAction) -> tuple[IssueAction, str]:
-        """Le parcours d'un post ; voir la docstring du module."""
+        """Un post : un media."""
+        return self._publier_depuis_new_post(demande, carrousel=False)
+
+    def _publier_carrousel(self, demande: DemandeAction) -> tuple[IssueAction, str]:
+        """Un carrousel : plusieurs medias, choisis dans l'ordre en selection multiple."""
+        return self._publier_depuis_new_post(demande, carrousel=True)
+
+    def _publier_depuis_new_post(
+        self, demande: DemandeAction, *, carrousel: bool
+    ) -> tuple[IssueAction, str]:
+        """Le parcours d'un post ou d'un carrousel ; voir la docstring du module."""
         if not (self._publier or self._publication_a_blanc):
             return IssueAction.ECHOUEE, PUBLICATION_DESACTIVEE
         rang = rang_du_detail(demande.detail)
-        attendu = self.medias_publication.get(rang) if rang is not None else None
-        if attendu is None:
+        medias = self.medias_publication.get(rang, ()) if rang is not None else ()
+        if not medias:
             return IssueAction.ECHOUEE, "aucun media depose pour cette publication"
+        if carrousel and len(medias) < 2:
+            return IssueAction.ECHOUEE, "un carrousel demande au moins deux medias"
+        if not carrousel:
+            medias = medias[:1]
         legende = self.legendes_publication.get(rang) if rang is not None else None
         debut = self._horloge()
         surface = self._surface
@@ -312,7 +329,9 @@ class PublicationMixin:
             issue, raison = self._aller_onglet_fil(demande)
             if issue is IssueAction.ECHOUEE:
                 return issue, raison
-        issue, raison = self._ouvrir_new_post(attendu)
+        issue, raison = self._ouvrir_new_post()
+        if issue is not IssueAction.ECHOUEE:
+            issue, raison = self._choisir_medias(medias)
         if issue is IssueAction.ECHOUEE:
             self._quitter_le_post()
             return issue, raison
@@ -357,8 +376,8 @@ class PublicationMixin:
         self._attendre_le_reste(demande, debut)
         return issue, raison
 
-    def _ouvrir_new_post(self, attendu: bytes) -> tuple[IssueAction, str]:
-        """Le « + », POST si la camera s'ouvre, puis la case la plus recente verifiee."""
+    def _ouvrir_new_post(self) -> tuple[IssueAction, str]:
+        """Le « + », puis POST si la camera s'ouvre : « New post »."""
         cat = self._post
         issue, raison = self._geste(
             self._tap_dans(self._creation.cible_creer),
@@ -379,14 +398,94 @@ class PublicationMixin:
                 relire=True,
                 zones=[_cadre(z) for z in cat.interdits_camera],
             )
+        return issue, raison
+
+    def _choisir_medias(self, medias: Sequence[bytes]) -> tuple[IssueAction, str]:
+        """Choisit les medias dans « New post », dans l'ordre, chacun verifie a l'image.
+
+        Chaque media est cherche parmi les cases les plus recentes, par correlation :
+        l'ordre de la galerie n'est pas suppose. Le premier est choisi en selection
+        simple (la case se voile) ; s'il y en a d'autres, « Select » passe en selection
+        multiple, qui reprend le premier sous la pastille 1, puis chaque suivant est
+        touche et doit prendre sa pastille. Releve du 2026-12-01 (captures 62 a 74).
+        """
+        cat = self._post
+        interdits = [_cadre(z) for z in cat.interdits_selecteur]
+        ecran = self._post_lu(self._capturer())
+        if ecran.multiple:
+            # Laisse ainsi par une session d'avant : on repart en selection simple.
+            issue, raison = self._geste(
+                self._tap_dans(cat.cible_select),
+                lambda capture: not self._post_lu(capture).multiple,
+                "la selection multiple ne se referme pas",
+                relire=True,
+                zones=interdits,
+            )
             if issue is IssueAction.ECHOUEE:
                 return issue, raison
-        selecteur = self._post_lu(self._capturer())
-        if selecteur.grille_recente is None or (
-            ressemblance(grille_du_fichier(attendu, cat.case_recente), selecteur.grille_recente)
-            < RESSEMBLANCE_MIN
-        ):
-            return IssueAction.ECHOUEE, "le media le plus recent n'est pas celui depose"
+            ecran = self._post_lu(self._capturer())
+        premier = case_du_media(ecran, medias[0], cat)
+        if premier is None:
+            return IssueAction.ECHOUEE, "un media depose n'est pas dans la galerie"
+        if not est_voilee(ecran, premier, medias[0], cat):
+            issue, raison = self._geste(
+                self._tap_dans(cat.cases[premier].cible),
+                lambda capture: est_voilee(self._post_lu(capture), premier, medias[0], cat),
+                "le media ne se choisit pas",
+                relire=True,
+                zones=interdits,
+            )
+            if issue is IssueAction.ECHOUEE:
+                return issue, raison
+        if len(medias) == 1:
+            return IssueAction.FAITE, ""
+        issue, raison = self._passer_en_selection_multiple(premier)
+        if issue is IssueAction.ECHOUEE:
+            return issue, raison
+        choisies = [premier]
+        for media in medias[1:]:
+            ecran = self._post_lu(self._capturer())
+            rang = case_du_media(ecran, media, cat, exclues=frozenset(choisies))
+            if rang is None:
+                return IssueAction.ECHOUEE, "un media depose n'est pas dans la galerie"
+            attendues = len(choisies) + 1
+            issue, raison = self._geste(
+                self._tap_dans(cat.cases[rang].cible),
+                lambda capture, rang=rang, attendues=attendues: _pastilles_ok(
+                    self._post_lu(capture), rang, attendues
+                ),
+                "le media ne prend pas sa pastille",
+                relire=True,
+                zones=interdits,
+            )
+            if issue is IssueAction.ECHOUEE:
+                return issue, raison
+            choisies.append(rang)
+        return IssueAction.FAITE, ""
+
+    def _passer_en_selection_multiple(self, premier: int) -> tuple[IssueAction, str]:
+        """« Select », et la fenetre « Share more » de la premiere fois s'il le faut."""
+        cat = self._post
+        issue, raison = self._geste(
+            self._tap_dans(cat.cible_select),
+            lambda capture: (ecran := self._post_lu(capture)).multiple or ecran.est_dialogue_ok,
+            "la selection multiple ne s'ouvre pas",
+            relire=True,
+            zones=[_cadre(z) for z in cat.interdits_selecteur],
+        )
+        if issue is IssueAction.ECHOUEE:
+            return issue, raison
+        if self._post_lu(self._capturer()).est_dialogue_ok:
+            issue, raison = self._geste(
+                self._tap_dans(cat.cible_ok_dialogue),
+                lambda capture: self._post_lu(capture).multiple,
+                "la fenetre « Share more » ne se ferme pas",
+                relire=True,
+            )
+            if issue is IssueAction.ECHOUEE:
+                return issue, raison
+        if not _pastilles_ok(self._post_lu(self._capturer()), premier, 1):
+            return IssueAction.ECHOUEE, "le premier media n'a pas la pastille 1"
         return IssueAction.FAITE, ""
 
     def _jusqu_a_la_legende(self, legende: str | None) -> tuple[IssueAction, str]:
@@ -402,6 +501,18 @@ class PublicationMixin:
         )
         if issue is IssueAction.ECHOUEE:
             return issue, raison
+        if self._post_lu(self._capturer()).est_dialogue_ok:
+            # « Find your vibe », par-dessus l'editeur la premiere fois (2026-12-01).
+            issue, raison = self._geste(
+                self._tap_dans(cat.cible_ok_dialogue),
+                lambda capture: (
+                    (ecran := self._post_lu(capture)).est_editeur and not ecran.est_dialogue_ok
+                ),
+                "la fenetre de l'editeur ne se ferme pas",
+                relire=True,
+            )
+            if issue is IssueAction.ECHOUEE:
+                return issue, raison
         issue, raison = self._geste(
             self._tap_dans(cat.cible_suivant_editeur),
             lambda capture: self._post_lu(capture).est_legende,
@@ -428,8 +539,9 @@ class PublicationMixin:
             )
             if issue is IssueAction.ECHOUEE:
                 return issue, raison
+            saisie = self._post_lu(self._capturer())
             issue, raison = self._geste(
-                self._tap_dans(cat.cible_ok),
+                self._tap_dans(decalee(cat.cible_ok, saisie.decalage_saisie or 0)),
                 lambda capture: self._post_lu(capture).est_legende,
                 "la legende ne se valide pas",
                 relire=True,
@@ -474,14 +586,23 @@ class PublicationMixin:
             if post.est_selecteur:
                 if jusqu_au_selecteur:
                     return
-                cible = decalee(cat.cible_fermer_selecteur, post.decalage or 0)
+                # En selection multiple, « Cancel » d'abord : la prochaine creation
+                # repart en selection simple.
+                cible = (
+                    cat.cible_select
+                    if post.multiple
+                    else decalee(cat.cible_fermer_selecteur, post.decalage or 0)
+                )
                 zones = cat.interdits_selecteur
             elif post.est_saisie:
-                cible = cat.cible_ok
+                cible = decalee(cat.cible_ok, post.decalage_saisie or 0)
             elif post.est_feuille_musique:
                 cible = cat.cible_annuler_musique
+            elif post.est_dialogue_ok:
+                cible = cat.cible_ok_dialogue
             elif post.est_legende:
-                cible, zones = cat.cible_retour_legende, cat.interdits_legende
+                cible = decalee(cat.cible_retour_legende, post.decalage_legende or 0)
+                zones = cat.interdits_legende
             elif post.est_editeur:
                 cible = cat.cible_fermer_editeur
             elif post.est_abandon:
@@ -600,6 +721,16 @@ class PublicationMixin:
         if retour is IssueAction.ECHOUEE:
             raise SessionInterrompue(f"pas de retour du profil : {pourquoi}")
         return issue, raison
+
+
+def _pastilles_ok(ecran: EcranPost, rang: int, nombre: int) -> bool:
+    """En selection multiple, la case `rang` est choisie et `nombre` le sont en tout."""
+    return (
+        ecran.multiple
+        and rang < len(ecran.pastilles)
+        and ecran.pastilles[rang]
+        and sum(ecran.pastilles) == nombre
+    )
 
 
 def _cadre(zone: Zone) -> tuple[int, int, int, int]:

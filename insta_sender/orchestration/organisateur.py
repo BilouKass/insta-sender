@@ -26,11 +26,15 @@ from collections.abc import Iterator, Sequence
 from contextlib import AbstractContextManager, contextmanager
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
+from pathlib import Path
 from typing import Protocol
 
 from insta_sender.action.executant import Executant
 from insta_sender.comportement.aleatoire import Aleatoire, graine_session
 from insta_sender.configuration.journalisation import journal
+from insta_sender.contenu.publicateur import Publicateur
+from insta_sender.contenu.source import SourceContenu
+from insta_sender.orchestration.contenu import deposer_medias, restaurer_medias, retirer_medias
 from insta_sender.orchestration.journee import (
     JourneeOuverte,
     clore_journee_notee,
@@ -51,12 +55,15 @@ from insta_sender.persistance.journees import (
 from insta_sender.scenario.niches import LexiqueNiches
 from insta_sender.scenario.partage_telephone import LOI_DEBORDEMENT, ordonner_sur_telephone
 from insta_sender.scenario.schema import ReglesWarmup
+from insta_sender.simulation.parcours import ChaineContenu
+from insta_sender.transport.consommation import ConsommationAgence
 
 _journal = journal("orchestration.organisateur")
 
 TELEPHONE_OCCUPE = "telephone occupe par les autres comptes au-dela du creneau"
 HEURE_PASSEE = "heure passee : creneau et debordement depasses"
 PLAFOND_ATTEINT = "plafond de credits du jour atteint"
+PLAFOND_AGENCE_ATTEINT = "plafond de credits de l'agence atteint"
 TROP_D_ECHECS = "trop d'echecs de suite sur le telephone"
 
 
@@ -97,6 +104,18 @@ class Poste(Protocol):
         """Les credits deja depenses aujourd'hui, ou None si la plateforme ne le dit pas."""
         ...
 
+    def credits_agence(self) -> ConsommationAgence | None:
+        """Les credits de toute l'agence aujourd'hui et son forfait ; None : inconnus."""
+        ...
+
+    def deposer_media(self, chemin: Path) -> str:
+        """Depose un fichier dans la galerie et attend sa livraison ; rend sa reference."""
+        ...
+
+    def retirer_media(self, reference: str) -> None:
+        """Retire de la galerie un fichier que nous y avons depose."""
+        ...
+
 
 @dataclass(frozen=True)
 class ReglagesOrganisateur:
@@ -104,6 +123,9 @@ class ReglagesOrganisateur:
 
     plafond_credits: float | None = None
     """Credits que le telephone peut depenser dans la journee ; None : pas de plafond."""
+    plafond_agence: float | None = None
+    """Credits que toute l'agence peut avoir depenses, la session comprise (2026-12-01) ;
+    None : le forfait inclus du jour, que l'organisateur ne fait jamais depasser."""
     credits_par_minute: float = 123.0
     """Cout estime d'une minute de session, mesure le 2026-11-11 : une session n'est
     lancee que si son estimation tient sous le plafond."""
@@ -113,6 +135,11 @@ class ReglagesOrganisateur:
     lexique: LexiqueNiches | None = None
     """Le vocabulaire des niches : les recherches d'un compte avec niche tapent ses
     termes ; None, elles ne tapent rien (2026-11-14)."""
+    source: SourceContenu | None = None
+    """La bibliotheque et son registre (2026-12-01) ; None, rien n'est publie. Un
+    compte sans modele a son affectation ne publie rien non plus."""
+    publicateur: Publicateur | None = None
+    """Ce qui conclut une publication a la cloture ; l'executant, lui, l'a faite."""
 
 
 @dataclass
@@ -168,6 +195,7 @@ class _Telephone:
     bilan: BilanTelephone
     affectations: dict[str, Affectation]
     ouvertes: dict[str, JourneeOuverte] = field(default_factory=dict)
+    contenus: dict[str, ChaineContenu] = field(default_factory=dict)
     fins_creneaux: dict[str, float] = field(default_factory=dict)
     echecs_de_suite: int = 0
 
@@ -213,9 +241,18 @@ def organiser_jour(
         fins_creneaux={c.nom: _en_minutes(c.fin) for c in regles.creneaux_horaires},
     )
     for affectation in affectations:
-        ouverte = ouvrir_journee(regles, depot, journees, affectation, jour, reglages.lexique)
-        if ouverte is not None:
-            t.ouvertes[affectation.compte] = ouverte
+        contenu = _contenu(reglages, affectation)
+        ouverte = ouvrir_journee(
+            regles, depot, journees, affectation, jour, reglages.lexique, contenu
+        )
+        if ouverte is None:
+            continue
+        t.ouvertes[affectation.compte] = ouverte
+        if contenu is not None:
+            t.contenus[affectation.compte] = contenu
+            if not ouverte.en_cours.medias and ouverte.journal.medias:
+                restaurer_medias(ouverte, contenu)
+            deposer_medias(journees, ouverte, poste, contenu)
     _placer_sur_telephone(t, jour)
 
     while True:
@@ -234,6 +271,13 @@ def organiser_jour(
                 for restante in ouverte.journal.a_statut(PREVUE):
                     t.manquer(c, restante, TROP_D_ECHECS)
     return t.bilan
+
+
+def _contenu(reglages: ReglagesOrganisateur, affectation: Affectation) -> ChaineContenu | None:
+    """La chaine de contenu du compte : bibliotheque et modele ; None s'il ne publie pas."""
+    if reglages.source is None or reglages.publicateur is None or affectation.modele is None:
+        return None
+    return ChaineContenu(affectation.modele, reglages.source, reglages.publicateur)
 
 
 def _placer_sur_telephone(t: _Telephone, jour: date) -> None:
@@ -311,6 +355,19 @@ def _jouer(t: _Telephone, compte: str, session: SessionDuJour) -> None:
         if depenses + estimation > plafond:
             t.manquer(compte, session, f"{PLAFOND_ATTEINT} ({depenses:.0f} + {estimation:.0f})")
             return
+    agence = t.poste.credits_agence()
+    if agence is not None:
+        plafond_agence = t.reglages.plafond_agence
+        if plafond_agence is None:
+            plafond_agence = agence.inclus
+        if agence.utilises + estimation > plafond_agence:
+            t.manquer(
+                compte,
+                session,
+                f"{PLAFOND_AGENCE_ATTEINT} ({agence.utilises:.0f} + {estimation:.0f}"
+                f" > {plafond_agence:.0f})",
+            )
+            return
     occupe = t.poste.occupe()
     if occupe is not None:
         t.manquer(compte, session, f"telephone indisponible : {occupe}")
@@ -345,7 +402,9 @@ def _jouer(t: _Telephone, compte: str, session: SessionDuJour) -> None:
 
 def _clore(t: _Telephone, compte: str) -> None:
     ouverte = t.ouvertes.pop(compte)
-    clore_journee_notee(t.regles, t.depot, t.journees, ouverte)
+    clore_journee_notee(t.regles, t.depot, t.journees, ouverte, t.contenus.get(compte))
+    if ouverte.journal.medias:
+        retirer_medias(t.journees, ouverte, t.poste)
     _journal.info("organisateur.journee_close", compte=compte, jour=str(t.bilan.jour))
 
 
@@ -390,6 +449,10 @@ class PosteSimule:
         self._credits_par_minute = credits_par_minute
         self.credits = 0.0
         self.comptes_prepares: list[str] = []
+        self.deposes: list[Path] = []
+        self.retires: list[str] = []
+        self.agence: ConsommationAgence | None = None
+        """Pour les tests : les credits de l'agence que le simule doit annoncer."""
 
     def occupe(self) -> str | None:
         """Toujours libre."""
@@ -410,3 +473,16 @@ class PosteSimule:
     def credits_du_jour(self) -> float | None:
         """Les credits estimes des sessions simulees."""
         return self.credits
+
+    def credits_agence(self) -> ConsommationAgence | None:
+        """Le simule ne connait pas l'agence."""
+        return self.agence
+
+    def deposer_media(self, chemin: Path) -> str:
+        """Un depot simule : note le fichier, rend une reference."""
+        self.deposes.append(chemin)
+        return f"simule-{len(self.deposes)}"
+
+    def retirer_media(self, reference: str) -> None:
+        """Un retrait simule : note la reference."""
+        self.retires.append(reference)

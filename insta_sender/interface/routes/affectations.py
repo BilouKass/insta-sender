@@ -18,7 +18,7 @@ routeur = APIRouter()
 
 
 class CorpsAffectation(Corps):
-    """Le telephone, le pseudo, le fuseau, le jour 0 et la niche d'un compte."""
+    """Le telephone, le pseudo, le fuseau, le jour 0, la niche et le modele d'un compte."""
 
     telephone: str
     pseudo: str
@@ -27,6 +27,8 @@ class CorpsAffectation(Corps):
     remplacer: bool = False
     niche: str | None = None
     """Une cle de `regles/niches.yaml` : le vocabulaire des recherches du compte."""
+    modele: str | None = None
+    """Le dossier du modele dans la bibliotheque de contenu : ce que le compte publie."""
 
 
 @routeur.get("/affectations")
@@ -49,6 +51,7 @@ def affecter_compte(services: ServicesApi, compte: str, corps: CorpsAffectation)
                 corps.debut,
                 corps.remplacer,
                 corps.niche,
+                corps.modele,
             )
         )
     )

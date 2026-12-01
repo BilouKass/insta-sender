@@ -48,6 +48,7 @@ from insta_sender.interface.operations.erreurs import (
     traduire_erreur,
     une_erreur,
 )
+from insta_sender.interface.operations.flotte import rapport_flotte
 from insta_sender.interface.operations.parametres import (
     PARAMETRES_AU_DEMARRAGE,
     LigneParametre,
@@ -113,6 +114,7 @@ __all__ = [
     "modifier_parametres",
     "modifier_regles",
     "ouvrir_depot",
+    "rapport_flotte",
     "remplacer_texte_regles",
     "restaurer_regles",
     "resumer_regles",

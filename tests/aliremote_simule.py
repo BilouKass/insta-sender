@@ -153,6 +153,8 @@ class ServeurAli:
     2026-11-30, ALI a rendu `failed` sur des envois qu'il revérifiait encore)."""
     statut_retrait: str = "removed"
     """Ou aboutit un retrait : `removed`, `removing` (bloque) ou `delivered` (non confirme)."""
+    credits_autres_cles: int = 0
+    """Les credits du jour depenses par l'agence hors de notre cle (les assistantes)."""
     comptes_instagram: list[dict[str, Any]] = field(default_factory=list)
     """Les comptes du suivi Instagram, au schema `InstagramAccount`."""
     posts_instagram: list[dict[str, Any]] = field(default_factory=list)
@@ -282,6 +284,8 @@ class ServeurAli:
             json={
                 "credits": {"used": 0, "budget": 35_000, "remaining": 35_000},
                 "included_credits": 6_000 * len(self.telephones) + 2_500,
+                "agency_credits_used": sum(self.credits(t) for t in self.telephones)
+                + self.credits_autres_cles,
                 "price": dict(self.prix),
                 "devices": self.depenses,
                 "resets_at": "2026-11-10T00:00:00Z",

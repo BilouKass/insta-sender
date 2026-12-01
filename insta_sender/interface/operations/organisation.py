@@ -24,17 +24,24 @@ import tempfile
 import time
 from collections.abc import Iterator
 from contextlib import contextmanager
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
 from insta_sender.action.reel import ExecutantReel
 from insta_sender.configuration.journalisation import journal
+from insta_sender.contenu.bibliotheque import ErreurBibliotheque, lire_bibliotheque
+from insta_sender.contenu.moulinette import MoulinetteMinimale
+from insta_sender.contenu.publicateur import PublicateurExecutant
+from insta_sender.contenu.registre import RegistreFichier
+from insta_sender.contenu.source import SourceBibliotheque
 from insta_sender.geste.configuration_humaine import ConfigGestesHumains, charger_config_gestes
 from insta_sender.interface.appareils import plateforme_depuis
 from insta_sender.interface.operations.affectations import registre_affectations
 from insta_sender.interface.operations.contexte import Contexte
 from insta_sender.interface.operations.erreurs import ErreurOperation
+from insta_sender.orchestration.contenu import medias_pour_executant
 from insta_sender.orchestration.journee import JourneeOuverte
 from insta_sender.orchestration.main import main_de_session
 from insta_sender.orchestration.organisateur import (
@@ -54,6 +61,7 @@ from insta_sender.scenario.niches import charger_niches
 from insta_sender.scenario.restriction import charger_regles_restreintes
 from insta_sender.scenario.schema import ReglesWarmup
 from insta_sender.transport.appareil import Appareil, session_appareil
+from insta_sender.transport.consommation import ConsommationAgence
 from insta_sender.transport.modeles import Controle
 
 _journal = journal("interface.organisation")
@@ -117,8 +125,14 @@ class PosteAppareil:
         config: ConfigGestesHumains,
         dossier_echecs: Path | None = None,
         partager_les_notes: bool = False,
+        publier: bool = False,
+        publication_a_blanc: bool = False,
     ) -> None:
         self._appareil = appareil
+        self._publier = publier
+        """Toucher « Your story » ou « Share » (INSTA_PUBLIER)."""
+        self._publication_a_blanc = publication_a_blanc
+        """Jouer chaque publication jusqu'au bouton qui publie, sans le toucher."""
         self._config = config
         self._partager_les_notes = partager_les_notes
         """Taper « Share » sur une note prete (INSTA_PARTAGER_LES_NOTES)."""
@@ -172,6 +186,12 @@ class PosteAppareil:
             main=main,
             dossier_echecs=dossier,
             partager_les_notes=self._partager_les_notes,
+            publier=self._publier,
+            publication_a_blanc=self._publication_a_blanc,
+        )
+        # Les medias deposes ce matin et leurs legendes, par rang (2026-12-01).
+        executant.medias_publication, executant.legendes_publication = medias_pour_executant(
+            ouverte
         )
         with session_appareil(self._appareil, ETIQUETTE):
             if not executant.ouvrir_instagram():
@@ -195,6 +215,25 @@ class PosteAppareil:
             return float(self._appareil.consommation().compteurs.get("credits", 0.0))
         except Exception:
             return None
+
+    def credits_agence(self) -> ConsommationAgence | None:
+        """Les credits de l'agence selon la plateforme ; None si elle ne les donne pas."""
+        lire = getattr(self._appareil, "consommation_agence", None)
+        if not callable(lire):
+            return None
+        try:
+            agence = lire()
+        except Exception:
+            return None
+        return agence if isinstance(agence, ConsommationAgence) else None
+
+    def deposer_media(self, chemin: Path) -> str:
+        """Depose le fichier dans la galerie et attend sa livraison (50 credits)."""
+        return self._appareil.envoyer_media(chemin).reference
+
+    def retirer_media(self, reference: str) -> None:
+        """Retire de la galerie un fichier que nous y avons depose."""
+        self._appareil.retirer_media(reference)
 
 
 def organiser(
@@ -234,6 +273,7 @@ def organiser(
     fichier_niches = contexte.parametres.fichier_niches
     reglages = ReglagesOrganisateur(
         plafond_credits=plafond_credits,
+        plafond_agence=contexte.parametres.plafond_agence,
         lexique=charger_niches(fichier_niches) if fichier_niches.exists() else None,
     )
     if a_blanc:
@@ -254,6 +294,30 @@ def organiser(
         HorlogeAcceleree(_depart(affectations[0], depuis)) if accelere else HorlogeReelle()
     )
     return _reel(contexte, regles, affectations, reglages, jours, horloge)
+
+
+def _chaine_de_contenu(contexte: Contexte, regles: ReglesWarmup) -> dict[str, Any]:
+    """La bibliotheque, son registre et la moulinette, si la journee peut publier.
+
+    Rien sans `INSTA_BIBLIOTHEQUE`, ni sans `INSTA_PUBLIER` ou l'essai a blanc : un
+    depot coute 50 credits, et l'executant refuserait d'ouvrir la creation.
+    """
+    parametres = contexte.parametres
+    if parametres.bibliotheque is None or regles.publication is None:
+        return {}
+    if not (parametres.publier or parametres.publication_a_blanc):
+        return {}
+    try:
+        bibliotheque = lire_bibliotheque(parametres.bibliotheque, regles.publication.types)
+    except (OSError, ErreurBibliotheque) as erreur:
+        raise ErreurOperation("argument", f"bibliotheque illisible : {erreur}") from erreur
+    source = SourceBibliotheque(
+        bibliotheque,
+        RegistreFichier(parametres.dossier_donnees / "registre_derivation.json"),
+        MoulinetteMinimale(parametres.dossier_donnees / "medias"),
+        regles.publication.sources,
+    )
+    return {"source": source, "publicateur": PublicateurExecutant()}
 
 
 def _depart(affectation: Affectation, depuis: str | None) -> datetime:
@@ -311,7 +375,12 @@ def _reel(
     jours: int,
     horloge: HorlogeReelle | HorlogeAcceleree,
 ) -> dict[str, Any]:
-    """Les journees sur le telephone, a l'heure reelle ; la plateforme rouverte chaque jour."""
+    """Les journees sur le telephone, a l'heure reelle ; la plateforme rouverte chaque jour.
+
+    La chaine de contenu n'est branchee qu'ici : a blanc, la journee simulee
+    « publierait » dans le vrai registre de derivation.
+    """
+    reglages = replace(reglages, **_chaine_de_contenu(contexte, regles))
     journees = RegistreJournees(contexte.parametres.dossier_journees)
     config = charger_config_gestes()
     parametres = contexte.parametres
@@ -337,6 +406,8 @@ def _reel(
                 config,
                 dossier_echecs=contexte.parametres.dossier_donnees / "echecs" / telephone,
                 partager_les_notes=contexte.parametres.partager_les_notes,
+                publier=contexte.parametres.publier,
+                publication_a_blanc=contexte.parametres.publication_a_blanc,
             )
             bilan = organiser_jour(
                 regles, contexte.depot, journees, affectations, poste, horloge, reglages

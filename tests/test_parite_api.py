@@ -61,6 +61,8 @@ CORRESPONDANCES: dict[str, str] = {
     "audit": "GET /audit",
     # Lance en fond par le serveur, sans fin (W4, 2026-11-15).
     "organiser": "POST /organisateur/{telephone}",
+    # Le rapport de flotte, 2026-12-01.
+    "flotte rapport": "GET /flotte/rapport",
 }
 """Chaque commande et la route qui fait la meme chose."""
 

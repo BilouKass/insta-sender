@@ -73,7 +73,7 @@ Toutes relatives à `https://api.aliremote.com/api/v1`, avec `Authorization: Bea
 | 12 | `POST /devices/{id}/media` | `AppareilAli.envoyer_media` | Réserver un envoi de fichier | 50 |
 | 13 | `POST /devices/{id}/media/{asset_id}/complete` | `AppareilAli.envoyer_media` | Après le dépôt du fichier | 1 |
 | 14 | `GET /devices/{id}/media/{asset_id}` | `AppareilAli.envoyer_media` | Attente de la livraison, toutes les 5 s | 1 par lecture |
-| 15 | `GET /usage` | `AppareilAli.consommation`, `PlateformeAli.modele_cout` | Crédits réels du jour, grille de prix | — (gratuit chez ALI) |
+| 15 | `GET /usage` | `AppareilAli.consommation`, `AppareilAli.consommation_agence`, `PlateformeAli.modele_cout` | Crédits réels du jour du téléphone et de toute l'agence (`agency_credits_used`, `included_credits`, 2026-12-01), grille de prix | — (gratuit chez ALI) |
 | 16 | `PUT <upload_url signée>` | `ClientAli.deposer` | Dépôt du fichier au stockage, **sans** la clé | — |
 | 17 | `DELETE /devices/{id}/media/{asset_id}` | `AppareilAli.retirer_media` | Retirer un média de la galerie, puis sonder `GET …/{asset_id}` jusqu'à `removed` (2026-11-30) | 1 + 1 par lecture |
 | 18 | `GET /devices/{id}/media?limit=60&cursor=…` | `AppareilAli.lister_medias` | Ce que nous avons déposé sur le téléphone, et où en est chaque livraison (2026-11-30) | 1 par page |

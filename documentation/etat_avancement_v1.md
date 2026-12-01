@@ -1,6 +1,7 @@
 # insta-sender : état d'avancement et reste à faire jusqu'à la V1
 
-Écrit le 2026-11-30 au soir, sur `main` au commit `df89b7c`. Sources : le code, `PASSATION.md`,
+Écrit le 2026-11-30 au soir, sur `main` au commit `df89b7c` ; mis à jour le 2026-12-01 (A1,
+B1, B5, D5, D8). Sources : le code, `PASSATION.md`,
 `documentation/roadmap.md`, `documentation/roadmap_technique.md`, `documentation/decisions.md`,
 et les essais du jour sur le téléphone 1953.
 
@@ -111,11 +112,11 @@ Les efforts sont des ordres de grandeur, en jours de travail.
 
 | # | Tâche | Qui | Bloqué par | Effort |
 |---|---|---|---|---|
-| B1 | **Le carrousel** : relever le mode « Select » de « New post », puis le coder (plusieurs médias reconnus dans l'ordre) | C+T | — | 2 |
+| B1 | ~~Le carrousel~~ **Fait le 2026-12-01** : relevé de « Select » (pastilles numérotées, fenêtres « Share more » et « Find your vibe »), médias reconnus parmi les sept cases récentes en couleur, choisis dans l'ordre ; deux essais à blanc réussis sur le 1953 sur cinq (chaque échec corrigé). Incident isolé : le centre de notifications d'iOS ouvert une fois, session arrêtée proprement | C+T | — | fait |
 | B2 | **Le reel** : relever le parcours REEL (vidéo, couverture, musique), le coder ; il faut une vidéo, neutre pour les essais | C+T | une vidéo de test (ffmpeg à installer, ou fournie) | 3 |
 | B3 | **L'épinglage à la une (J8)** : après la story, l'ajouter à une story à la une sous le titre fourni ; le moteur l'annonce déjà (« epinglee a la une »), l'exécutant l'ignore | C+T | les titres des stories à la une (client) | 2 |
 | B4 | **Les post-conditions de publication** : le post apparaît dans la grille, la story dans l'anneau, la une sous la bio ; aujourd'hui seul le retour au fil est vérifié | C+T | B8 (une vraie publication pour relever l'écran d'après) | 2 |
-| B5 | **La chaîne de contenu dans l'organisateur** : avant la session, réserver les sources du jour, passer chaque fichier dans la moulinette, le déposer sur le téléphone (média unique) ; pendant, `medias_publication` et `legendes_publication` par rang ; après, retirer de la galerie, marquer publié dans le registre ; paramètre `INSTA_PUBLIER` (faux par défaut) ; reprise après arrêt sans publier deux fois | C | B6 pour la vraie moulinette (un passe-plat suffit pour commencer) | 4 à 5 |
+| B5 | ~~La chaîne de contenu dans l'organisateur~~ **Écrite le 2026-12-01** : `INSTA_BIBLIOTHEQUE`, `INSTA_PUBLIER`, `INSTA_PUBLICATION_A_BLANC`, modèle à l'affectation (`--modele`) ; sources réservées et notées au journal le matin, déposées (moulinette minimale : octets uniques), données à l'exécutant avec leur légende, retirées le soir, conclues au registre ; reprise après arrêt sans rien redéposer ; la story cherche son média parmi cinq cases. Testée en simulation, pièces validées sur le 1953 ; **une vraie journée à blanc reste à jouer** (attend le VPS) | C | VPS pour la journée réelle | fait, à valider |
 | B6 | **La moulinette ffmpeg** : la librairie de Baptiste branchée derrière `Moulinette`, paramètres tirés par notre aléatoire | B puis C | la librairie de Baptiste | 1 à 2 après livraison |
 | B7 | **La bibliothèque du client** : les médias et légendes par modèle et par type, au format `<dossier>/<modele>/<type>/<source>/` | Cl | — | — |
 | B8 | **Première vraie publication** (une story, puis un post), sur accord explicite de Baptiste, puis vérification à l'écran et dans `insta stats` | B, C+T | accord | 1 |
@@ -139,10 +140,10 @@ Les efforts sont des ordres de grandeur, en jours de travail.
 | D2 | **Un ou plusieurs comptes par téléphone** (décision client). Si plusieurs : l'automatisation ALI `warmup_switch_account` (à créer, visible de l'agence, accord de Baptiste), `preparer_compte` à écrire, forfait partagé, jamais deux comptes du même téléphone en même temps | B, Cl, puis C+T | décision | 4 à 6 |
 | D3 | **Le parc** : combien d'iPhones (20 comptes = 7 à 10 téléphones à 2–3 comptes, ou 20), location chez ALI (49 $/mois chacun) | B, Cl | budget | — |
 | D4 | **Le superviseur de flotte** : un processus par téléphone, table de travaux, redémarrage, arrêt propre | C | D1 | 3 |
-| D5 | **Les budgets** : forfait du jour par téléphone, `max_active_devices` de la clé, plafond de dépense global avec coupure | C | — | 2 |
+| D5 | **Fait le 2026-12-01** pour le plafond : le forfait par téléphone existait ; s'ajoute le plafond de toute l'agence (`INSTA_PLAFOND_AGENCE`, par défaut le forfait inclus, lu dans `GET /usage`), vérifié avant chaque session. Reste `max_active_devices` de la clé | C | — | fait (sauf max_active_devices) |
 | D6 | **La décorrélation de flotte** : contraintes déjà déclarées dans les règles mais pas appliquées ; registre partagé des cibles d'abonnement (deux comptes frères ne suivent jamais la même personne) ; pas deux jumelles publiées le même jour | C | — | 3 |
 | D7 | **Incidents et quarantaine** : classification, compte perdu recyclé, état du compte lu avant chaque session | C+T | — | 2 à 3 |
-| D8 | **Le rapport du matin** : une commande (`insta flotte etat`) et sa page sur le site, tout au vert ou la liste de ce qui ne l'est pas, avec crédits, sessions jouées, publications et stats | C | — | 2 |
+| D8 | **Fait le 2026-12-01** : `insta flotte rapport [--jour] [--sans-reseau]` et `GET /flotte/rapport` : sessions faites et manquées (et pourquoi), minutes, publications, médias ratés ou restés sur le téléphone, captures d'échec, crédits du téléphone et de l'agence, abonnés et leur variation sur 24 h, alertes et résumé lisible. Reste la page du site (T1) | C | — | fait (page du site : T1) |
 | D9 | **La règle des 48 heures** entre deux créations sur un même téléphone, et la file d'approvisionnement en comptes chauds | C | A4 | 2 |
 | D10 | **Test d'acceptation du jalon D** : vingt comptes une journée sans dépassement de forfait ; un processus tué laisse un téléphone propre | C+T | tout ce qui précède | 1 semaine de calendrier |
 

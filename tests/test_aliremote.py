@@ -436,3 +436,14 @@ def test_un_echec_de_livraison_qui_dure_remonte_avec_la_reference(
     with pytest.raises(ErreurPlateforme, match="asset_simule") as erreur:
         _appareil(serveur).envoyer_media(fichier, intervalle_s=0, grace_echec_s=0)
     assert erreur.value.code_plateforme == "unconfirmed"
+
+
+def test_les_credits_de_l_agence_se_lisent_avec_ceux_des_autres_cles(
+    serveur: ServeurAli,
+) -> None:
+    serveur.credits_autres_cles = 4_000
+    appareil = _appareil(serveur)
+    appareil.capture()
+    agence = appareil.consommation_agence()
+    assert agence.inclus == 6_000 * len(serveur.telephones) + 2_500
+    assert agence.utilises == serveur.credits(IDENTIFIANT) + 4_000 > 4_000

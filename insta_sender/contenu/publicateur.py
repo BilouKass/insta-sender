@@ -58,3 +58,19 @@ class PublicateurSimule:
         """Retient la publication et la declare reussie."""
         self.publies.append((media, prevue))
         return ResultatPublication(IssuePublication.REUSSIE, preuve="simulee")
+
+
+@dataclass
+class PublicateurExecutant:
+    """Pour les vraies journees : l'executant reel a deja publie pendant la session.
+
+    A la cloture, une publication emise est une publication que l'executant a faite
+    (« Your story » ou « Share » touche, le fil revenu) ou dont l'effet est incertain ;
+    une publication ratee, jouee a blanc ou refusee n'est pas emise, et sa source est
+    liberee. Le publicateur ne fait donc que constater (2026-12-01). La verification
+    sur la grille ou l'anneau du profil reste a ecrire.
+    """
+
+    def publier(self, media: MediaPret, prevue: PublicationPrevue) -> ResultatPublication:
+        """Constate la publication faite par l'executant pendant la session."""
+        return ResultatPublication(IssuePublication.REUSSIE, preuve="executant reel")

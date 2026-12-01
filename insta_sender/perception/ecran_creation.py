@@ -89,6 +89,11 @@ class CatalogueCreation:
     """L'icone blanche de l'appareil photo : 0,77 relevee, 0,02 sur la camera."""
     case_recente: Zone
     cible_recente: Zone
+    cases_selecteur: tuple[Zone, ...]
+    """Les cinq medias les plus recents de « Add to story », du plus recent au plus
+    ancien : deux sur la premiere rangee apres l'appareil photo, trois sur la seconde
+    (releve du 2026-11-30, capture 04). Le premier est `case_recente`."""
+    cibles_selecteur: tuple[Zone, ...]
     cible_fermer_selecteur: Zone
 
     # L'editeur de story.
@@ -141,6 +146,20 @@ CATALOGUE_CREATION_750X1334 = CatalogueCreation(
     icone_camera=Zone(100, 690, 148, 730),
     case_recente=Zone(262, 500, 488, 918),
     cible_recente=Zone(310, 600, 440, 820),
+    cases_selecteur=(
+        Zone(262, 500, 488, 918),
+        Zone(512, 500, 740, 918),
+        Zone(10, 942, 236, 1324),
+        Zone(262, 942, 488, 1324),
+        Zone(512, 942, 740, 1324),
+    ),
+    cibles_selecteur=(
+        Zone(310, 600, 440, 820),
+        Zone(560, 600, 690, 820),
+        Zone(58, 1040, 188, 1220),
+        Zone(310, 1040, 440, 1220),
+        Zone(560, 1040, 690, 1220),
+    ),
     cible_fermer_selecteur=Zone(48, 88, 88, 128),
     fleche_publier=Zone(655, 1245, 710, 1295),
     pilule_story=Zone(30, 1235, 310, 1305),
@@ -172,6 +191,8 @@ class EcranCreation:
     """Un de ses propres posts, ouvert depuis son profil (« View insights »)."""
     vignette_recente: tuple[float, ...] | None
     """Le media le plus recent du selecteur en seize moyennes de gris, pour le reconnaitre."""
+    vignettes_cases: tuple[tuple[float, ...], ...] = ()
+    """Les cinq medias les plus recents du selecteur (`cases_selecteur`), de meme."""
 
     @property
     def dans_la_creation(self) -> bool:
@@ -208,7 +229,8 @@ def vignette_du_fichier(donnees: bytes, zone: Zone) -> tuple[float, ...]:
     """
     from PIL import Image
 
-    image = Image.open(io.BytesIO(donnees)).convert("L")
+    # Le gris est la moyenne des canaux, comme pour la capture (2026-12-01).
+    image = Image.open(io.BytesIO(donnees)).convert("RGB")
     largeur, hauteur = image.size
     cible = (zone.x1 - zone.x0) / (zone.y1 - zone.y0)
     if largeur / hauteur > cible:
@@ -218,7 +240,7 @@ def vignette_du_fichier(donnees: bytes, zone: Zone) -> tuple[float, ...]:
         garde = round(largeur / cible)
         image = image.crop((0, (hauteur - garde) // 2, largeur, (hauteur + garde) // 2))
     image = image.resize((zone.x1 - zone.x0, zone.y1 - zone.y0))
-    gris = np.asarray(image).astype(float)
+    gris = np.asarray(image).astype(float).mean(axis=2)
     return vignette_de(gris, Zone(0, 0, zone.x1 - zone.x0, zone.y1 - zone.y0))
 
 
@@ -302,4 +324,25 @@ def lire_ecran_creation(
         est_profil=est_profil and not est_cookies,
         est_post_propre=est_post_propre,
         vignette_recente=vignette_de(gris, catalogue.case_recente) if est_selecteur else None,
+        vignettes_cases=tuple(vignette_de(gris, z) for z in catalogue.cases_selecteur)
+        if est_selecteur
+        else (),
     )
+
+
+def case_du_media_story(
+    ecran: EcranCreation,
+    donnees: bytes,
+    ecart_max: float,
+    catalogue: CatalogueCreation = CATALOGUE_CREATION_750X1334,
+) -> int | None:
+    """La case du selecteur de story ou se trouve ce media ; None si aucune n'est assez
+    proche. Les cases n'y sont jamais voilees : l'ecart absolu des gris suffit."""
+    meilleure: tuple[float, int] | None = None
+    for rang, (zone, vue) in enumerate(
+        zip(catalogue.cases_selecteur, ecran.vignettes_cases, strict=False)
+    ):
+        ecart = ecart_vignettes(vignette_du_fichier(donnees, zone), vue)
+        if ecart <= ecart_max and (meilleure is None or ecart < meilleure[0]):
+            meilleure = (ecart, rang)
+    return None if meilleure is None else meilleure[1]

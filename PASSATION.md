@@ -496,13 +496,22 @@ mettre les médias sur le téléphone (ALI sait pousser des médias dans la gale
   - un tap à l'aveugle sur le profil, pendant le relevé, a abonné avacamroll7 à un compte
     (following 17 → 18) ; Baptiste a dit de le laisser. Depuis, chaque geste se décide sur une
     capture lue.
+- **Le 2026-12-01** (plan validé par Baptiste : carrousel, chaîne de contenu, budget, rapport) :
+  - **carrousel** : relevé de « Select » (captures 60 à 78), `publier_carrousel` ; médias
+    reconnus en couleur parmi les sept cases récentes (deux images de même dessin se
+    confondaient en gris), voile et pastilles vérifiés ; deux essais à blanc réussis sur
+    le 1953. Une fois, la croix de l'éditeur a ouvert le centre de notifications d'iOS
+    (capture 78) : session arrêtée, bouton rangé, Instagram fermé ; cause non établie ;
+  - **chaîne de contenu** (`orchestration/contenu.py`) : `INSTA_BIBLIOTHEQUE`,
+    `INSTA_PUBLIER`, `INSTA_PUBLICATION_A_BLANC`, modèle à l'affectation ; dépôt le matin
+    noté au journal, médias et légendes à l'exécutant, retrait le soir, reprise ;
+    `MoulinetteMinimale` en attendant la librairie ffmpeg. Une vraie journée à blanc
+    reste à jouer (sur le serveur) ;
+  - **plafond de l'agence** (`INSTA_PLAFOND_AGENCE`, forfait inclus par défaut) ;
+  - **rapport de flotte** : `insta flotte rapport`, `GET /flotte/rapport`.
 - **Reste** :
-  - le carrousel : relever la sélection multiple (« Select »), puis le coder ;
   - le reel : une vidéo (la moulinette, ou une vidéo neutre fabriquée par ffmpeg) ;
-  - B5 : brancher la chaîne de contenu dans les journées de l'organisateur. Il faut préparer
-    (réserver les sources, déposer les médias), jouer (`medias_publication` et
-    `legendes_publication` par rang), puis clore (retirer, marquer publié), avec un paramètre
-    `INSTA_PUBLIER` et la reprise après arrêt ;
+  - une vraie journée de la chaîne, à blanc, sur le serveur ;
   - B8 : première vraie publication, sur l'accord explicite de Baptiste ;
   - B9 : la moulinette ffmpeg ;
   - trois copies orphelines d'une image de test (neutre_b) dans la galerie du 1953, qu'ALI croit

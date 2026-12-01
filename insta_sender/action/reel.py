@@ -290,9 +290,10 @@ class ExecutantReel(PublicationMixin):
         self._publication_a_blanc = publication_a_blanc
         """Pour un essai : story et post se jouent jusqu'au bouton qui publie, puis
         s'abandonnent."""
-        self.medias_publication: dict[int, bytes] = {}
-        """Le premier fichier du media depose pour chaque rang de publication du jour,
-        pour reconnaitre la bonne case du selecteur ; rempli par l'appelant."""
+        self.medias_publication: dict[int, tuple[bytes, ...]] = {}
+        """Les fichiers deposes pour chaque rang de publication du jour, dans l'ordre (un
+        seul pour une story ou un post, plusieurs pour un carrousel), pour reconnaitre
+        les bonnes cases de la galerie ; rempli par l'appelant."""
         self.legendes_publication: dict[int, str] = {}
         """La legende de chaque rang de publication du jour, s'il en a une."""
         self._messages = messages

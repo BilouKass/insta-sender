@@ -694,6 +694,62 @@
         }
       }
     },
+    "/flotte/rapport": {
+      "get": {
+        "summary": "Rapport Flotte",
+        "description": "Sessions, publications, echecs, credits et abonnes d'une journee ; hier par defaut.",
+        "operationId": "rapport_flotte_flotte_rapport_get",
+        "parameters": [
+          {
+            "name": "jour",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Jour"
+            }
+          },
+          {
+            "name": "sans_reseau",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Sans Reseau"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/affectations": {
       "get": {
         "summary": "Lister Affectations",
@@ -1917,6 +1973,17 @@
               }
             ],
             "title": "Niche"
+          },
+          "modele": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Modele"
           }
         },
         "additionalProperties": false,
@@ -1926,7 +1993,7 @@
           "pseudo"
         ],
         "title": "CorpsAffectation",
-        "description": "Le telephone, le pseudo, le fuseau, le jour 0 et la niche d'un compte."
+        "description": "Le telephone, le pseudo, le fuseau, le jour 0, la niche et le modele d'un compte."
       },
       "CorpsCeremonie": {
         "properties": {

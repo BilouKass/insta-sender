@@ -31,7 +31,13 @@ from insta_sender.transport.aliremote.instagram import SuiviInstagram
 from insta_sender.transport.aliremote.live import CADENCE_LIVE_HZ, CanalLiveAli
 from insta_sender.transport.aliremote.traduction import accuse_depuis, vers_action
 from insta_sender.transport.capacites import CapacitesAppareil
-from insta_sender.transport.consommation import Consommation, Debit, ModeleCout, Poste
+from insta_sender.transport.consommation import (
+    Consommation,
+    ConsommationAgence,
+    Debit,
+    ModeleCout,
+    Poste,
+)
 from insta_sender.transport.erreurs import (
     AppareilSansReponse,
     ErreurPlateforme,
@@ -390,6 +396,16 @@ class AppareilAli:
             if isinstance(depense, dict)
         )
         return Consommation({"credits": credits}, usage.get("resets_at"))
+
+    def consommation_agence(self) -> ConsommationAgence:
+        """Les credits de toute l'agence aujourd'hui et son forfait inclus (`GET /usage`)."""
+        usage = self._client.lire("/usage")
+        utilises = usage.get("agency_credits_used")
+        if utilises is None:
+            utilises = (usage.get("credits") or {}).get("used", 0)
+        return ConsommationAgence(
+            float(utilises), float(usage.get("included_credits") or 0), usage.get("resets_at")
+        )
 
 
 class PlateformeAli:

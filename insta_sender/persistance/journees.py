@@ -155,6 +155,10 @@ class JournalJournee:
     """`EtatCompte.vers_dict` avant la preparation du jour."""
     sessions: list[SessionDuJour] = field(default_factory=list)
     close: bool = False
+    medias: dict[str, dict[str, Any]] = field(default_factory=dict)
+    """Les medias du jour, par rang de publication (2026-12-01) : `source`, `fichiers`,
+    `references` deposees sur le telephone, `retire` et `echec`. Ecrit avant chaque
+    depot : un arret laisse de quoi tout retirer."""
 
     @classmethod
     def depuis_plan(
@@ -229,6 +233,7 @@ class JournalJournee:
             "etat_avant": self.etat_avant,
             "sessions": [s.vers_dict() for s in self.sessions],
             "close": self.close,
+            "medias": self.medias,
         }
 
     @classmethod
@@ -242,6 +247,8 @@ class JournalJournee:
             etat_avant=dict(donnees["etat_avant"]),
             sessions=[SessionDuJour.depuis_dict(s) for s in donnees["sessions"]],
             close=bool(donnees.get("close", False)),
+            # Absents des journaux ecrits avant le 2026-12-01.
+            medias={str(r): dict(m) for r, m in (donnees.get("medias") or {}).items()},
         )
 
 

@@ -51,9 +51,57 @@ RESSEMBLANCE_MIN = 0.9
 sous le voile blanc de la selection, 0,36 au plus pour un autre media."""
 
 
+CONTRASTE_MIN = 5.0
+"""L'ecart-type de gris sous lequel une case n'est pas candidate : les images neutres
+grises de la galerie (4 environ) correlent a 0,86 avec n'importe quel degrade ; une
+photo voilee par la selection en garde encore 12 (releve du 2026-12-01)."""
+
+
 def decalee(zone: Zone, dy: int) -> Zone:
     """La zone descendue de `dy` pixels."""
     return Zone(zone.x0, zone.y0 + dy, zone.x1, zone.y1 + dy)
+
+
+@dataclass(frozen=True)
+class CaseGrille:
+    """Une case de la grille « Recents » de « New post »."""
+
+    complete: Zone
+    """La case entiere : le media y est rogne au centre, au carre."""
+    visible: Zone
+    """Ce qui s'en voit : la deuxieme rangee est coupee par la pilule des modes."""
+    pastille: Zone
+    """Le rond de selection multiple, en haut a droite : plein et numerote si choisie."""
+    cible: Zone
+    """Le coin bas-gauche, ou part le tap."""
+
+
+def _case(x0: int, y0: int, bas_visible: int | None = None) -> CaseGrille:
+    complete = Zone(x0, y0, x0 + 180, y0 + 178)
+    visible = Zone(x0, y0, x0 + 180, bas_visible or y0 + 178)
+    cx, cy = x0 + 146, y0 + 31
+    # Le tap part dans le coin bas-gauche : le point gris qu'ALI laisse a l'endroit du
+    # tap y tombe, hors de ce qui est compare (`mailles_hors_marques`).
+    return CaseGrille(
+        complete,
+        visible,
+        Zone(cx - 14, cy - 12, cx + 14, cy + 13),
+        Zone(x0 + 15, visible.y1 - 50, x0 + 55, visible.y1 - 15),
+    )
+
+
+CASES_750X1334 = (
+    _case(192, 976),
+    _case(380, 976),
+    _case(568, 976),
+    _case(4, 1162, 1235),
+    _case(192, 1162, 1235),
+    _case(380, 1162, 1235),
+    _case(568, 1162, 1235),
+)
+"""Les sept medias les plus recents, du plus recent au plus ancien (releve du
+2026-12-01, captures 62 a 74) : trois sur la premiere rangee apres l'appareil photo,
+quatre sur la deuxieme, vus jusqu'a la pilule des modes."""
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -81,8 +129,17 @@ class CataloguePost:
     icone_camera: Zone
     case_recente: Zone
     """Le media le plus recent, choisi d'office, dans la grille qui ne bouge pas."""
+    cases: tuple[CaseGrille, ...]
+    """Les medias les plus recents, dans l'ordre de la galerie."""
+    part_icone_grise: float = 0.6
+    """L'icone de l'appareil photo, blanche (0,91) ou grisee en selection multiple
+    (0,78) : part de pixels non sombres."""
     bouton_select: Zone
+    part_select_clair: float = 0.5
+    """« Select » sombre (0,10) ; « Cancel », blanc, en selection multiple (0,67 a 0,76)."""
     cible_select: Zone
+    part_pastille_pleine: float = 0.5
+    """Pastille choisie, blanche et numerotee : 0,72 a 0,83 ; rond vide : 0,24 a 0,29."""
     interdits_selecteur: tuple[Zone, ...]
     """LIVE dans la pilule des modes : un direct public."""
 
@@ -99,19 +156,22 @@ class CataloguePost:
     """« Share » : 0,98 releve ; 0,93 sur la fenetre des cookies, ecartee par le haut."""
     cible_partager: Zone
     """« Share » : la seule cible qui publie, touchee seulement si c'est permis."""
+    titre_legende: Zone
+    """« New post » sur la legende, en haut (y 45) ou 40 plus bas avec la barre d'etat."""
     cible_retour_legende: Zone
     cible_champ_legende: Zone
-    vignette_audio: Zone
+    pilule_audio: Zone
+    """La pilule grise de la premiere musique suggeree : 0,56 a 0,69 de gris clair
+    releves, 0 une fois une musique choisie (sa ligne est blanche)."""
     cible_audio_suggere: Zone
     interdits_legende: tuple[Zone, ...]
     """La rangee de « Share », sauf quand on publie expres."""
 
     # La saisie de la legende.
-    feuille_blanche: Zone
-    voile: Zone
+    haut_saisie: Zone
+    """L'en-tete clair de « Caption », au-dessus du titre (le selecteur l'a noir)."""
     ok: Zone
     cible_ok: Zone
-
     # La feuille de musique.
     annuler_musique: Zone
     fini_musique: Zone
@@ -126,6 +186,12 @@ class CataloguePost:
     interdits_abandon: tuple[Zone, ...]
     """« Save draft » : on ne garde jamais de brouillon."""
 
+    # Les fenetres de premiere fois : « Share more », « Find your vibe ».
+    carte_gauche: Zone
+    carte_droite: Zone
+    ok_dialogue: Zone
+    cible_ok_dialogue: Zone
+
 
 CATALOGUE_POST_750X1334 = CataloguePost(
     cible_mode_post=Zone(235, 1265, 280, 1290),
@@ -138,6 +204,7 @@ CATALOGUE_POST_750X1334 = CataloguePost(
     case_camera=Zone(5, 980, 180, 1150),
     icone_camera=Zone(70, 1045, 115, 1085),
     case_recente=Zone(192, 976, 372, 1154),
+    cases=CASES_750X1334,
     bouton_select=Zone(545, 890, 715, 945),
     cible_select=Zone(580, 900, 690, 935),
     interdits_selecteur=(Zone(640, 1250, 750, 1310),),
@@ -148,15 +215,15 @@ CATALOGUE_POST_750X1334 = CataloguePost(
     haut_blanc=Zone(100, 10, 650, 60),
     bouton_partager=Zone(60, 1235, 690, 1290),
     cible_partager=Zone(150, 1245, 600, 1285),
-    cible_retour_legende=Zone(39, 65, 79, 105),
+    titre_legende=Zone(320, 30, 430, 60),
+    cible_retour_legende=Zone(39, 25, 79, 65),
     cible_champ_legende=Zone(60, 675, 400, 705),
-    vignette_audio=Zone(25, 1062, 60, 1098),
+    pilule_audio=Zone(140, 1060, 380, 1100),
     cible_audio_suggere=Zone(80, 1065, 250, 1095),
     interdits_legende=(Zone(0, 1215, 750, 1334),),
-    feuille_blanche=Zone(0, 120, 750, 440),
-    voile=Zone(0, 470, 300, 640),
-    ok=Zone(645, 70, 705, 100),
-    cible_ok=Zone(650, 72, 700, 98),
+    haut_saisie=Zone(100, 5, 280, 25),
+    ok=Zone(645, 30, 705, 60),
+    cible_ok=Zone(650, 32, 700, 58),
     annuler_musique=Zone(30, 595, 140, 625),
     fini_musique=Zone(630, 595, 720, 625),
     bandeau_musique=Zone(0, 660, 750, 700),
@@ -166,6 +233,10 @@ CATALOGUE_POST_750X1334 = CataloguePost(
     fond_abandon=Zone(20, 960, 730, 980),
     cible_abandonner=Zone(300, 1000, 450, 1030),
     interdits_abandon=(Zone(0, 1080, 750, 1170),),
+    carte_gauche=Zone(110, 885, 300, 935),
+    carte_droite=Zone(450, 885, 640, 935),
+    ok_dialogue=Zone(340, 885, 410, 935),
+    cible_ok_dialogue=Zone(335, 898, 415, 922),
 )
 """Releve sur le telephone 1953 le 2026-11-30 : iPhone SE, Instagram sous iOS 26.1."""
 
@@ -190,6 +261,20 @@ class EcranPost:
     est_abandon: bool
     grille_recente: tuple[float, ...] | None
     """Le media le plus recent, en 8 x 8 moyennes de gris, sous le voile de la selection."""
+    multiple: bool = False
+    """« New post » en selection multiple (« Select » touche : le bouton dit « Cancel »)."""
+    grilles: tuple[tuple[float, ...], ...] = ()
+    """La partie visible de chaque case de `cases`, en 8 x 8 moyennes de gris."""
+    grilles_rvb: tuple[tuple[tuple[float, ...], ...], ...] = ()
+    """Les memes, canal par canal (rouge, vert, bleu), pour reconnaitre un media."""
+    pastilles: tuple[bool, ...] = ()
+    """En selection multiple, les cases choisies (pastille pleine et numerotee)."""
+    est_dialogue_ok: bool = False
+    """Une fenetre de premiere fois (« Share more », « Find your vibe »), fermee par OK."""
+    decalage_legende: int | None = None
+    """L'en-tete de la legende : 0 en haut, 40 avec la barre d'etat ; None ailleurs."""
+    decalage_saisie: int | None = None
+    """L'en-tete de « Caption », ou est « OK » : 0 (carrousel) ou 40 (post) ; None ailleurs."""
 
     @property
     def dans_la_creation(self) -> bool:
@@ -201,6 +286,7 @@ class EcranPost:
             or self.est_saisie
             or self.est_feuille_musique
             or self.est_abandon
+            or self.est_dialogue_ok
         )
 
 
@@ -241,7 +327,7 @@ def lire_ecran_post(
 
     grille = (
         part_sombre(catalogue.case_camera) >= 0.85
-        and part_claire(catalogue.icone_camera) >= 0.6
+        and float((tranche(catalogue.icone_camera) > 80).mean()) >= catalogue.part_icone_grise
     )
     decalage: int | None = None
     if grille:
@@ -262,11 +348,18 @@ def lire_ecran_post(
         part_bleue(catalogue.bouton_partager) >= catalogue.part_partager_bleu
         and part_claire(catalogue.haut_blanc) >= 0.9
     )
-    est_saisie = (
-        part_bleue(catalogue.ok) >= 0.15
-        and part_claire(catalogue.feuille_blanche) >= 0.95
-        and moyenne(catalogue.voile) < 120
-    )
+    # « Caption » : le titre sombre sur un en-tete clair, « OK » bleu a droite ; en haut
+    # pour un carrousel (page blanche), 40 plus bas pour un post (feuille sur un voile).
+    decalage_saisie: int | None = None
+    for dy in DECALAGES_EN_TETE:
+        if (
+            part_bleue(decalee(catalogue.ok, dy)) >= 0.15
+            and moyenne(decalee(catalogue.haut_saisie, dy)) > 200
+            and part_sombre(decalee(catalogue.titre_legende, dy)) >= 0.1
+        ):
+            decalage_saisie = dy
+            break
+    est_saisie = decalage_saisie is not None and not est_legende
     est_feuille_musique = (
         part_bleue(catalogue.fini_musique, 40) >= 0.25
         and part_bleue(catalogue.annuler_musique, 40) >= 0.25
@@ -275,17 +368,59 @@ def lire_ecran_post(
     est_abandon = (
         part_rouge(catalogue.abandonner) >= 0.1 and moyenne(catalogue.fond_abandon) < 60
     )
+    est_dialogue_ok = (
+        all(
+            moyenne(carte) > 150 and float(tranche(carte).std()) < 30
+            for carte in (catalogue.carte_gauche, catalogue.carte_droite)
+        )
+        and part_bleue(catalogue.ok_dialogue, 60) >= 0.1
+    )
+    decalage_legende: int | None = None
+    if est_legende:
+        for dy in DECALAGES_EN_TETE:
+            if part_sombre(decalee(catalogue.titre_legende, dy)) >= 0.1:
+                decalage_legende = dy
+                break
+    est_abandon = est_abandon and not est_selecteur
+    multiple = (
+        est_selecteur and part_claire(catalogue.bouton_select) >= catalogue.part_select_clair
+    )
     return EcranPost(
         est_selecteur=est_selecteur,
         decalage=decalage,
         suivant_visible=suivant_visible,
         est_editeur=est_editeur,
         est_legende=est_legende,
-        audio_propose=est_legende and part_claire(catalogue.vignette_audio) < 0.5,
+        audio_propose=est_legende
+        and float(
+            (
+                (tranche(catalogue.pilule_audio) > 225)
+                & (tranche(catalogue.pilule_audio) < 250)
+            ).mean()
+        )
+        >= 0.3,
         est_saisie=est_saisie,
         est_feuille_musique=est_feuille_musique,
         est_abandon=est_abandon,
         grille_recente=grille_de(gris, catalogue.case_recente) if est_selecteur else None,
+        multiple=multiple,
+        grilles=tuple(grille_de(gris, c.visible) for c in catalogue.cases)
+        if est_selecteur
+        else (),
+        grilles_rvb=tuple(
+            tuple(grille_de(rvb[..., canal], c.visible) for canal in range(3))
+            for c in catalogue.cases
+        )
+        if est_selecteur
+        else (),
+        pastilles=tuple(
+            part_claire(c.pastille) >= catalogue.part_pastille_pleine for c in catalogue.cases
+        )
+        if multiple
+        else (),
+        est_dialogue_ok=est_dialogue_ok and not est_selecteur,
+        decalage_legende=decalage_legende,
+        decalage_saisie=decalage_saisie if est_saisie else None,
     )
 
 
@@ -310,7 +445,7 @@ def grille_du_fichier(donnees: bytes, zone: Zone) -> tuple[float, ...]:
     """La grille qu'aurait un media dans `zone`, rogne au centre comme la galerie le fait."""
     from PIL import Image
 
-    image = Image.open(io.BytesIO(donnees)).convert("L")
+    image = Image.open(io.BytesIO(donnees)).convert("RGB")
     largeur, hauteur = image.size
     cible = (zone.x1 - zone.x0) / (zone.y1 - zone.y0)
     if largeur / hauteur > cible:
@@ -320,8 +455,161 @@ def grille_du_fichier(donnees: bytes, zone: Zone) -> tuple[float, ...]:
         garde = round(largeur / cible)
         image = image.crop((0, (hauteur - garde) // 2, largeur, (hauteur + garde) // 2))
     image = image.resize((zone.x1 - zone.x0, zone.y1 - zone.y0))
-    gris = np.asarray(image).astype(float)
+    gris = np.asarray(image).astype(float).mean(axis=2)
     return grille_de(gris, Zone(0, 0, zone.x1 - zone.x0, zone.y1 - zone.y0))
+
+
+def _image_dans_case(donnees: bytes, case: CaseGrille, mode: str) -> np.ndarray:
+    """Le media rogne au centre et mis a la taille de la case, comme la galerie le montre."""
+    from PIL import Image
+
+    complete = case.complete
+    image = Image.open(io.BytesIO(donnees)).convert(mode)
+    largeur, hauteur = image.size
+    cible = (complete.x1 - complete.x0) / (complete.y1 - complete.y0)
+    if largeur / hauteur > cible:
+        garde = round(hauteur * cible)
+        image = image.crop(((largeur - garde) // 2, 0, (largeur + garde) // 2, hauteur))
+    else:
+        garde = round(largeur / cible)
+        image = image.crop((0, (hauteur - garde) // 2, largeur, (hauteur + garde) // 2))
+    image = image.resize((complete.x1 - complete.x0, complete.y1 - complete.y0))
+    return np.asarray(image).astype(float)
+
+
+def _visible_relative(case: CaseGrille) -> Zone:
+    complete, visible = case.complete, case.visible
+    return Zone(
+        visible.x0 - complete.x0,
+        visible.y0 - complete.y0,
+        visible.x1 - complete.x0,
+        visible.y1 - complete.y0,
+    )
+
+
+def grille_du_fichier_dans(donnees: bytes, case: CaseGrille) -> tuple[float, ...]:
+    """La grille de gris qu'aurait un media dans la partie visible d'une case.
+
+    Le gris est la moyenne des trois canaux, comme pour la capture : la luminance de
+    PIL (surtout le vert) faussait la comparaison des medias aux couleurs saturees
+    (essai du 2026-12-01 : une case nette lue voilee).
+    """
+    rvb = _image_dans_case(donnees, case, "RGB")
+    return grille_de(rvb.mean(axis=2), _visible_relative(case))
+
+
+def grilles_rvb_du_fichier_dans(
+    donnees: bytes, case: CaseGrille
+) -> tuple[tuple[float, ...], ...]:
+    """Les grilles rouge, verte et bleue qu'aurait un media dans une case."""
+    rvb = _image_dans_case(donnees, case, "RGB")
+    zone = _visible_relative(case)
+    return tuple(grille_de(rvb[..., canal], zone) for canal in range(3))
+
+
+def case_du_media(
+    ecran: EcranPost,
+    donnees: bytes,
+    catalogue: CataloguePost = CATALOGUE_POST_750X1334,
+    exclues: frozenset[int] = frozenset(),
+) -> int | None:
+    """La case de la grille ou se trouve ce media, la plus ressemblante ; None si aucune.
+
+    Les cases `exclues`, deja prises pour un autre fichier, ne sont pas candidates.
+    """
+    meilleure: tuple[float, int] | None = None
+    for rang, (case, grilles) in enumerate(
+        zip(catalogue.cases, ecran.grilles_rvb, strict=False)
+    ):
+        if rang in exclues:
+            continue
+        valeur = ressemblance_rvb(grilles_rvb_du_fichier_dans(donnees, case), grilles, case)
+        if valeur >= RESSEMBLANCE_MIN and (meilleure is None or valeur > meilleure[0]):
+            meilleure = (valeur, rang)
+    return None if meilleure is None else meilleure[1]
+
+
+def ressemblance_rvb(
+    attendues: tuple[tuple[float, ...], ...],
+    vues: tuple[tuple[float, ...], ...],
+    case: CaseGrille,
+) -> float:
+    """La plus faible correlation des canaux assez contrastes ; 0 si aucun ne l'est.
+
+    Canal par canal, et non en gris : deux images de meme dessin en d'autres couleurs
+    ont la meme structure de gris (0,99 et 0,98, essai du 2026-12-01) ; le rouge les
+    separe (0,999 contre 0,50). Le voile de la selection et l'assombrissement de la
+    selection multiple restent affines sur chaque canal. Un canal presque uni ne dit
+    rien : il correle avec n'importe quel degrade.
+    """
+    gardees = list(mailles_hors_marques(case))
+    valeurs = []
+    for attendue, vue in zip(attendues, vues, strict=True):
+        a = np.asarray(attendue)[gardees]
+        b = np.asarray(vue)[gardees]
+        if a.std() < CONTRASTE_MIN or b.std() < CONTRASTE_MIN:
+            continue
+        valeurs.append(ressemblance(tuple(a.tolist()), tuple(b.tolist())))
+    return min(valeurs) if valeurs else 0.0
+
+
+def mailles_hors_marques(case: CaseGrille, marge: int = 8) -> tuple[int, ...]:
+    """Les mailles de la grille d'une case que ni sa pastille ni son point de tap ne
+    recouvrent.
+
+    En selection multiple, la pastille blanche et numerotee d'une case choisie, et le
+    point gris qu'ALI laisse ou l'on a touche, dominent la correlation d'une case
+    voilee, peu contrastee (0,98 tombait a 0,20, releve du 2026-12-01) : on compare
+    sans eux.
+    """
+    n = COTE_GRILLE
+    visible = case.visible
+    largeur = (visible.x1 - visible.x0) / n
+    hauteur = (visible.y1 - visible.y0) / n
+    gardees = []
+    for j in range(n):
+        for i in range(n):
+            x0 = visible.x0 + i * largeur
+            y0 = visible.y0 + j * hauteur
+            recouvre = any(
+                x0 < marque.x1 + marge
+                and x0 + largeur > marque.x0 - marge
+                and y0 < marque.y1 + marge
+                and y0 + hauteur > marque.y0 - marge
+                for marque in (case.pastille, case.cible)
+            )
+            if not recouvre:
+                gardees.append(j * n + i)
+    return tuple(gardees)
+
+
+def _comparables(
+    donnees: bytes, case: CaseGrille, grille: tuple[float, ...]
+) -> tuple[np.ndarray, np.ndarray]:
+    gardees = list(mailles_hors_marques(case))
+    attendue = np.asarray(grille_du_fichier_dans(donnees, case))[gardees]
+    return attendue, np.asarray(grille)[gardees]
+
+
+def est_voilee(
+    ecran: EcranPost,
+    rang: int,
+    donnees: bytes,
+    catalogue: CataloguePost = CATALOGUE_POST_750X1334,
+) -> bool:
+    """La case `rang` porte le voile blanc de la selection, par rapport a son media.
+
+    Le voile eclaircit et ecrase le contraste : vue ~ 0,4 x attendue + 150. Une case
+    seulement assombrie (non courante, en selection multiple) garde une ordonnee
+    proche de zero. Une pente sous 0,75 et une ordonnee au-dessus de 50 : voilee.
+    """
+    if rang >= len(ecran.grilles):
+        return False
+    attendue, vue = _comparables(donnees, catalogue.cases[rang], ecran.grilles[rang])
+    if attendue.std() < 1.0:
+        return False
+    pente, ordonnee = np.polyfit(attendue, vue, 1)
+    return bool(pente < 0.75 and ordonnee > 50)
 
 
 def ressemblance(attendue: tuple[float, ...], observee: tuple[float, ...]) -> float:

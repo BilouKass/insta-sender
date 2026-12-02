@@ -210,7 +210,8 @@ async function urlImage(chemin) {
 }
 
 async function api(methode, gabarit, options = {}) {
-  const { params = {}, requete = {}, corps, entetes = {}, garderVersion = false } = options;
+  // `fichier` : un File envoye brut (application/octet-stream), pour le depot d'un media.
+  const { params = {}, requete = {}, corps, fichier, entetes = {}, garderVersion = false } = options;
   let chemin = gabarit.replace(/\{(\w+)\}/g, (_, nom) => encodeURIComponent(params[nom]));
   const recherche = new URLSearchParams();
   for (const [cle, valeur] of Object.entries(requete)) {
@@ -223,6 +224,9 @@ async function api(methode, gabarit, options = {}) {
   if (corps !== undefined) {
     init.headers["Content-Type"] = "application/json";
     init.body = JSON.stringify(corps);
+  } else if (fichier !== undefined) {
+    init.headers["Content-Type"] = "application/octet-stream";
+    init.body = fichier;
   }
   if (session.jeton) init.headers["Authorization"] = `Bearer ${session.jeton}`;
   const debut = performance.now();
@@ -233,7 +237,7 @@ async function api(methode, gabarit, options = {}) {
     enveloppe = await reponse.json().catch(() => null);
   } catch (erreur) {
     const resultat = { statut: 0, ok: false, donnees: null, erreurs: [{ code: "reseau", message: String(erreur) }] };
-    journaliser({ methode, chemin, init, corps, resultat, duree: performance.now() - debut });
+    journaliser({ methode, chemin, init, corps: corps ?? decrireFichier(fichier), resultat, duree: performance.now() - debut });
     return resultat;
   }
   if (reponse.status === 401 && enveloppe && enveloppe.erreurs?.[0]?.code === "auth.requise") {
@@ -250,9 +254,11 @@ async function api(methode, gabarit, options = {}) {
     etag,
     location: reponse.headers.get("Location"),
   };
-  journaliser({ methode, chemin, init, corps, resultat, enveloppe, duree: performance.now() - debut });
+  journaliser({ methode, chemin, init, corps: corps ?? decrireFichier(fichier), resultat, enveloppe, duree: performance.now() - debut });
   return resultat;
 }
+
+const decrireFichier = (fichier) => (fichier === undefined ? undefined : `(fichier ${fichier.name}, ${fichier.size} octets)`);
 
 function journaliser({ methode, chemin, init, corps, resultat, enveloppe, duree }) {
   const entetes = { ...init.headers };
@@ -399,6 +405,8 @@ async function chargerEtat() {
 const chargeurs = {
   etat: chargerEtat,
   regles: () => (etat.document ? null : chargerDocument()),
+  flotte: chargerFlotte,
+  contenu: chargerContenu,
   comptes: chargerComptes,
   parametres: chargerParametres,
   simulations: async () => {
@@ -1287,6 +1295,415 @@ function histogramme(h, nom) {
 // ---------------------------------------------------------------------------
 
 // ---------------------------------------------------------------------------
+// Flotte : rapport du matin, organisateurs, affectations (2026-12-02, T1)
+// ---------------------------------------------------------------------------
+
+const tableau = (entetes, lignes) =>
+  el(
+    "div",
+    { class: "tableau-defilant" },
+    el(
+      "table",
+      {},
+      el("thead", {}, el("tr", {}, entetes.map((t) => (typeof t === "string" ? el("th", {}, t) : el("th", { class: "nombre" }, t.nombre))))),
+      el("tbody", {}, lignes),
+    ),
+  );
+const carte = (libelle, valeur) => el("div", { class: "carte" }, el("div", { class: "libelle" }, libelle), el("div", { class: "valeur" }, valeur));
+const avecSigne = (n) => (n === null || n === undefined ? "" : ` (${n > 0 ? "+" : ""}${n})`);
+
+function hier() {
+  const jour = new Date();
+  jour.setDate(jour.getDate() - 1);
+  return `${jour.getFullYear()}-${String(jour.getMonth() + 1).padStart(2, "0")}-${String(jour.getDate()).padStart(2, "0")}`;
+}
+
+async function chargerFlotte() {
+  if (!$("#rapport-jour").value) $("#rapport-jour").value = hier();
+  await Promise.all([lireRapport(), chargerOrganisateurs(), chargerAffectations()]);
+}
+
+async function lireRapport(evenement) {
+  if (evenement) evenement.preventDefault();
+  const zone = $("#rapport");
+  remplir(zone, el("p", { class: "discret" }, "Lecture du rapport…"));
+  const r = await api("GET", "/flotte/rapport", {
+    requete: { jour: $("#rapport-jour").value || null, sans_reseau: $("#rapport-sans-reseau").checked },
+  });
+  if (!r.ok) {
+    remplir(zone, messageErreurs(r));
+    return;
+  }
+  const d = r.donnees;
+  const agence = d.agence;
+  remplir(
+    zone,
+    el(
+      "div",
+      { class: "puces" },
+      el("span", { class: `puce ${d.au_vert ? "succes" : "alerte"}` }, d.au_vert ? "tout est au vert" : `${d.alertes.length} alerte(s)`),
+      el("span", { class: "puce info" }, `journée du ${d.jour}`),
+    ),
+    d.alertes.length
+      ? el("div", { class: "message alerte", role: "alert" }, el("strong", {}, "À regarder"), el("ul", {}, d.alertes.map((a) => el("li", {}, a))))
+      : null,
+    d.erreurs.length
+      ? el("div", { class: "message info" }, el("strong", {}, "ALI n'a pas tout rendu"), el("ul", {}, d.erreurs.map((e) => el("li", {}, e))))
+      : null,
+    agence
+      ? el(
+          "div",
+          { class: "cartes" },
+          carte("Crédits de l'agence aujourd'hui", `${formaterNombre(agence.credits_du_jour, 0)} / ${formaterNombre(agence.forfait_inclus, 0)}`),
+          ...Object.entries(d.telephones).map(([tel, t]) => carte(`Crédits du jour, ${tel}`, formaterNombre(t.credits_du_jour, 0))),
+        )
+      : null,
+    d.comptes.length
+      ? tableau(
+          ["Compte", "Téléphone", "Jour", "Journée", { nombre: "Sessions" }, { nombre: "Minutes" }, { nombre: "Publications" }, { nombre: "Échecs" }, "Abonnés", "Actions uniques"],
+          d.comptes.map((c) => {
+            const insta = d.instagram[c.compte];
+            const s = c.sessions;
+            return el(
+              "tr",
+              {},
+              el("td", {}, el("code", {}, c.compte), c.pseudo ? el("div", { class: "discret" }, `@${c.pseudo}`) : null),
+              el("td", {}, el("code", {}, c.telephone)),
+              el("td", {}, `J${c.jour_protocole}`),
+              el("td", {}, c.journee),
+              el("td", { class: "nombre" }, s ? `${s.faites} / ${s.prevues}${s.manquees ? `, ${s.manquees} manquée(s)` : ""}` : "—"),
+              el("td", { class: "nombre" }, s ? formaterNombre(c.minutes_jouees, 1) : "—"),
+              el("td", { class: "nombre" }, s ? String(c.publications_emises) : "—"),
+              el("td", { class: "nombre" }, c.captures_d_echec ?? "—"),
+              el("td", {}, insta ? `${formaterNombre(insta.abonnes, 0)}${avecSigne(insta.variation_24h)}` : "—"),
+              el("td", {}, (c.actions_uniques_faites || []).join(", ") || "—"),
+            );
+          }),
+        )
+      : el("p", { class: "discret" }, "Aucun compte affecté."),
+    el("details", {}, el("summary", {}, "Résumé texte"), el("pre", {}, (d.resume || []).join("\n"))),
+  );
+}
+
+async function chargerOrganisateurs() {
+  const zone = $("#organisateurs");
+  const r = await api("GET", "/organisateur");
+  if (!r.ok) {
+    remplir(zone, messageErreurs(r));
+    return;
+  }
+  if (!r.donnees.length) {
+    remplir(zone, el("p", { class: "discret" }, "Aucun téléphone ne porte de compte : affectez-en un plus bas."));
+    return;
+  }
+  remplir(
+    zone,
+    r.donnees.map(({ organisateur: o, comptes }) =>
+      el(
+        "div",
+        { class: "carte" },
+        el(
+          "div",
+          { class: "groupe-boutons" },
+          el("strong", {}, el("code", {}, o.telephone)),
+          el("span", { class: `puce ${o.actif ? "succes" : "info"}` }, o.actif ? `tourne depuis ${o.depuis ?? "?"}` : "arrêté"),
+          o.en_relance ? el("span", { class: "puce alerte" }, "en relance") : null,
+          o.actif
+            ? el("button", { onclick: (e) => arreterOrganisateur(o.telephone, e.currentTarget) }, "Arrêter")
+            : el("button", { class: "principal", onclick: (e) => lancerOrganisateur(o.telephone, e.currentTarget) }, "Lancer"),
+        ),
+        comptes.map((c) =>
+          el(
+            "div",
+            {},
+            el("p", { class: "discret" }, `${c.compte} : J${c.numero}, ${c.jour} (${c.fuseau})${c.journee_ouverte ? (c.close ? ", journée close" : ", journée ouverte") : ", pas de journée"}`),
+            c.sessions.length
+              ? tableau(
+                  ["Session", "Créneau", "Début", { nombre: "Durée" }, "Statut", "Détail"],
+                  c.sessions.map((s) =>
+                    el("tr", {}, el("td", {}, String(s.rang)), el("td", {}, s.creneau), el("td", {}, s.debut ?? "—"), el("td", { class: "nombre" }, `${formaterNombre(s.duree_min, 1)} min`), el("td", {}, s.statut), el("td", {}, s.detail || "")),
+                  ),
+                )
+              : null,
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+async function lancerOrganisateur(telephoneVise, bouton) {
+  const plafond = Number($("#organisateur-plafond").value) || 6000;
+  if (!confirm(`Lancer l'organisateur de ${telephoneVise} ? Il jouera les vraies journées de ses comptes, au plus ${plafond} crédits par jour.`)) return;
+  await avecAttente(bouton, async () => {
+    const r = await api("POST", "/organisateur/{telephone}", { params: { telephone: telephoneVise }, corps: { plafond_credits: plafond } });
+    remplir($("#organisateurs-resultat"), r.ok ? message("succes", `Organisateur de ${telephoneVise} lancé.`) : messageErreurs(r));
+    await chargerOrganisateurs();
+  });
+}
+
+async function arreterOrganisateur(telephoneVise, bouton) {
+  if (!confirm(`Arrêter l'organisateur de ${telephoneVise} ? Instagram se fermera ; la journée reprendra au prochain lancement.`)) return;
+  await avecAttente(bouton, async () => {
+    const r = await api("DELETE", "/organisateur/{telephone}", { params: { telephone: telephoneVise } });
+    remplir($("#organisateurs-resultat"), r.ok ? message("succes", `Organisateur de ${telephoneVise} arrêté.`) : messageErreurs(r));
+    await chargerOrganisateurs();
+  });
+}
+
+async function chargerAffectations() {
+  const zone = $("#affectations");
+  const r = await api("GET", "/affectations");
+  if (!r.ok) {
+    remplir(zone, messageErreurs(r));
+    return;
+  }
+  if (!r.donnees.length) {
+    remplir(zone, el("p", { class: "discret" }, "Aucune affectation."));
+    return;
+  }
+  remplir(
+    zone,
+    tableau(
+      ["Compte", "Téléphone", "Pseudo", "Fuseau", "Jour 0", "Niche", "Modèle", ""],
+      r.donnees.map((a) =>
+        el(
+          "tr",
+          {},
+          el("td", {}, el("code", {}, a.compte)),
+          el("td", {}, el("code", {}, a.telephone)),
+          el("td", {}, `@${a.pseudo}`),
+          el("td", {}, a.fuseau),
+          el("td", {}, a.debut),
+          el("td", {}, a.niche ?? "—"),
+          el("td", {}, a.modele ?? "—"),
+          el(
+            "td",
+            {},
+            el("button", { class: "petit", onclick: () => remplirAffectation(a) }, "Modifier"),
+            " ",
+            el("button", { class: "petit", onclick: (e) => retirerAffectation(a.compte, e.currentTarget) }, "Retirer"),
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+function remplirAffectation(a) {
+  $("#affectation-compte").value = a.compte;
+  $("#affectation-telephone").value = a.telephone;
+  $("#affectation-pseudo").value = a.pseudo;
+  $("#affectation-fuseau").value = a.fuseau;
+  $("#affectation-debut").value = a.debut;
+  $("#affectation-niche").value = a.niche ?? "";
+  $("#affectation-modele").value = a.modele ?? "";
+  $("#affectation-remplacer").checked = true;
+  $("#affectation-compte").focus();
+}
+
+async function affecter(evenement) {
+  evenement.preventDefault();
+  const valeur = (id) => $(id).value.trim() || null;
+  const compte = valeur("#affectation-compte");
+  const corps = {
+    telephone: valeur("#affectation-telephone"),
+    pseudo: (valeur("#affectation-pseudo") || "").replace(/^@/, ""),
+    fuseau: valeur("#affectation-fuseau") || "America/Chicago",
+    debut: valeur("#affectation-debut"),
+    niche: valeur("#affectation-niche"),
+    modele: valeur("#affectation-modele"),
+    remplacer: $("#affectation-remplacer").checked,
+  };
+  const r = await api("PUT", "/affectations/{compte}", { params: { compte }, corps });
+  remplir($("#affectations-resultat"), r.ok ? message("succes", `${compte} affecté à ${corps.telephone}.`) : messageErreurs(r));
+  if (r.ok) await Promise.all([chargerAffectations(), chargerOrganisateurs()]);
+}
+
+async function retirerAffectation(compte, bouton) {
+  if (!confirm(`Retirer ${compte} de son téléphone ? Son état au dépôt reste intact.`)) return;
+  await avecAttente(bouton, async () => {
+    const r = await api("DELETE", "/affectations/{compte}", { params: { compte } });
+    remplir($("#affectations-resultat"), r.ok ? message("succes", `${compte} retiré.`) : messageErreurs(r));
+    await Promise.all([chargerAffectations(), chargerOrganisateurs()]);
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Contenu : bibliotheque, vignettes, stats Instagram (2026-12-02, T1)
+// ---------------------------------------------------------------------------
+
+const ticketImages = { valeur: null, jusqua: 0 };
+
+async function suffixeTicket() {
+  // Un seul ticket pour toutes les vignettes de l'affichage : il vaut deux minutes.
+  if (!session.jeton) return "";
+  if (!ticketImages.valeur || performance.now() > ticketImages.jusqua) {
+    const r = await api("POST", "/auth/ticket");
+    ticketImages.valeur = r.ok ? r.donnees.ticket : null;
+    ticketImages.jusqua = performance.now() + 90_000;
+  }
+  return ticketImages.valeur ? `&ticket=${encodeURIComponent(ticketImages.valeur)}` : "";
+}
+
+async function chargerContenu() {
+  await Promise.all([chargerBibliotheque(), lireStats()]);
+}
+
+async function chargerBibliotheque() {
+  const r = await api("GET", "/bibliotheque");
+  if (!r.ok) {
+    remplir($("#bibliotheque-stock"), messageErreurs(r));
+    remplir($("#bibliotheque"));
+    return;
+  }
+  const d = r.donnees;
+  const types = [...new Set(d.comptes.flatMap((c) => Object.keys(c.restantes)))];
+  remplir(
+    $("#bibliotheque-stock"),
+    el("p", { class: "discret" }, `${d.sources} source(s) dans `, el("code", {}, d.dossier)),
+    d.comptes.length
+      ? tableau(
+          ["Compte", "Modèle", { nombre: "Publiées" }, ...types.map((t) => ({ nombre: `${t} restant(s)` }))],
+          d.comptes.map((c) =>
+            el(
+              "tr",
+              {},
+              el("td", {}, el("code", {}, c.compte)),
+              el("td", {}, c.modele),
+              el("td", { class: "nombre" }, String(c.publiees)),
+              types.map((t) => {
+                const n = c.restantes[t];
+                return el("td", { class: `nombre${n === 0 ? " epuise" : ""}` }, n === undefined ? "—" : String(n));
+              }),
+            ),
+          ),
+        )
+      : el("p", { class: "discret" }, "Aucun compte affecté n'a de modèle."),
+  );
+  const ticket = await suffixeTicket();
+  remplir(
+    $("#bibliotheque"),
+    d.modeles.map((m) =>
+      el(
+        "details",
+        { class: "modele", open: d.modeles.length === 1 },
+        el("summary", {}, el("strong", {}, m.modele), " ", el("span", { class: "discret" }, m.types.map((t) => `${t.sources.length} ${t.type}`).join(", "))),
+        m.types.map((t) =>
+          el(
+            "div",
+            {},
+            el("h3", {}, t.type),
+            el(
+              "div",
+              { class: "sources" },
+              t.sources.map((s) =>
+                el(
+                  "figure",
+                  { class: "source" },
+                  el(
+                    "div",
+                    { class: "vignettes" },
+                    s.images.length
+                      ? s.images.slice(0, 4).map((rang) =>
+                          el("img", {
+                            src: `/bibliotheque/vignette?source=${encodeURIComponent(s.identifiant)}&rang=${rang}${ticket}`,
+                            alt: s.fichiers[rang],
+                            loading: "lazy",
+                          }),
+                        )
+                      : el("div", { class: "sans-vignette" }, s.fichiers.join(", ") || "aucun fichier"),
+                  ),
+                  el(
+                    "figcaption",
+                    {},
+                    el("code", {}, s.identifiant.split("/").pop()),
+                    s.fichiers.length > 1 ? el("span", { class: "discret" }, ` · ${s.fichiers.length} fichiers`) : null,
+                    s.legende ? el("div", { class: "legende" }, s.legende) : null,
+                    s.publications.length
+                      ? el("ul", { class: "publications" }, s.publications.map((p) => el("li", {}, `${p.compte}, ${p.date}, ${p.issue ?? "réservée"}`)))
+                      : el("div", { class: "discret" }, "jamais publiée"),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+async function lireStats(evenement) {
+  if (evenement) evenement.preventDefault();
+  const fenetre = $("#stats-fenetre").value;
+  const [comptes, publications] = await Promise.all([
+    api("GET", "/stats/comptes", { requete: { fenetre } }),
+    api("GET", "/stats/publications", { requete: { fenetre, pseudo: $("#stats-pseudo").value || null, tri: $("#stats-tri").value, limite: 50 } }),
+  ]);
+  if (!comptes.ok) {
+    // Sans cle ALI, les deux appels refusent pour la meme raison : un seul message.
+    remplir($("#stats-comptes"), messageErreurs(comptes));
+    remplir($("#stats-publications"));
+    return;
+  } else {
+    const choix = $("#stats-pseudo");
+    const avant = choix.value;
+    remplir(choix, el("option", { value: "" }, "tous"), comptes.donnees.map((c) => el("option", { value: c.pseudo }, `@${c.pseudo}`)));
+    choix.value = avant;
+    remplir(
+      $("#stats-comptes"),
+      comptes.donnees.length
+        ? tableau(
+            ["Compte", "Statut", { nombre: "Abonnés" }, { nombre: "Publications" }, { nombre: "Vues" }, { nombre: "Nouvelles vues" }, "Lu le"],
+            comptes.donnees.map((c) =>
+              el(
+                "tr",
+                {},
+                el("td", {}, `@${c.pseudo}`),
+                el("td", {}, el("span", { class: `puce ${c.statut === "active" ? "succes" : "alerte"}` }, c.statut)),
+                el("td", { class: "nombre" }, `${formaterNombre(c.abonnes, 0)}${avecSigne(c.variation_abonnes)}`),
+                el("td", { class: "nombre" }, formaterNombre(c.publications, 0)),
+                el("td", { class: "nombre" }, formaterNombre(c.vues, 0)),
+                el("td", { class: "nombre" }, formaterNombre(c.nouvelles_vues, 0)),
+                el("td", {}, c.lu_le ?? "—"),
+              ),
+            ),
+          )
+        : el("p", { class: "discret" }, "ALI ne suit aucun compte."),
+    );
+  }
+  if (!publications.ok) {
+    remplir($("#stats-publications"), messageErreurs(publications));
+    return;
+  }
+  const liste = publications.donnees.publications;
+  remplir(
+    $("#stats-publications"),
+    el("h3", {}, "Publications"),
+    liste.length
+      ? tableau(
+          ["Compte", "Genre", "Publiée le", { nombre: "Vues" }, { nombre: "Likes" }, { nombre: "Commentaires" }, "Légende"],
+          liste.map((p) =>
+            el(
+              "tr",
+              {},
+              el("td", {}, `@${p.pseudo}`),
+              el("td", {}, /^https:\/\/(www\.)?instagram\.com\//.test(p.url || "") ? el("a", { href: p.url, target: "_blank", rel: "noopener noreferrer" }, p.genre) : p.genre),
+              el("td", {}, p.publiee_le ?? "—"),
+              el("td", { class: "nombre" }, `${formaterNombre(p.vues, 0)}${avecSigne(p.nouvelles_vues)}`),
+              el("td", { class: "nombre" }, formaterNombre(p.likes, 0)),
+              el("td", { class: "nombre" }, formaterNombre(p.commentaires, 0)),
+              el("td", {}, (p.legende || "").slice(0, 120)),
+            ),
+          ),
+        )
+      : el("p", { class: "discret" }, "Aucune publication suivie sur la fenêtre."),
+    publications.donnees.tronque ? el("p", { class: "discret" }, "Liste tronquée à 50.") : null,
+  );
+}
+
+// ---------------------------------------------------------------------------
 // Telephones : flux relaye par le serveur, prise de main, actions
 // ---------------------------------------------------------------------------
 
@@ -1357,6 +1774,63 @@ async function decrireTelephone() {
     carte("Flux", d.flux.spectateurs ? `${d.flux.spectateurs} spectateur(s)` : "fermé"),
   );
   activerPilotage();
+  chargerMedias();
+}
+
+// ---------------------------------------------------------------------------
+// Medias deposes dans la galerie du telephone (2026-12-02, T1)
+// ---------------------------------------------------------------------------
+
+async function chargerMedias() {
+  if (!telephone.identifiant) return;
+  const r = await api("GET", "/appareils/{identifiant}/medias", { params: { identifiant: telephone.identifiant } });
+  const zone = $("#medias");
+  if (!r.ok) {
+    remplir(zone, messageErreurs(r));
+    return;
+  }
+  remplir(
+    zone,
+    r.donnees.length
+      ? tableau(
+          ["Référence", "Statut", "Dans la galerie", ""],
+          r.donnees.map((m) =>
+            el(
+              "tr",
+              {},
+              el("td", {}, el("code", {}, m.reference)),
+              el("td", {}, m.statut, m.erreur ? el("div", { class: "discret" }, m.erreur) : null),
+              el("td", {}, m.present ? "oui" : "non"),
+              el("td", {}, m.present ? el("button", { class: "petit", onclick: (e) => retirerMedia(m.reference, e.currentTarget) }, "Retirer") : null),
+            ),
+          ),
+        )
+      : el("p", { class: "discret" }, "Aucun média déposé par nous."),
+  );
+}
+
+async function deposerMedia(bouton) {
+  const fichier = $("#media-fichier").files[0];
+  if (!fichier || !telephone.identifiant) {
+    remplir($("#medias-resultat"), message("alerte", "Choisissez d'abord un fichier et un téléphone."));
+    return;
+  }
+  if (!confirm(`Déposer ${fichier.name} dans la galerie de ${telephone.identifiant} ? 50 crédits, et des minutes d'attente.`)) return;
+  remplir($("#medias-resultat"), message("info", `Dépôt de ${fichier.name} en cours, la livraison prend des minutes…`));
+  await avecAttente(bouton, async () => {
+    const r = await api("POST", "/appareils/{identifiant}/medias", { params: { identifiant: telephone.identifiant }, requete: { nom: fichier.name }, fichier });
+    remplir($("#medias-resultat"), r.ok ? message("succes", `Déposé : référence ${r.donnees.reference}.`) : messageErreurs(r));
+    await chargerMedias();
+  });
+}
+
+async function retirerMedia(reference, bouton) {
+  if (!confirm(`Retirer ${reference} de la galerie de ${telephone.identifiant} ?`)) return;
+  await avecAttente(bouton, async () => {
+    const r = await api("DELETE", "/appareils/{identifiant}/medias/{reference}", { params: { identifiant: telephone.identifiant, reference } });
+    remplir($("#medias-resultat"), r.ok ? message("succes", `${reference} retiré.`) : messageErreurs(r));
+    await chargerMedias();
+  });
 }
 
 function afficherEcran(source) {
@@ -1524,6 +1998,14 @@ document.addEventListener("DOMContentLoaded", () => {
   $("#texte-valider").addEventListener("click", (e) => validerTexte(e.currentTarget));
   $("#texte-apercu").addEventListener("click", (e) => remplacerTexte(true, e.currentTarget));
   $("#texte-remplacer").addEventListener("click", (e) => remplacerTexte(false, e.currentTarget));
+  $("#rapport-formulaire").addEventListener("submit", lireRapport);
+  $("#organisateurs-relire").addEventListener("click", chargerOrganisateurs);
+  $("#affectations-relire").addEventListener("click", chargerAffectations);
+  $("#affectation").addEventListener("submit", affecter);
+  $("#bibliotheque-relire").addEventListener("click", chargerBibliotheque);
+  $("#stats-formulaire").addEventListener("submit", lireStats);
+  $("#medias-relire").addEventListener("click", chargerMedias);
+  $("#media-deposer").addEventListener("click", (e) => deposerMedia(e.currentTarget));
   $("#comptes-relire").addEventListener("click", chargerComptes);
   $("#comptes-inconnu").addEventListener("click", () => lireCompte("compte_qui_n_existe_pas", null));
   $("#parametres-relire").addEventListener("click", chargerParametres);

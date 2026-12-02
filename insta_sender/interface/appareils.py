@@ -47,6 +47,8 @@ from insta_sender.transport.modeles import (
     Accuse,
     Capture,
     Controle,
+    MediaEnvoye,
+    MediaSurAppareil,
     Primitive,
 )
 
@@ -231,10 +233,22 @@ def lister_medias_appareil(contexte: Contexte, identifiant: str) -> list[dict[st
         medias = plateforme.appareil(identifiant).lister_medias()
     finally:
         _fermer_plateforme(plateforme)
-    return [
-        {"reference": m.reference, "statut": m.statut, "present": m.present, "erreur": m.erreur}
-        for m in medias
-    ]
+    return [decrire_media(m) for m in medias]
+
+
+def decrire_media(media: MediaSurAppareil) -> dict[str, Any]:
+    """Un media depose, tel que la liste le rend."""
+    return {
+        "reference": media.reference,
+        "statut": media.statut,
+        "present": media.present,
+        "erreur": media.erreur,
+    }
+
+
+def decrire_depot(media: MediaEnvoye) -> dict[str, Any]:
+    """Ce qu'un depot rend : la reference a garder pour le retirer."""
+    return {"reference": media.reference, "fichier": media.nom_fichier, "octets": media.octets}
 
 
 def _suivi_instagram(contexte: Contexte) -> tuple[PlateformeAli, SuiviInstagram]:
@@ -304,7 +318,40 @@ def envoyer_media_appareil(
     finally:
         _fermer_plateforme(plateforme)
     _journal.info("appareil.media_envoye", appareil=identifiant, reference=media.reference)
-    return {"reference": media.reference, "fichier": media.nom_fichier, "octets": media.octets}
+    return decrire_depot(media)
+
+
+EXTENSIONS_DEPOSABLES = frozenset({".jpg", ".jpeg", ".png", ".heic", ".mp4", ".mov"})
+OCTETS_DEPOSABLES_MAX = 200 * 1024 * 1024
+
+
+def televerser_media(
+    contexte: Contexte, nom: str, donnees: bytes, envoyer: Callable[[Path], dict[str, Any]]
+) -> dict[str, Any]:
+    """Le depot depuis le site : les octets recus, poses le temps de `envoyer`, puis effaces.
+
+    Le nom ne garde que sa derniere composante ; son extension dit a ALI le type du media.
+    """
+    propre = Path(nom.replace("\\", "/")).name
+    if not propre or Path(propre).suffix.lower() not in EXTENSIONS_DEPOSABLES:
+        raise ErreurOperation(
+            "argument",
+            f"nom de fichier refuse : {nom!r} (extensions : "
+            + ", ".join(sorted(EXTENSIONS_DEPOSABLES))
+            + ")",
+        )
+    if not donnees:
+        raise ErreurOperation("argument", "fichier vide")
+    if len(donnees) > OCTETS_DEPOSABLES_MAX:
+        raise ErreurOperation("argument", "fichier de plus de 200 Mo")
+    dossier = contexte.parametres.dossier_donnees / "televersements"
+    dossier.mkdir(parents=True, exist_ok=True)
+    chemin = dossier / f"{time.time_ns()}_{propre}"
+    chemin.write_bytes(donnees)
+    try:
+        return envoyer(chemin)
+    finally:
+        chemin.unlink(missing_ok=True)
 
 
 def retirer_media_appareil(
@@ -449,6 +496,24 @@ class RegistreAppareils:
     def capturer(self, identifiant: str) -> Capture:
         """Une capture a l'instant ; 10 credits chez ALI."""
         return self._telephone(identifiant).appareil.capture()
+
+    # -- medias de la galerie (2026-12-02) -------------------------------------
+
+    def lister_medias(self, identifiant: str) -> list[dict[str, Any]]:
+        """Les fichiers que nous avons deposes, du plus recent au plus ancien."""
+        return [decrire_media(m) for m in self._telephone(identifiant).appareil.lister_medias()]
+
+    def envoyer_media(self, identifiant: str, chemin: Path) -> dict[str, Any]:
+        """Depose un fichier et attend sa livraison (50 credits chez ALI, des minutes)."""
+        media = self._telephone(identifiant).appareil.envoyer_media(chemin)
+        _journal.info("appareil.media_envoye", appareil=identifiant, reference=media.reference)
+        return decrire_depot(media)
+
+    def retirer_media(self, identifiant: str, reference: str) -> dict[str, Any]:
+        """Retire de la galerie un fichier que nous y avons depose ; attend la confirmation."""
+        self._telephone(identifiant).appareil.retirer_media(reference)
+        _journal.info("appareil.media_retire", appareil=identifiant, reference=reference)
+        return {"reference": reference, "retire": True}
 
     # -- session et actions ----------------------------------------------------
 

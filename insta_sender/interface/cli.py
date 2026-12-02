@@ -88,6 +88,11 @@ stats_app = typer.Typer(
     help="Les stats Instagram que le suivi d'ALI Remote lit chaque jour (gratuites).",
 )
 application.add_typer(stats_app, name="stats")
+bibliotheque_app = typer.Typer(
+    no_args_is_help=True,
+    help="La bibliotheque de contenu (INSTA_BIBLIOTHEQUE) : sources, publications, stock.",
+)
+application.add_typer(bibliotheque_app, name="bibliotheque")
 
 
 def _executer(ctx: typer.Context, commande: Callable[[Contexte], Any]) -> None:
@@ -767,6 +772,17 @@ def stats_publications(
         ctx,
         lambda contexte: appareils.stats_publications(contexte, pseudo, fenetre, tri, limite),
     )
+
+
+# ---------------------------------------------------------------------------
+# bibliotheque
+# ---------------------------------------------------------------------------
+
+
+@bibliotheque_app.command("lister")
+def bibliotheque_lister(ctx: typer.Context) -> None:
+    """Les sources par modele et par type, leurs publications, le stock de chaque compte."""
+    _executer(ctx, operations.lister_bibliotheque)
 
 
 # ---------------------------------------------------------------------------

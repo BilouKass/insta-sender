@@ -449,11 +449,15 @@ class PublicationMixin:
             if rang is None:
                 return IssueAction.ECHOUEE, "un media depose n'est pas dans la galerie"
             attendues = len(choisies) + 1
+
+            def pastille_prise(
+                capture: Capture, rang: int = rang, attendues: int = attendues
+            ) -> bool:
+                return _pastilles_ok(self._post_lu(capture), rang, attendues)
+
             issue, raison = self._geste(
                 self._tap_dans(cat.cases[rang].cible),
-                lambda capture, rang=rang, attendues=attendues: _pastilles_ok(
-                    self._post_lu(capture), rang, attendues
-                ),
+                pastille_prise,
                 "le media ne prend pas sa pastille",
                 relire=True,
                 zones=interdits,

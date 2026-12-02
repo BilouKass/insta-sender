@@ -1,4 +1,4 @@
-"""Les telephones : liste, etat, capture, flux MJPEG, session de controle, actions.
+"""Les telephones : liste, etat, capture, flux MJPEG, session de controle, actions, medias.
 
 Elles passent par le registre du serveur, qui garde les flux partages et les
 sessions d'une requete a l'autre. Comme les parametres, elles n'existent qu'en
@@ -9,10 +9,12 @@ from __future__ import annotations
 
 from typing import Any
 
-from fastapi import APIRouter, Response
+from fastapi import APIRouter, Request, Response
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import StreamingResponse
 from pydantic import Field
 
+from insta_sender.interface import appareils
 from insta_sender.interface.actions import CorpsAction
 from insta_sender.interface.appareils import TYPE_FLUX
 from insta_sender.interface.routes.commun import Corps, ServicesApi, repondre
@@ -87,4 +89,52 @@ def agir_appareil(services: ServicesApi, identifiant: str, corps: CorpsAction) -
     """Une action en pixels de capture, dans la session prise ; rend l'accuse."""
     return repondre(
         lambda: services.appareils.executer(identifiant, corps.primitive()), etag=False
+    )
+
+
+@routeur.get("/appareils/{identifiant}/medias")
+def lister_medias(services: ServicesApi, identifiant: str) -> Response:
+    """Les fichiers que nous avons deposes dans la galerie, du plus recent au plus ancien."""
+    return repondre(lambda: services.appareils.lister_medias(identifiant), etag=False)
+
+
+@routeur.post(
+    "/appareils/{identifiant}/medias",
+    openapi_extra={
+        "requestBody": {
+            "required": True,
+            "content": {
+                "application/octet-stream": {"schema": {"type": "string", "format": "binary"}}
+            },
+        }
+    },
+)
+async def deposer_media(
+    services: ServicesApi, identifiant: str, nom: str, requete: Request
+) -> Response:
+    """Depose le corps de la requete, un fichier brut nomme `?nom=`, dans la galerie.
+
+    50 credits chez ALI et des minutes : la reponse attend la livraison. Le fichier
+    n'est garde sur le serveur que le temps de l'envoi.
+    """
+    donnees = await requete.body()
+    return await run_in_threadpool(
+        repondre,
+        services.avec_contexte(
+            lambda contexte: appareils.televerser_media(
+                contexte,
+                nom,
+                donnees,
+                lambda chemin: services.appareils.envoyer_media(identifiant, chemin),
+            )
+        ),
+        etag=False,
+    )
+
+
+@routeur.delete("/appareils/{identifiant}/medias/{reference}")
+def retirer_media(services: ServicesApi, identifiant: str, reference: str) -> Response:
+    """Retire de la galerie un fichier que nous y avons depose, et attend la confirmation."""
+    return repondre(
+        lambda: services.appareils.retirer_media(identifiant, reference), etag=False
     )

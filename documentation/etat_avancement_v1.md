@@ -1,7 +1,7 @@
 # insta-sender : état d'avancement et reste à faire jusqu'à la V1
 
 Écrit le 2026-11-30 au soir, sur `main` au commit `df89b7c` ; mis à jour le 2026-12-01 (A1,
-B1, B5, D5, D8). Sources : le code, `PASSATION.md`,
+B1, B5, D5, D8) et le 2026-12-02 (D6 tranchée, T1). Sources : le code, `PASSATION.md`,
 `documentation/roadmap.md`, `documentation/roadmap_technique.md`, `documentation/decisions.md`,
 et les essais du jour sur le téléphone 1953.
 
@@ -141,9 +141,9 @@ Les efforts sont des ordres de grandeur, en jours de travail.
 | D3 | **Le parc** : combien d'iPhones (20 comptes = 7 à 10 téléphones à 2–3 comptes, ou 20), location chez ALI (49 $/mois chacun) | B, Cl | budget | — |
 | D4 | **Le superviseur de flotte** : un processus par téléphone, table de travaux, redémarrage, arrêt propre | C | D1 | 3 |
 | D5 | **Fait le 2026-12-01** pour le plafond : le forfait par téléphone existait ; s'ajoute le plafond de toute l'agence (`INSTA_PLAFOND_AGENCE`, par défaut le forfait inclus, lu dans `GET /usage`), vérifié avant chaque session. Reste `max_active_devices` de la clé | C | — | fait (sauf max_active_devices) |
-| D6 | **La décorrélation de flotte** : contraintes déjà déclarées dans les règles mais pas appliquées ; registre partagé des cibles d'abonnement (deux comptes frères ne suivent jamais la même personne) ; pas deux jumelles publiées le même jour | C | — | 3 |
+| D6 | ~~La décorrélation de flotte~~ **Tranchée le 2026-12-02** : rien n'est imposé, on mesure d'abord, par niche (`decisions.md`, 3 bis). La disjonction des cibles d'abonnement est retirée des règles ; les jumelles le même jour étaient déjà exclues par le registre de dérivation. Reste à **mesurer** : journaliser chaque abonnement avec le pseudo lu (avec B12 et la lecture de texte T7), puis montrer dans le rapport de flotte la part commune entre deux comptes d'une niche et les débuts de session à moins de 25 min | C | B12 | 1 |
 | D7 | **Incidents et quarantaine** : classification, compte perdu recyclé, état du compte lu avant chaque session | C+T | — | 2 à 3 |
-| D8 | **Fait le 2026-12-01** : `insta flotte rapport [--jour] [--sans-reseau]` et `GET /flotte/rapport` : sessions faites et manquées (et pourquoi), minutes, publications, médias ratés ou restés sur le téléphone, captures d'échec, crédits du téléphone et de l'agence, abonnés et leur variation sur 24 h, alertes et résumé lisible. Reste la page du site (T1) | C | — | fait (page du site : T1) |
+| D8 | **Fait le 2026-12-01** : `insta flotte rapport [--jour] [--sans-reseau]` et `GET /flotte/rapport` : sessions faites et manquées (et pourquoi), minutes, publications, médias ratés ou restés sur le téléphone, captures d'échec, crédits du téléphone et de l'agence, abonnés et leur variation sur 24 h, alertes et résumé lisible. Page du site faite le 2026-12-02 (T1) | C | — | fait |
 | D9 | **La règle des 48 heures** entre deux créations sur un même téléphone, et la file d'approvisionnement en comptes chauds | C | A4 | 2 |
 | D10 | **Test d'acceptation du jalon D** : vingt comptes une journée sans dépassement de forfait ; un processus tué laisse un téléphone propre | C+T | tout ce qui précède | 1 semaine de calendrier |
 
@@ -151,7 +151,7 @@ Les efforts sont des ordres de grandeur, en jours de travail.
 
 | # | Tâche | Qui | Bloqué par | Effort |
 |---|---|---|---|---|
-| T1 | **Le site** : les nouvelles commandes (`stats`, médias) n'ont pas encore de route API ni de page ; le rapport du matin et la bibliothèque de contenu non plus | C | — | 2 à 3 |
+| T1 | ~~Le site~~ **Fait le 2026-12-02** : onglet **Flotte** (rapport du matin, organisateurs à lancer ou arrêter, affectations à ajouter, modifier, retirer) et onglet **Contenu** (stock de chaque compte, bibliothèque avec vignettes, légendes et publications, stats du suivi d'ALI) ; médias déposés à lister, déposer, retirer dans l'onglet Téléphones. Routes `GET /bibliotheque`, `GET /bibliotheque/vignette`, `GET /stats/comptes`, `GET /stats/publications`, `GET`, `POST` et `DELETE /appareils/{id}/medias`, commande `insta bibliotheque lister`. Vérifié dans le navigateur sur le bac à sable | C | — | fait |
 | T2 | **Le PC Windows** : copier `captures/` et `donnees/` sur le Mac (89 tests sautés), confirmer la nouvelle empreinte du simulateur sous Windows | B | le PC | 0,5 |
 | T3 | Un pseudo suivi d'un badge vérifié n'est pas toujours lu (sans danger, le profil ne s'ouvre pas) | C | captures du PC | 1 |
 | T4 | Une pub capturée en plein défilement n'est pas reconnue sur cette capture-là | C | captures du PC | 1 |

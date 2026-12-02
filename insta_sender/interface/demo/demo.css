@@ -285,3 +285,19 @@ tr.cliquable:hover, tr.choisi { background: var(--surface-2); }
 .telephone-commandes { display: grid; gap: 0.4rem; min-width: 0; }
 .telephone-commandes h3 { margin-top: 0.75rem; }
 #telephone-texte input { flex: 1; min-width: 0; }
+
+/* Flotte et contenu (2026-12-02, T1) --------------------------------------- */
+#onglet-flotte .entete-panneau, #onglet-contenu .entete-panneau { margin-top: 1.5rem; }
+#onglet-flotte .entete-panneau:first-child, #onglet-contenu .entete-panneau:first-child { margin-top: 0; }
+#organisateurs { display: grid; gap: 0.75rem; }
+td.epuise { color: var(--erreur); font-weight: 600; }
+details.modele { margin: 0.75rem 0; }
+details.modele > summary { cursor: pointer; padding: 0.3rem 0; }
+.sources { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 0.75rem; }
+.source { margin: 0; padding: 0.5rem; border: 1px solid var(--bordure); border-radius: var(--rayon); background: var(--surface-2); font-size: 0.85rem; }
+.vignettes { display: grid; grid-template-columns: repeat(auto-fit, minmax(60px, 1fr)); gap: 3px; }
+.vignettes img { width: 100%; aspect-ratio: 4 / 5; object-fit: cover; border-radius: 4px; background: var(--bordure); }
+.sans-vignette { display: grid; place-items: center; aspect-ratio: 4 / 5; color: var(--discret); text-align: center; padding: 0.3rem; overflow-wrap: anywhere; }
+.source figcaption { margin-top: 0.4rem; }
+.source .legende { margin-top: 0.25rem; white-space: pre-wrap; overflow-wrap: anywhere; }
+.source .publications { margin: 0.25rem 0 0; padding-left: 1rem; color: var(--discret); }

@@ -40,6 +40,8 @@
 
   <nav class="onglets" role="tablist" aria-label="Sections">
     <button role="tab" data-onglet="etat" aria-selected="true">État</button>
+    <button role="tab" data-onglet="flotte" aria-selected="false">Flotte</button>
+    <button role="tab" data-onglet="contenu" aria-selected="false">Contenu</button>
     <button role="tab" data-onglet="regles" aria-selected="false">Règles</button>
     <button role="tab" data-onglet="comptes" aria-selected="false">Comptes</button>
     <button role="tab" data-onglet="parametres" aria-selected="false">Paramètres</button>
@@ -59,6 +61,8 @@
       <div id="etat-avertissement"></div>
       <h3>Ce que montre cette page</h3>
       <ul class="explications">
+        <li><strong>Flotte</strong> : le rapport du matin (sessions, publications, échecs, crédits, abonnés, alertes), les organisateurs à lancer ou arrêter, les affectations des comptes.</li>
+        <li><strong>Contenu</strong> : la bibliothèque, ses vignettes et le stock de chaque compte ; les stats Instagram lues par ALI.</li>
         <li><strong>Règles</strong> : lire le fichier, modifier un élément, préparer un lot d'opérations, voir le diff avant d'écrire, provoquer un conflit de version, éditer le texte brut, restaurer une version de l'historique.</li>
         <li><strong>Comptes</strong> : la liste du dépôt et l'état complet d'un compte.</li>
         <li><strong>Paramètres</strong> : le <code>.env</code>, secrets en écriture seule, paramètres lus au démarrage, variables masquées par l'environnement.</li>
@@ -67,6 +71,85 @@
         <li><strong>Journal API</strong> : chaque requête envoyée par cette page, avec ses en-têtes de version et la réponse complète.</li>
       </ul>
       <p class="discret">Le schéma OpenAPI est servi à <a href="/openapi.json">/openapi.json</a>, et la documentation interactive à <a href="/docs">/docs</a>.</p>
+    </section>
+
+    <!-- Flotte (2026-12-02, T1) --------------------------------------------- -->
+    <section id="onglet-flotte" role="tabpanel" class="panneau" hidden>
+      <div class="entete-panneau">
+        <h2>Rapport du matin</h2>
+        <form id="rapport-formulaire" class="groupe-boutons">
+          <label>Journée <input id="rapport-jour" type="date"></label>
+          <label><input id="rapport-sans-reseau" type="checkbox"> sans ALI</label>
+          <button type="submit" class="principal">Lire</button>
+        </form>
+      </div>
+      <p class="discret">Hier par défaut. Sans ALI : ni crédits ni abonnés, rien n'est demandé au réseau. Les crédits sont ceux d'aujourd'hui : ALI ne garde pas ceux d'un jour passé.</p>
+      <div id="rapport" aria-live="polite"></div>
+
+      <div class="entete-panneau">
+        <h2>Organisateurs</h2>
+        <div class="groupe-boutons">
+          <label>Plafond de crédits par jour <input id="organisateur-plafond" type="number" min="1" max="50000" value="6000"></label>
+          <button id="organisateurs-relire">Relire</button>
+        </div>
+      </div>
+      <p class="discret">Un organisateur par téléphone joue les vraies journées de ses comptes, chaque session à son heure. L'arrêter revient à un Ctrl+C : Instagram se ferme, la journée reprendra au prochain lancement.</p>
+      <div id="organisateurs"></div>
+      <div id="organisateurs-resultat" aria-live="polite"></div>
+
+      <div class="entete-panneau">
+        <h2>Affectations</h2>
+        <button id="affectations-relire">Relire</button>
+      </div>
+      <div id="affectations"></div>
+      <h3>Placer un compte sur un téléphone</h3>
+      <form id="affectation" class="formulaire grille-formulaire">
+        <label>Compte <input id="affectation-compte" required placeholder="ava_1"></label>
+        <label>Téléphone <input id="affectation-telephone" required placeholder="ph_…"></label>
+        <label>Pseudo Instagram <input id="affectation-pseudo" required placeholder="sans @"></label>
+        <label>Fuseau <input id="affectation-fuseau" value="America/Chicago"></label>
+        <label>Jour 0 <input id="affectation-debut" type="date" title="vide : aujourd'hui"></label>
+        <label>Niche <input id="affectation-niche" placeholder="facultatif"></label>
+        <label>Modèle <input id="affectation-modele" placeholder="dossier de la bibliothèque"></label>
+        <label><span><input id="affectation-remplacer" type="checkbox"> remplacer l'existante</span></label>
+        <button type="submit" class="principal">Affecter</button>
+      </form>
+      <div id="affectations-resultat" aria-live="polite"></div>
+    </section>
+
+    <!-- Contenu (2026-12-02, T1) -------------------------------------------- -->
+    <section id="onglet-contenu" role="tabpanel" class="panneau" hidden>
+      <div class="entete-panneau">
+        <h2>Bibliothèque</h2>
+        <button id="bibliotheque-relire">Relire</button>
+      </div>
+      <p class="discret">Les sources de <code>INSTA_BIBLIOTHEQUE</code>, et ce que chaque compte peut encore publier : les sources qu'il n'a jamais prises.</p>
+      <div id="bibliotheque-stock"></div>
+      <div id="bibliotheque"></div>
+
+      <div class="entete-panneau">
+        <h2>Stats Instagram</h2>
+        <form id="stats-formulaire" class="groupe-boutons">
+          <label>Fenêtre <select id="stats-fenetre">
+            <option value="24h">24 h</option>
+            <option value="7d" selected>7 jours</option>
+            <option value="30d">30 jours</option>
+            <option value="90d">90 jours</option>
+            <option value="all">tout</option>
+          </select></label>
+          <label>Compte <select id="stats-pseudo"><option value="">tous</option></select></label>
+          <label>Tri <select id="stats-tri">
+            <option value="newest">les plus récentes</option>
+            <option value="views">vues</option>
+            <option value="new_views">nouvelles vues</option>
+            <option value="engagement">engagement</option>
+          </select></label>
+          <button type="submit" class="principal">Lire</button>
+        </form>
+      </div>
+      <p class="discret">Les chiffres que le suivi d'ALI lit chaque jour, sans toucher aux téléphones.</p>
+      <div id="stats-comptes"></div>
+      <div id="stats-publications"></div>
     </section>
 
     <!-- Règles --------------------------------------------------------- -->
@@ -255,6 +338,15 @@
           </form>
           <div id="telephone-detail" class="cartes"></div>
           <div id="telephone-resultat" aria-live="polite"></div>
+          <h3>Médias déposés</h3>
+          <p class="discret">Ce que nous avons mis dans la galerie. Un dépôt coûte 50 crédits et prend des minutes ; la chaîne de contenu dépose et retire seule ceux des vraies journées.</p>
+          <div class="groupe-boutons">
+            <button id="medias-relire">Relire les médias</button>
+            <input id="media-fichier" type="file" accept=".jpg,.jpeg,.png,.heic,.mp4,.mov" aria-label="Fichier à déposer">
+            <button id="media-deposer">Déposer</button>
+          </div>
+          <div id="medias"></div>
+          <div id="medias-resultat" aria-live="polite"></div>
         </div>
       </div>
     </section>

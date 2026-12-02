@@ -147,6 +147,10 @@ Une autre erreur HTTP du serveur sort en `api.http` avec son statut.
 | `GET /comptes` | `compte lister` | les comptes du dépôt |
 | `GET /comptes/{identifiant}` | `compte etat` | l'état complet d'un compte |
 | `GET /flotte/rapport` | `flotte rapport` | le rapport du matin d'une journée (hier par défaut, `?jour=`) : sessions, publications, médias, échecs, crédits, abonnés et alertes ; `?sans_reseau=true` n'interroge pas ALI |
+| `GET /bibliotheque` | `bibliotheque lister` | la bibliothèque de contenu (`INSTA_BIBLIOTHEQUE`) : les sources par modèle et par type, leurs fichiers, légende et publications au registre de dérivation, et par compte affecté à un modèle, les sources de chaque type qu'il n'a jamais prises |
+| `GET /bibliotheque/vignette` | aucune | une vignette JPEG d'un fichier image d'une source, `?source=&rang=&taille=` (32 à 640 px) ; une vidéo n'en a pas. Accepte le ticket d'image, comme la capture |
+| `GET /stats/comptes` | `stats comptes` | les comptes suivis par ALI : abonnés et leur variation, vues, posts, `?fenetre=24h\|7d\|30d\|90d\|all` ; il faut la clé ALI |
+| `GET /stats/publications` | `stats publications` | les posts et reels suivis, vues, likes, commentaires ; `?pseudo=&fenetre=&tri=&limite=` (200 au plus) |
 | `GET /affectations` | `affectation lister` | quel compte vit sur quel téléphone, sous quel pseudo, dans quel fuseau, depuis quel jour 0, dans quelle niche, avec quel modèle de contenu |
 | `PUT /affectations/{compte}` | `affectation ajouter` | place le compte sur un téléphone ; `remplacer` pour en changer |
 | `DELETE /affectations/{compte}` | `affectation retirer` | retire le compte de son téléphone ; son état au dépôt reste |
@@ -289,9 +293,15 @@ uv run insta api servir --bac-a-sable      # puis http://127.0.0.1:8765/
 
 Le serveur sert aussi une page de démonstration sur `/demo/`, et `/` y redirige. Écrite en HTML, CSS
 et JavaScript sans dépendance (`insta_sender/interface/demo/`), elle appelle l'API exactement comme le
-futur site le fera, et sert de référence pour l'écrire. Sept onglets :
+futur site le fera, et sert de référence pour l'écrire. Neuf onglets :
 
 - **État** : le serveur, son mode, le fichier de règles et sa version, et si l'on est en bac à sable ;
+- **Flotte** (2026-12-02) : le rapport du matin d'une journée (alertes en tête, crédits de l'agence et
+  des téléphones, tableau par compte avec abonnés), les organisateurs par téléphone avec leurs
+  sessions du jour, à lancer ou arrêter, et les affectations, à ajouter, modifier ou retirer ;
+- **Contenu** (2026-12-02) : le stock de chaque compte, puis la bibliothèque par modèle et par type,
+  avec vignettes, légendes et publications ; les stats Instagram du suivi d'ALI, comptes et
+  publications ;
 - **Règles** : l'arbre du document, déplié à la demande ; un inspecteur qui lit un élément et sa
   ligne ; un lot d'opérations avec aperçu du diff et application par `If-Match` ; six exemples à
   rejouer, acceptés ou refusés exprès (poids qui doivent sommer à un, action interdite, clé qui
@@ -304,7 +314,8 @@ futur site le fera, et sert de référence pour l'écrire. Sept onglets :
 - **Simulations** : lancement, suivi de l'état chaque seconde, rapport avec moyennes par jour,
   histogramme et coût ;
 - **Téléphones** : le flux en direct, une capture, la prise de main, et le pilotage sur l'image
-  (clic, glisser, appui tenu, molette, boutons, texte), voir la section 9 bis ;
+  (clic, glisser, appui tenu, molette, boutons, texte), voir la section 9 bis ; les médias déposés,
+  à retirer, et le dépôt d'un fichier ;
 - **Journal API** : chaque requête de la page, ses en-têtes de version, son corps et la réponse.
 
 **Le bac à sable.** `--bac-a-sable` refait à chaque lancement `donnees/bac_a_sable/` : une copie des
@@ -331,6 +342,9 @@ Le bac à sable impose le rejeu, qui dessine un écran synthétique.
 | `POST /appareils/{identifiant}/session` | prendre la main, `{"etiquette": "..."}` visible par l'équipe |
 | `DELETE /appareils/{identifiant}/session` | rendre la main |
 | `POST /appareils/{identifiant}/actions` | une action en pixels de capture, voir ci-dessous |
+| `GET /appareils/{identifiant}/medias` | les fichiers que nous avons déposés dans la galerie, et où en est chacun (`appareil media lister`) |
+| `POST /appareils/{identifiant}/medias` | dépose le corps brut (`application/octet-stream`) nommé `?nom=photo.jpg` : 50 crédits chez ALI, la réponse attend la livraison (des minutes). Extensions jpg, jpeg, png, heic, mp4, mov ; 200 Mo au plus ; le fichier n'est gardé sur le serveur que le temps de l'envoi (`appareil media envoyer`) |
+| `DELETE /appareils/{identifiant}/medias/{reference}` | retire de la galerie un fichier déposé, et attend la confirmation (`appareil media retirer`) |
 
 Actions, distinguées par `type` : `tap` (`x`, `y`), `appui_long` (`appui_ms`), `balayage` (`x1`,
 `y1`, `x2`, `y2`), `defilement` (`dy`, positif vers le bas), `texte`, `touche` (`accueil`,
@@ -415,8 +429,8 @@ compte, et un utilisateur retiré, réinitialisé ou dont le rôle a changé per
 
 | Rôle | Peut |
 |---|---|
-| `lecture` | tout lire : règles, comptes, affectations, paramètres sans leurs secrets, simulations, organisateurs |
-| `operateur` | en plus : simuler, lancer et arrêter l'organisateur, tout ce qui touche un téléphone (même lire : chaque état, capture ou flux coûte des crédits) |
+| `lecture` | tout lire : règles, comptes, affectations, paramètres sans leurs secrets, simulations, organisateurs, rapport de flotte, bibliothèque et vignettes, stats du suivi d'ALI |
+| `operateur` | en plus : simuler, lancer et arrêter l'organisateur, tout ce qui touche un téléphone (même lire : chaque état, capture ou flux coûte des crédits), déposer et retirer un média |
 | `admin` | en plus : écrire les règles, les affectations, les paramètres (`.env`), gérer les utilisateurs, lire le journal d'audit |
 
 La table route par route est dans `insta_sender/interface/routes/droits.py` ; une route qui n'y
@@ -435,7 +449,7 @@ la personne est `local`, admin.
 | `POST /auth/passkey/jeton` | aucune | `{"ceremonie", "reponse"}` : la signature de la passkey, contre un jeton |
 | `POST /auth/invitation/options` | aucune | `{"jeton"}` du lien d'invitation : les options de `navigator.credentials.create` |
 | `POST /auth/invitation/inscription` | aucune | `{"ceremonie", "reponse", "nom_passkey"}` : inscrit la passkey, consomme l'invitation, rend un jeton |
-| `POST /auth/ticket` | aucune | un ticket de 2 minutes pour `?ticket=` sur la capture et le flux (une balise `<img>` n'envoie pas d'en-tête) |
+| `POST /auth/ticket` | aucune | un ticket de 2 minutes pour `?ticket=` sur la capture, le flux et la vignette (une balise `<img>` n'envoie pas d'en-tête) |
 
 Un nom inconnu reçoit un défi comme un autre. Tout refus sort sous `auth.refusee` avec le même
 message ; la vraie raison (clé inconnue, signature fausse, défi rejoué ou expiré) va au journal

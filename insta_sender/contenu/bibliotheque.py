@@ -104,6 +104,10 @@ class Bibliotheque:
         """
         return self._par_identifiant[identifiant]
 
+    def modeles(self) -> tuple[str, ...]:
+        """Les modeles qui ont au moins une source, dans l'ordre alphabetique."""
+        return tuple(sorted({modele for modele, _ in self._rangees}))
+
     def sources(self, modele: str, type_publication: TypePublication) -> tuple[Source, ...]:
         """Les sources d'un modele pour un type, dans l'ordre de leur identifiant."""
         rangees = self._rangees.get((modele, type_publication), [])

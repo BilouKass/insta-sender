@@ -63,6 +63,13 @@ CORRESPONDANCES: dict[str, str] = {
     "organiser": "POST /organisateur/{telephone}",
     # Le rapport de flotte, 2026-12-01.
     "flotte rapport": "GET /flotte/rapport",
+    # Le site, 2026-12-02 (T1).
+    "bibliotheque lister": "GET /bibliotheque",
+    "stats comptes": "GET /stats/comptes",
+    "stats publications": "GET /stats/publications",
+    "appareil media lister": "GET /appareils/{identifiant}/medias",
+    "appareil media envoyer": "POST /appareils/{identifiant}/medias",
+    "appareil media retirer": "DELETE /appareils/{identifiant}/medias/{reference}",
 }
 """Chaque commande et la route qui fait la meme chose."""
 
@@ -71,13 +78,6 @@ COMMANDES_SANS_ROUTE = {
     "api schema": "ecrit ce que le serveur sert deja a /openapi.json",
     "connexion": "le client de POST /auth/defi et POST /auth/jeton : il signe le defi sur "
     "la machine de la personne (2026-11-15)",
-    "appareil media lister": "outil de releve et de l'organisateur (2026-11-30) ; le site "
-    "n'en a pas encore l'usage",
-    "appareil media envoyer": "idem",
-    "appareil media retirer": "idem",
-    "stats comptes": "le suivi Instagram d'ALI, lu en ligne de commande (2026-11-30) ; le "
-    "site n'en a pas encore l'usage",
-    "stats publications": "idem",
 }
 ROUTES_SANS_COMMANDE = {
     "GET /etat": "decrit le serveur lance, que la ligne de commande n'est pas",
@@ -101,6 +101,8 @@ ROUTES_SANS_COMMANDE = {
     "POST /auth/ticket": "le ticket sert a une balise <img> du site",
     "GET /organisateur": "l'etat des organisateurs que le serveur a lances",
     "DELETE /organisateur/{telephone}": "en ligne de commande : Ctrl+C, ou systemctl stop",
+    "GET /bibliotheque/vignette": "une image pour une balise <img> du site ; en ligne de "
+    "commande, les fichiers sont sur le disque",
 }
 
 

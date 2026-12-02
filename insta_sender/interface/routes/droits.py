@@ -6,7 +6,8 @@ que chaque route servie y figure.
 
 - `None` : publique, sans jeton (se connecter, savoir si le serveur repond) ;
 - `lecture` : lire les regles, les comptes, les affectations, les parametres sans
-  leurs secrets, les simulations et l'organisateur ;
+  leurs secrets, les simulations et l'organisateur, le rapport de flotte, la
+  bibliotheque de contenu et les stats du suivi d'ALI ;
 - `operateur` : en plus, simuler, lancer et arreter l'organisateur, et tout ce qui
   touche un telephone (meme lire : chaque etat, capture ou flux coute des credits) ;
 - `admin` : en plus, ecrire les regles, les affectations, les parametres (`.env`),
@@ -43,6 +44,10 @@ DROITS: dict[str, Role] = {
     "POST /regles/valider": "lecture",
     "GET /comptes": "lecture",
     "GET /flotte/rapport": "lecture",
+    "GET /bibliotheque": "lecture",
+    "GET /bibliotheque/vignette": "lecture",
+    "GET /stats/comptes": "lecture",
+    "GET /stats/publications": "lecture",
     "GET /comptes/{identifiant}": "lecture",
     "GET /affectations": "lecture",
     "GET /parametres": "lecture",
@@ -58,6 +63,9 @@ DROITS: dict[str, Role] = {
     "POST /appareils/{identifiant}/session": "operateur",
     "DELETE /appareils/{identifiant}/session": "operateur",
     "POST /appareils/{identifiant}/actions": "operateur",
+    "GET /appareils/{identifiant}/medias": "operateur",
+    "POST /appareils/{identifiant}/medias": "operateur",
+    "DELETE /appareils/{identifiant}/medias/{reference}": "operateur",
     "POST /organisateur/{telephone}": "operateur",
     "DELETE /organisateur/{telephone}": "operateur",
     # admin
@@ -78,11 +86,15 @@ DROITS: dict[str, Role] = {
 """Le role minimal de chaque route qui exige un jeton."""
 
 ROUTES_IMAGE = frozenset(
-    {"GET /appareils/{identifiant}/capture", "GET /appareils/{identifiant}/flux"}
+    {
+        "GET /appareils/{identifiant}/capture",
+        "GET /appareils/{identifiant}/flux",
+        "GET /bibliotheque/vignette",
+    }
 )
 """Les routes qu'une balise `<img>` ouvre : elle ne sait pas envoyer d'en-tete
 `Authorization`, alors elles acceptent aussi un ticket court, `?ticket=...`, que
-`POST /auth/ticket` delivre."""
+`POST /auth/ticket` delivre. La vignette de la bibliotheque aussi (2026-12-02)."""
 
 
 def role_exige(route: str) -> Role | None:

@@ -604,10 +604,19 @@ contraintes:
     # Client : "jamais 3 abonnements juste sur la session du matin".
     - {cle: repartition_follows_par_creneau, mode: profil_different, fenetre_jours: 2, ecart_min: 0.35}
 
+  # Decision de Baptiste du 2026-12-02 : rien n'est impose entre les comptes tant
+  # qu'on n'a pas vu de correlation. On mesure d'abord, par niche (une niche exclut
+  # les autres), dans le rapport de flotte ; une regle ne s'ajoute que si la mesure
+  # montre une forte ressemblance.
   decorrelation_flotte:
+    # Declaree, non appliquee : sur toute la flotte, vingt comptes a trois sessions
+    # n'y tiendraient pas. A mesurer par niche.
     - {cle: heure_debut_session, mode: ecart_min, fenetre_jours: 1, ecart_min: 25.0}
-    # Client : "jamais similaire entre les comptes".
-    - {cle: cibles_abonnement, mode: disjoint, fenetre_jours: 7}
+    # Client : "jamais similaire entre les comptes". La disjonction des cibles
+    # d'abonnement (`cibles_abonnement`, 7 jours) est retiree le 2026-12-02 :
+    # certains abonnements communs sont normaux, Instagram recommande les memes
+    # profils dans une niche. Chaque abonnement sera journalise avec le pseudo lu,
+    # et la part commune entre deux comptes d'une niche mesuree.
     # La reutilisation des sources entre comptes est dans publication.sources :
     # une disjonction sur trente jours interdisait de decliner une source.
 

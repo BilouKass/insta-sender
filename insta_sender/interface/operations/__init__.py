@@ -20,7 +20,9 @@ comme avant.
 - `parametres` : lecture des parametres et reecriture du `.env` ;
 - `simulation` : la demande de simulation, son controle, son execution ;
 - `comptes` : liste et etat des comptes du depot ;
-- `affectations` : quel compte vit sur quel telephone, sous quel pseudo.
+- `affectations` : quel compte vit sur quel telephone, sous quel pseudo ;
+- `flotte` : le rapport du matin ;
+- `contenu` : la bibliotheque, son stock par compte, ses vignettes.
 """
 
 from __future__ import annotations
@@ -31,6 +33,7 @@ from insta_sender.interface.operations.affectations import (
     retirer_affectation,
 )
 from insta_sender.interface.operations.comptes import LigneCompte, etat_compte, lister_comptes
+from insta_sender.interface.operations.contenu import lister_bibliotheque, vignette_source
 from insta_sender.interface.operations.contexte import (
     Contexte,
     construire_contexte,
@@ -110,6 +113,7 @@ __all__ = [
     "lire_parametres",
     "lire_regles",
     "lister_affectations",
+    "lister_bibliotheque",
     "lister_comptes",
     "modifier_parametres",
     "modifier_regles",
@@ -127,4 +131,5 @@ __all__ = [
     "valider_regles",
     "valider_texte_regles",
     "verifier_simulation",
+    "vignette_source",
 ]

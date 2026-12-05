@@ -1,9 +1,10 @@
 """Moteur d'execution de l'arbre de comportement, hors ligne.
 
-Il deroule une session exactement comme le fera l'executeur reel, mais sans
-telephone : aucune perception, aucun geste envoye, aucune minute facturee. Les
-variables qui viendront de l'ecran sont simulees et clairement identifiees comme
-telles, voir `PerceptionSimulee`.
+Il deroule une session en parcourant les arbres de comportement. Il ne sait pas
+s'il joue sur un telephone : l'`Executant` et la `Perception` lui sont donnes par
+l'appelant (`parcours.jouer_session`, l'essai reel), simules ou reels. Les variables
+qui viendront de l'ecran sont pour l'instant simulees, voir
+`session.perception_simulee`.
 
 Ce que le moteur garantit, et qui est verifiable par les tests :
 
@@ -55,12 +56,11 @@ from insta_sender.action.executant import (
     IssueAction,
     SessionInterrompue,
 )
-from insta_sender.action.simule import ExecutantSimule
 from insta_sender.comportement.aleatoire import Aleatoire
 from insta_sender.comportement.contraintes import tirer_sous_contrainte
 from insta_sender.compte.etat import HistoriqueQuotas
 from insta_sender.configuration.journalisation import journal
-from insta_sender.perception.perception import CaracteristiquesContenu, Perception
+from insta_sender.perception.perception import Perception
 from insta_sender.scenario.actions_uniques import ActionUniquePrevue
 from insta_sender.scenario.modeles import ModeleBase, Reference, decaler_logit, expression
 from insta_sender.scenario.niches import RechercheNiche, TermeTire, TypeTerme, tirer_terme
@@ -183,6 +183,26 @@ class Evenement:
     temps_consomme: bool = True
     """Faux quand la valeur tiree decrit le CONTENU et non le comportement,
     par exemple la longueur d'un reel qui se charge."""
+
+
+@dataclass(frozen=True)
+class ResultatSession:
+    """Ce qu'une session a donne : son journal et ce que l'appelant doit retenir.
+
+    Rendu par `MoteurSession.derouler` depuis le 2026-12-06 ; auparavant, l'appelant
+    lisait six listes publiques du moteur apres coup.
+    """
+
+    journal: tuple[Evenement, ...]
+    publications_emises: tuple[PublicationPrevue, ...]
+    """Les publications effectivement emises, sans celles restees sans source."""
+    consultations_emises: tuple[ConsultationEmise, ...]
+    elements_non_emis: tuple[ElementSession, ...]
+    """Ce qui etait prevu et n'est pas parti : a liberer, jamais perdu en silence."""
+    actions_uniques_faites: tuple[str, ...]
+    """Les actions uniques faites ou d'effet incertain ; une ratee reste due."""
+    termes_cherches: tuple[str, ...]
+    """Les termes vraiment tapes, pour l'historique de recherche du compte."""
 
 
 @dataclass
@@ -324,33 +344,6 @@ class CompteurQuotas:
         self._memoire.reprises[action] = self._instant(minute) + delai_min
 
 
-class PerceptionSimulee:
-    """Remplace la couche perception pendant une simulation.
-
-    En execution reelle, ces variables viennent de l'ecran : les hashtags disent
-    si le contenu appartient a la niche, les compteurs disent si l'engagement est
-    eleve. Ici elles sont tirees, avec des proportions plausibles a reviser des
-    que la premiere sonde aura mesure le reel.
-    """
-
-    def __init__(self, alea: Aleatoire, part_niche: float = 0.35) -> None:
-        self.alea = alea
-        """Le flux de la perception, `derive("perception")` de la session."""
-        self.part_niche = part_niche
-
-    def nouveau_contenu(self, orientation: str | None) -> CaracteristiquesContenu:
-        """Tire les caracteristiques observables du contenu affiche."""
-        part = self.part_niche if orientation == "niche_modele" else self.part_niche * 0.4
-        # L'ordre des tirages est celui du modele d'origine : ne pas le changer,
-        # l'empreinte du simulateur en depend.
-        return CaracteristiquesContenu(
-            contenu_dans_niche=self.alea.bernoulli(part),
-            engagement_visible_eleve=self.alea.bernoulli(0.18),
-            story_de_femme=self.alea.bernoulli(0.55),
-            deja_abonne=self.alea.bernoulli(0.06),
-        )
-
-
 class MoteurSession:
     """Deroule une session en parcourant les arbres de comportement."""
 
@@ -360,16 +353,16 @@ class MoteurSession:
         jour: JourEffectif,
         alea: Aleatoire,
         quotas: CompteurQuotas,
+        *,
+        executant: Executant,
+        perception: Perception,
         ajustements: AjustementsJour | None = None,
-        perception: Perception | None = None,
-        executant: Executant | None = None,
         recherche: RechercheNiche | None = None,
     ) -> None:
         self.regles = regles
         self.recherche = recherche
         """Le vocabulaire de la niche du compte ; None : les recherches ne tapent rien."""
-        self.termes_cherches: list[str] = []
-        """Les termes vraiment tapes pendant la session, pour l'historique du compte."""
+        self._termes_cherches: list[str] = []
         self.jour = jour
         self.alea = alea
         self.quotas = quotas
@@ -377,9 +370,10 @@ class MoteurSession:
         self.vitesse = regles.gestes.categorie_vitesse.inclinee(
             self.ajustements.inclinaison_vitesse
         )
-        self.perception: Perception = perception or PerceptionSimulee(alea.derive("perception"))
-        self.executant: Executant = executant or ExecutantSimule()
-        """Joue les actions et dit ce qui s'est passe ; simule par defaut."""
+        self.perception = perception
+        """Ce que le contenu affiche EST ; simulee tant que C2 n'est pas ecrite."""
+        self.executant = executant
+        """Joue les actions et dit ce qui s'est passe."""
         self.contexte: dict[str, Any] = {
             "jour_protocole": jour.jour,
             "orientation": jour.orientation,
@@ -387,7 +381,7 @@ class MoteurSession:
             "precedent_temps_visionnage_s": 0.0,
         }
         self.memoire_vitesse: dict[str, str] = {}
-        self.journal: list[Evenement] = []
+        self._evenements: list[Evenement] = []
         self._minute = 0.0
         self._fin = 0.0
         self._activite = ""
@@ -395,13 +389,10 @@ class MoteurSession:
         self._a_consomme = False
         self._fin_dernier_element = 0.0
         self._apres_dernier_element = 0.0
-        self.publications_emises: list[PublicationPrevue] = []
-        """Les publications effectivement emises, sans celles restees sans source."""
-        self.consultations_emises: list[ConsultationEmise] = []
-        self.elements_non_emis: list[ElementSession] = []
-        """Ce qui etait prevu et n'est pas parti : a liberer, jamais perdu en silence."""
-        self.actions_uniques_faites: list[str] = []
-        """Les actions uniques que l'executant a faites (ou dont l'effet est incertain)."""
+        self._publications_emises: list[PublicationPrevue] = []
+        self._consultations_emises: list[ConsultationEmise] = []
+        self._elements_non_emis: list[ElementSession] = []
+        self._actions_uniques_faites: list[str] = []
         self._derniere_echouee = ""
         """La derniere action que l'executant a rendue echouee, pour couper une entree."""
         self._echecs = 0
@@ -430,8 +421,8 @@ class MoteurSession:
         elements: Sequence[ElementSession] = (),
         sans_source: Collection[int] = (),
         publiees_du_jour: Collection[int] = (),
-    ) -> list[Evenement]:
-        """Deroule une session planifiee et renvoie son journal.
+    ) -> ResultatSession:
+        """Deroule une session planifiee et rend son journal et ce qu'elle a emis.
 
         Les activites s'enchainent selon la chaine de Markov du plan de journee du
         jour, jusqu'a epuisement du temps planifie. Les publications de la session,
@@ -484,7 +475,7 @@ class MoteurSession:
                     element = self._en_attente.pop(0)
                     if isinstance(element, PublicationPrevue):
                         self._publier(element, element.rang in manquantes)
-                        publiees.update(p.rang for p in self.publications_emises)
+                        publiees.update(p.rang for p in self._publications_emises)
                     elif isinstance(element, ActionUniquePrevue):
                         self._action_unique(element)
                     else:
@@ -513,7 +504,14 @@ class MoteurSession:
         for element in self._en_attente:
             self._noter_non_emis(element)
         self._en_attente = []
-        return self.journal
+        return ResultatSession(
+            tuple(self._evenements),
+            tuple(self._publications_emises),
+            tuple(self._consultations_emises),
+            tuple(self._elements_non_emis),
+            tuple(self._actions_uniques_faites),
+            tuple(self._termes_cherches),
+        )
 
     def _echeance(self, element: ElementSession) -> float:
         """Instant a partir duquel un element peut partir.
@@ -554,9 +552,9 @@ class MoteurSession:
             self._noter(libelle, issue, 0, detail, resultat.duree_s)
             if issue is Issue.ECHOUEE:
                 # Rien n'a ete publie : la source reservee est rendue a l'appelant.
-                self.elements_non_emis.append(prevue)
+                self._elements_non_emis.append(prevue)
             else:
-                self.publications_emises.append(prevue)
+                self._publications_emises.append(prevue)
             self._minute += resultat.duree_s / 60.0
             self._apres_element(prevue.apres_min)
         self._activite = precedente
@@ -576,7 +574,7 @@ class MoteurSession:
                 raison=resultat.raison,
             )
         else:
-            self.actions_uniques_faites.append(prevue.action)
+            self._actions_uniques_faites.append(prevue.action)
         self._minute += resultat.duree_s / 60.0
         self._apres_element(prevue.apres_min)
         self._activite = precedente
@@ -606,7 +604,7 @@ class MoteurSession:
             issue = _ISSUE_DE[resultat.issue]
             self._noter(LIBELLE_CONSULTATION, issue, 0, detail, resultat.duree_s)
             if issue is not Issue.ECHOUEE:
-                self.consultations_emises.append(
+                self._consultations_emises.append(
                     ConsultationEmise(prevue, tuple(r for r, _ in gardees), prevue.reportees)
                 )
             self._minute += resultat.duree_s / 60.0
@@ -626,7 +624,7 @@ class MoteurSession:
             self._activite = ACTIVITE_STATS
             libelle, detail = LIBELLE_CONSULTATION, ""
         self._noter(libelle, Issue.NON_EMISE, 0, detail)
-        self.elements_non_emis.append(element)
+        self._elements_non_emis.append(element)
         self._activite = precedente
 
     def _poids_activites(self, table: dict[str, float]) -> list[float]:
@@ -667,46 +665,49 @@ class MoteurSession:
     def _executer(self, noeud: Noeud, profondeur: int) -> None:
         if profondeur > _PROFONDEUR_MAX or self._minute >= self._borne():
             return
+        refus = self._refus(noeud)
+        if refus is not None:
+            issue, detail = refus
+            self._noter(self._libelle(noeud), issue, profondeur, detail)
+            return
+        self._jouer_forme(noeud, profondeur)
+        for enfant in noeud.enchainer:
+            self._executer(enfant, profondeur)
 
-        libelle = self._libelle(noeud)
+    def _refus(self, noeud: Noeud) -> tuple[Issue, str] | None:
+        """Le premier controle qui refuse le noeud, et pourquoi ; None s'il passe.
 
+        L'ordre est celui du journal et des tirages : capacite, garde, quota, delai,
+        puis probabilite, seule a tirer. Ne pas le changer : l'empreinte en depend.
+        """
         # 1. La capacite d'abord : une action non debloquee est IMPOSSIBLE.
         if noeud.requiert_capacite and not self.jour.autorise(noeud.requiert_capacite):
-            self._noter(libelle, Issue.SANS_CAPACITE, profondeur, noeud.requiert_capacite)
-            return
-
+            return Issue.SANS_CAPACITE, noeud.requiert_capacite
         # 2. La garde.
         if noeud.si is not None and not expression(noeud.si).evaluer(
             self.contexte, self._fonctions()
         ):
-            self._noter(libelle, Issue.GARDE_FAUSSE, profondeur, noeud.si)
-            return
-
+            return Issue.GARDE_FAUSSE, noeud.si
         # 3. Le quota.
         for quota in noeud.quotas:
             if self.quotas.sature(quota, self._minute):
-                self._noter(libelle, Issue.QUOTA_SATURE, profondeur, quota)
-                return
-
+                return Issue.QUOTA_SATURE, quota
         # 4. Le delai depuis la derniere fois que l'action a eu lieu.
         if (
             noeud.delai_depuis_precedent_min is not None
             and noeud.action is not None
             and not self.quotas.delai_ecoule(noeud.action, self._minute)
         ):
-            self._noter(libelle, Issue.DELAI_NON_ECOULE, profondeur, noeud.action)
-            return
-
+            return Issue.DELAI_NON_ECOULE, noeud.action
         # 5. La probabilite.
         if noeud.probabilite is not None:
             probabilite = self._resoudre_probabilite(noeud.probabilite)
             if not self.alea.derive("tirages").bernoulli(probabilite):
-                self._noter(
-                    libelle, Issue.TIRAGE_DEFAVORABLE, profondeur, f"p={probabilite:.3f}"
-                )
-                return
+                return Issue.TIRAGE_DEFAVORABLE, f"p={probabilite:.3f}"
+        return None
 
-        # 6. La forme du noeud.
+    def _jouer_forme(self, noeud: Noeud, profondeur: int) -> None:
+        """Joue le noeud selon sa forme : sequence, boucle, choix, sous-activite ou action."""
         if noeud.sequence is not None:
             for enfant in noeud.sequence:
                 self._executer(enfant, profondeur)
@@ -724,9 +725,6 @@ class MoteurSession:
             )
         elif noeud.action is not None:
             self._emettre(noeud, profondeur)
-
-        for enfant in noeud.enchainer:
-            self._executer(enfant, profondeur)
 
     def _choisir_branche(self, noeud: Noeud, profondeur: int) -> None:
         assert noeud.choix_pondere is not None
@@ -752,10 +750,35 @@ class MoteurSession:
             self._executer(enfant, profondeur)
 
     def _emettre(self, noeud: Noeud, profondeur: int) -> None:
-        """Emet une action : consomme du temps, met a jour contexte, quotas et delais."""
+        """Emet une action : consomme du temps, met a jour contexte, quotas et delais.
+
+        UNE REPETITION, UN EVENEMENT. Trois passes sur un reel sont trois periodes
+        distinctes, chacune avec sa propre duree et son propre geste. Les agreger en
+        un seul evenement effacerait justement l'irregularite qu'on vient de produire.
+        Une action echouee ne consomme ni quota ni effet, et arrete ses repetitions ;
+        une action incertaine compte comme faite : mieux vaut un like de moins qu'un
+        like rejoue deux fois. Le temps reellement passe compte dans tous les cas.
+        """
         assert noeud.action is not None
         alea_durees = self.alea.derive("durees")
+        repetitions, tirages = self._tirer_durees(noeud, alea_durees)
+        libelle = self._libelle(noeud)
+        durees: list[float] = []
+        for rang, tirage in enumerate(tirages, start=1):
+            duree = self._jouer_repetition(
+                noeud, profondeur, libelle, rang, repetitions, tirage
+            )
+            if duree is None:
+                break
+            durees.append(duree)
+        else:
+            self._apres_emission(noeud, durees)
+        if noeud.pause_apres is not None:
+            loi = self._loi(noeud.pause_apres)
+            self._minute += self.executant.attendre(loi.tirer(alea_durees)) / 60.0
 
+    def _tirer_durees(self, noeud: Noeud, alea_durees: Aleatoire) -> tuple[int, list[float]]:
+        """Le nombre de repetitions annonce, et la duree tiree de chacune."""
         repetitions = 1
         if noeud.repetitions is not None:
             loi = self._loi(noeud.repetitions)
@@ -781,69 +804,65 @@ class MoteurSession:
         if noeud.duree_fraction_de:
             reference = float(self.contexte.get(noeud.duree_fraction_de, 0) or 0)
             tirages = [tirage * reference for tirage in tirages]
+        return repetitions, tirages
 
-        # UNE REPETITION, UN EVENEMENT. Trois passes sur un reel sont trois
-        # periodes distinctes, chacune avec sa propre duree et son propre geste.
-        # Les agreger en un seul evenement effacerait justement l'irregularite
-        # qu'on vient de produire.
-        # L'executant joue chaque repetition et dit ce qui s'est passe. Une action
-        # echouee ne consomme ni quota ni effet, et arrete ses repetitions ; une
-        # action incertaine compte comme faite : mieux vaut un like de moins qu'un
-        # like rejoue deux fois. Le temps reellement passe compte dans tous les cas.
-        libelle = self._libelle(noeud)
-        durees: list[float] = []
-        echouee = False
-        for rang, tirage in enumerate(tirages, start=1):
-            detail, vitesse = self._detail(noeud)
-            if repetitions > 1:
-                detail = f"passe {rang}/{repetitions}" + (f", {detail}" if detail else "")
-            # Un terme de la niche, tire sur son propre flux : sans niche, rien ne
-            # change, ni la demande ni les autres tirages.
-            terme = self._tirer_terme() if noeud.terme_de_niche else None
-            if terme is not None:
-                detail = f"{terme.type} {terme.saisi}" + (f", {detail}" if detail else "")
-            prevue = tirage if noeud.consomme_du_temps else 0.0
-            resultat = self.executant.executer(
-                DemandeAction(
-                    noeud.action,
-                    prevue,
-                    detail,
-                    terme.saisi if terme is not None else None,
-                    vitesse,
-                )
+    def _jouer_repetition(
+        self,
+        noeud: Noeud,
+        profondeur: int,
+        libelle: str,
+        rang: int,
+        repetitions: int,
+        tirage: float,
+    ) -> float | None:
+        """Une repetition jouee par l'executant ; sa duree, ou None si elle a echoue."""
+        assert noeud.action is not None
+        detail, vitesse = self._detail(noeud)
+        if repetitions > 1:
+            detail = f"passe {rang}/{repetitions}" + (f", {detail}" if detail else "")
+        # Un terme de la niche, tire sur son propre flux : sans niche, rien ne
+        # change, ni la demande ni les autres tirages.
+        terme = self._tirer_terme() if noeud.terme_de_niche else None
+        if terme is not None:
+            detail = f"{terme.type} {terme.saisi}" + (f", {detail}" if detail else "")
+        prevue = tirage if noeud.consomme_du_temps else 0.0
+        resultat = self.executant.executer(
+            DemandeAction(
+                noeud.action,
+                prevue,
+                detail,
+                terme.saisi if terme is not None else None,
+                vitesse,
             )
-            issue = _ISSUE_DE[resultat.issue]
-            if terme is not None and issue is not Issue.ECHOUEE:
-                self.termes_cherches.append(terme.terme)
-            # `consomme_du_temps` ne gouverne QUE l'horloge. La valeur tiree reste
-            # disponible pour le contexte, ce qui permet a une action de poser la
-            # longueur d'un reel sans faire avancer le temps.
-            duree = resultat.duree_s if noeud.consomme_du_temps else tirage
-            self._noter(libelle, issue, profondeur, detail, duree, noeud.consomme_du_temps)
-            if noeud.consomme_du_temps:
-                self._minute += duree / 60.0
-            if issue is Issue.ECHOUEE:
-                echouee = True
-                self._echecs += 1
-                self._derniere_echouee = noeud.action
-                break
-            durees.append(duree)
-            for quota in noeud.quotas:
-                self.quotas.consommer(quota, self._minute)
+        )
+        issue = _ISSUE_DE[resultat.issue]
+        if terme is not None and issue is not Issue.ECHOUEE:
+            self._termes_cherches.append(terme.terme)
+        # `consomme_du_temps` ne gouverne QUE l'horloge. La valeur tiree reste
+        # disponible pour le contexte, ce qui permet a une action de poser la
+        # longueur d'un reel sans faire avancer le temps.
+        duree = resultat.duree_s if noeud.consomme_du_temps else tirage
+        self._noter(libelle, issue, profondeur, detail, duree, noeud.consomme_du_temps)
+        if noeud.consomme_du_temps:
+            self._minute += duree / 60.0
+        if issue is Issue.ECHOUEE:
+            self._echecs += 1
+            self._derniere_echouee = noeud.action
+            return None
+        for quota in noeud.quotas:
+            self.quotas.consommer(quota, self._minute)
+        return duree
 
-        if not echouee:
-            # Le delai minimal est tire a chaque emission et court a partir de cet
-            # instant : l'ecart entre deux abonnements n'est jamais deux fois le meme.
-            if noeud.delai_depuis_precedent_min is not None:
-                loi = self._loi(noeud.delai_depuis_precedent_min)
-                delai = loi.tirer(self.alea.derive("delais"))
-                self.quotas.imposer_delai(noeud.action, self._minute, delai)
-
-            self._mettre_a_jour_contexte(noeud, sum(durees))
-
-        if noeud.pause_apres is not None:
-            loi = self._loi(noeud.pause_apres)
-            self._minute += self.executant.attendre(loi.tirer(alea_durees)) / 60.0
+    def _apres_emission(self, noeud: Noeud, durees: list[float]) -> None:
+        """Apres une emission reussie : le delai avant la prochaine, et le contexte."""
+        assert noeud.action is not None
+        # Le delai minimal est tire a chaque emission et court a partir de cet
+        # instant : l'ecart entre deux abonnements n'est jamais deux fois le meme.
+        if noeud.delai_depuis_precedent_min is not None:
+            loi = self._loi(noeud.delai_depuis_precedent_min)
+            delai = loi.tirer(self.alea.derive("delais"))
+            self.quotas.imposer_delai(noeud.action, self._minute, delai)
+        self._mettre_a_jour_contexte(noeud, sum(durees))
 
     def _tirer_terme(self) -> TermeTire | None:
         """Un terme de la niche du compte, hors des recents et de ceux de la session.
@@ -861,7 +880,7 @@ class MoteurSession:
                 self.recherche.lexique,
                 self.recherche.niche,
                 self.alea.derive("recherche"),
-                self.recherche.exclus | set(self.termes_cherches),
+                self.recherche.exclus | set(self._termes_cherches),
                 types,
             )
         except KeyError:
@@ -941,7 +960,7 @@ class MoteurSession:
     ) -> None:
         if issue in ISSUES_ENVOYEES and temps_consomme and duree > 0:
             self._a_consomme = self._activite not in _ACTIVITES_INTERCALEES
-        self.journal.append(
+        self._evenements.append(
             Evenement(
                 minute=self._minute,
                 profondeur=profondeur,

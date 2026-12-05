@@ -636,6 +636,27 @@ Rien n'a tourné sur un vrai téléphone.
    l'organisateur garde sa trace complète au journal (`exc_info`).
    `tests/test_architecture.py::test_except_exception_seulement_aux_frontieres` liste les 17
    dérogations avec leur raison : un nouvel `except Exception` hors liste fait échouer la suite.
+   Commité `188f140`.
+10. **Moteur de session** (2026-12-06) :
+    - `MoteurSession` exige son `Executant` et sa `Perception` (mots-clés, sans défaut) :
+      il n'importe plus `ExecutantSimule`. `PerceptionSimulee` vit dans
+      `session/perception_simulee.py` ; `parcours.jouer_session` et l'essai réel choisissent
+      (exécutant simulé si aucun n'est donné, perception toujours simulée tant que C2 n'est
+      pas écrite) ;
+    - `derouler` rend un `ResultatSession` figé (journal, publications et consultations
+      émises, éléments non émis, actions uniques faites, termes cherchés) au lieu de six
+      listes publiques lues après coup ;
+    - `_executer` est coupée en `_refus` (les cinq contrôles, dans l'ordre des tirages) et
+      `_jouer_forme` ; `_emettre` en `_tirer_durees`, `_jouer_repetition` et
+      `_apres_emission`. Plus aucune fonction du moteur au-dessus d'une complexité de 10 ;
+    - le `contexte` reste un `dict` : c'est l'espace de variables du langage des règles,
+      dont les clés viennent du YAML et sont vérifiées au chargement ; une dataclass y
+      ajouterait une copie à chaque garde évaluée, pour rien ;
+    - empreinte du simulateur et rejeu (graine 7, 90 actions, 558 crédits) inchangés.
+11. **mypy élargi** (2026-12-06) : `action/`, toute la `perception/` (seul `perception.py`
+    l'était), `acces/` et `outils/` n'étaient pas vérifiés. Ils le sont, 159 fichiers ; les
+    7 erreurs trouvées dans `outils/` sont corrigées (contrat `Appareil` incomplet dans
+    `essai_reel.py`, types de `matplotlib`, un `type: ignore` devenu inutile).
 
 **Choix faits en route, à relire.**
 
@@ -648,27 +669,23 @@ Rien n'a tourné sur un vrai téléphone.
 
 **Reste à faire, dans cet ordre.**
 
-1. **Moteur de session** : `session/moteur.py` importe `ExecutantSimule` et définit
-   `PerceptionSimulee` comme valeurs par défaut ; les injecter depuis l'appelant. Puis
-   `ResultatSession` rendu par `derouler`, contexte typé, contrôles de `_executer` en chaîne.
-   Filet : l'empreinte du simulateur.
-2. **Constructeur d'`ExecutantReel`** (21 paramètres) : passer des `Catalogues` et une petite
+1. **Constructeur d'`ExecutantReel`** (21 paramètres) : passer des `Catalogues` et une petite
    dataclass de permissions (`publier`, `publication_a_blanc`, `partager_les_notes`,
    `note_a_blanc`, `musique_post`). 23 constructions dans les tests, 3 dans le code et les outils.
-3. **Branches de surface restantes** : `surfaces/reels.py` (4) et `surfaces/signet.py` (2)
+2. **Branches de surface restantes** : `surfaces/reels.py` (4) et `surfaces/signet.py` (2)
    testent encore la surface courante, pour les refus en plein écran et le retour depuis le fil.
    Les inscrire dans la table `(nom, surface)` comme les autres.
-4. **`stats` en capacité** : `interface/appareils.py` importe encore `PlateformeAli` pour le suivi
+3. **`stats` en capacité** : `interface/appareils.py` importe encore `PlateformeAli` pour le suivi
    Instagram ; même traitement que `consommation_agence`.
-5. **Test de budget** dans `tests/test_architecture.py` (lignes par classe, paramètres de
+4. **Test de budget** dans `tests/test_architecture.py` (lignes par classe, paramètres de
    constructeur, imports par module), pour que la taille ne revienne pas sans bruit.
-6. **Fonctions encore denses** : `perception/ecran_post.py` `lire_ecran_post` (complexité 36),
-   `transport/capacites.py` `_refus` (30), `session/moteur.py` `_emettre` (26),
-   `perception/ecran_messages.py` `lire_ecran_messages` (24). Perception : seulement avec le
+5. **Fonctions encore denses** : `perception/ecran_post.py` `lire_ecran_post` (complexité 36),
+   `transport/capacites.py` `_refus` (30), `perception/ecran_messages.py`
+   `lire_ecran_messages` (24), et les contrôles de `scenario/chargeur.py`. Perception : seulement avec le
    dossier `captures/` complet.
-7. **Typage de l'interface** : 174 `dict[str, Any]`, surtout dans `interface/appareils.py` et
+6. **Typage de l'interface** : 174 `dict[str, Any]`, surtout dans `interface/appareils.py` et
    les bilans rendus ; des modèles de réponse typés, sérialisés au bord.
-8. **Valider en réel** sur le 1953 quand Baptiste le décide (section 7.1) : le refactor n'a été
+7. **Valider en réel** sur le 1953 quand Baptiste le décide (section 7.1) : le refactor n'a été
    vérifié qu'en rejeu et par les tests.
 
 À noter : `.gitignore` porte une ligne `graphify-out/` ajoutée le 2026-12-05 hors de ce refactor.

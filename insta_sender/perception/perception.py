@@ -1,9 +1,9 @@
 """Les contrats de la perception, cote moteur et cote appareil.
 
 `Perception` est ce que `MoteurSession` consomme : les caracteristiques
-observables du contenu affiche. `PerceptionSimulee` la remplit par tirage ; la
-perception reelle de C2 la remplira par lecture de l'image. Le moteur ne sait pas
-laquelle il a.
+observables du contenu affiche. `session.perception_simulee.PerceptionSimulee` la
+remplit par tirage ; la perception reelle de C2 la remplira par lecture de l'image.
+Le moteur ne sait pas laquelle il a.
 
 `Capteur` est ce que les actions consomment : une image, au prix que le besoin
 declare (`conception/boucle_perception.md`, section 2). `CapteurAppareil` en est

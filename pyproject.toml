@@ -89,7 +89,12 @@ files = [
     "insta_sender/geste",
     "insta_sender/orchestration",
     "insta_sender/transport",
-    "insta_sender/perception/perception.py",
+    "insta_sender/perception",
+    "insta_sender/action",
+    "insta_sender/acces",
+    # Les outils d'essai, verifies depuis le 2026-12-06 : ils construisent les vrais
+    # objets, une signature qui change doit les casser ici et pas sur le telephone.
+    "outils",
 ]
 strict = true
 warn_unreachable = true

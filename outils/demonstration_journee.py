@@ -860,8 +860,8 @@ def principal() -> None:
 
     if arguments.comptes > 1:
         identifiants = [f"{arguments.compte}_{k + 1}" for k in range(arguments.comptes)]
-        contenu = construire_chaine(regles, arguments.modele, bibliotheque, RegistreMemoire())
-        simuler_flotte(regles, identifiants, jours, debut, arguments.decalage, contenu)
+        chaine = construire_chaine(regles, arguments.modele, bibliotheque, RegistreMemoire())
+        simuler_flotte(regles, identifiants, jours, debut, arguments.decalage, chaine)
         return
 
     depot = DepotFichiers(arguments.depot) if arguments.depot else None

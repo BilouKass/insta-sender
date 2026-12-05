@@ -33,6 +33,7 @@ from dataclasses import dataclass, field, replace
 from datetime import date, timedelta
 
 from insta_sender.action.executant import Executant
+from insta_sender.action.simule import ExecutantSimule
 from insta_sender.comportement.aleatoire import Aleatoire, graine_session
 from insta_sender.compte.etat import EtatCompte, nouvel_etat
 from insta_sender.contenu.moulinette import MediaPret
@@ -79,6 +80,7 @@ from insta_sender.session.moteur import (
     Issue,
     MoteurSession,
 )
+from insta_sender.session.perception_simulee import PerceptionSimulee
 
 ACTION_SUIVRE = "suivre_compte"
 """L'action du fichier de regles qui consomme le quota `follows_jour`."""
@@ -355,13 +357,17 @@ def jouer_session(
             recherche,
             exclus=etat.termes_recents(en_cours.date, recherche.lexique.delai_reprise_jours),
         )
+    alea = Aleatoire(graine_session(etat.graine, en_cours.date.isoformat(), session.index + 1))
     moteur = MoteurSession(
         regles,
         en_cours.jour,
-        Aleatoire(graine_session(etat.graine, en_cours.date.isoformat(), session.index + 1)),
+        alea,
         en_cours.quotas,
-        en_cours.ajustements,
-        executant=executant,
+        # Sans executant, la session est simulee ; la perception l'est toujours,
+        # tant que la lecture de l'image ne la remplit pas (C2).
+        executant=executant if executant is not None else ExecutantSimule(),
+        perception=PerceptionSimulee(alea.derive("perception")),
+        ajustements=en_cours.ajustements,
         recherche=recherche,
     )
     # Publier passe avant la duree prevue : la session porte son allongement.
@@ -369,27 +375,27 @@ def jouer_session(
         session,
         duree_minutes=session.duree_minutes + placement.allongements.get(session.index, 0.0),
     )
-    journal = moteur.derouler(
+    resultat = moteur.derouler(
         jouee,
         placement.de_la_session(session.index)
         + tuple(a for a in en_cours.actions_uniques if a.session == session.index),
         en_cours.sans_source,
         {p.rang for p in en_cours.emises},
     )
-    simulee = SessionSimulee(jouee, tuple(journal))
-    if moteur.termes_cherches:
-        etat.noter_recherches(moteur.termes_cherches, en_cours.date)
-    if moteur.actions_uniques_faites:
+    simulee = SessionSimulee(jouee, resultat.journal)
+    if resultat.termes_cherches:
+        etat.noter_recherches(resultat.termes_cherches, en_cours.date)
+    if resultat.actions_uniques_faites:
         # Une action ratee n'y est pas : elle reste due, et sera retentee le lendemain.
         etat.actions_uniques_faites = [
             *(etat.actions_uniques_faites or []),
-            *moteur.actions_uniques_faites,
+            *resultat.actions_uniques_faites,
         ]
     en_cours.sessions.append(simulee)
-    en_cours.emises.extend(moteur.publications_emises)
-    en_cours.consultations.extend(moteur.consultations_emises)
+    en_cours.emises.extend(resultat.publications_emises)
+    en_cours.consultations.extend(resultat.consultations_emises)
     if contenu is not None:
-        for element in moteur.elements_non_emis:
+        for element in resultat.elements_non_emis:
             if isinstance(element, PublicationPrevue) and element.rang in en_cours.medias:
                 contenu.source.liberer(en_cours.medias.pop(element.rang))
     return simulee

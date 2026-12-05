@@ -18,6 +18,7 @@ Ce que l'etat ne contient PAS : les regles. Elles sont chargees a part, et
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from datetime import date
 from typing import Any
@@ -132,7 +133,7 @@ class EtatCompte:
     comprises (2026-11-30). None pour un etat enregistre avant : la preparation du
     jour suivant repute faites celles des jours passes, sans jamais les rejouer."""
 
-    def noter_recherches(self, termes: list[str], jour: date) -> None:
+    def noter_recherches(self, termes: Iterable[str], jour: date) -> None:
         """Retient les termes tapes ce jour-la, en oubliant ceux d'il y a plus d'un mois."""
         for terme in termes:
             self.recherches_recentes[terme] = jour.isoformat()

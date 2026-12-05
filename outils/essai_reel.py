@@ -74,6 +74,7 @@ from insta_sender.scenario.programme import (
 )
 from insta_sender.scenario.schema import ReglesWarmup
 from insta_sender.session.moteur import CompteurQuotas, Evenement, Issue, MoteurSession
+from insta_sender.session.perception_simulee import PerceptionSimulee
 from insta_sender.transport.appareil import Appareil, Plateforme, session_appareil
 from insta_sender.transport.capacites import CapacitesAppareil
 from insta_sender.transport.consommation import Consommation, ConsommationAgence
@@ -85,6 +86,7 @@ from insta_sender.transport.modeles import (
     Controle,
     EtatAppareil,
     MediaEnvoye,
+    MediaSurAppareil,
     Primitive,
     Tap,
 )
@@ -189,6 +191,14 @@ class AppareilEnregistre:
     def envoyer_media(self, chemin: Path) -> MediaEnvoye:
         """Refuse : un essai de Reels n'envoie aucun fichier au telephone."""
         raise NotImplementedError("l'essai des Reels n'envoie aucun media")
+
+    def retirer_media(self, reference: str) -> None:
+        """Refuse : l'essai n'a rien depose, il n'a rien a retirer."""
+        raise NotImplementedError("l'essai des Reels ne retire aucun media")
+
+    def lister_medias(self) -> list[MediaSurAppareil]:
+        """Aucun : l'essai ne depose rien."""
+        return []
 
     def flux(self) -> None:
         """Aucun flux : l'essai se contente de captures, 10 credits piece chez ALI."""
@@ -608,6 +618,7 @@ def derouler_moteur(
         alea,
         CompteurQuotas(regles, alea.derive("quotas"), jour=jour.jour),
         executant=ExecutantEssai(executant, appareil, aimer, session),
+        perception=PerceptionSimulee(alea.derive("perception")),
         recherche=recherche,
     )
     planifiee = SessionPlanifiee(
@@ -616,7 +627,7 @@ def derouler_moteur(
         debut_minutes=debut_minute,
         duree_minutes=minutes,
     )
-    journal = moteur.derouler(planifiee)
+    journal = list(moteur.derouler(planifiee).journal)
     for evenement in journal:
         if evenement.issue is Issue.INTERROMPUE:
             session.arret = f"session interrompue : {evenement.detail}"

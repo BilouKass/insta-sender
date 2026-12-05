@@ -29,6 +29,7 @@ import matplotlib
 
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
+from matplotlib.figure import Figure
 
 TEINTE = "#2a78d6"
 """Une seule teinte pour les series ; les bornes sont en gris."""
@@ -81,7 +82,7 @@ def _milliers(valeur: float) -> str:
     return f"{valeur:,.0f}".replace(",", " ")
 
 
-def figure_moyennes(rapport: dict[str, Any]) -> plt.Figure:
+def figure_moyennes(rapport: dict[str, Any]) -> Figure:
     """Une grandeur par panneau, en ligne sur les jours du protocole."""
     jours = sorted(int(j) for j in rapport["par_jour"])
     figure, axes = plt.subplots(2, 3, figsize=(12, 6.5), constrained_layout=True)
@@ -127,7 +128,7 @@ def figure_moyennes(rapport: dict[str, Any]) -> plt.Figure:
     return figure
 
 
-def figure_histogrammes(rapport: dict[str, Any]) -> plt.Figure:
+def figure_histogrammes(rapport: dict[str, Any]) -> Figure:
     """Une distribution par panneau, barres fines, effectif total en titre."""
     noms = [nom for nom in TITRES_HISTOGRAMMES if nom in rapport["histogrammes"]]
     lignes = math.ceil(len(noms) / 3)
@@ -169,7 +170,7 @@ def figure_histogrammes(rapport: dict[str, Any]) -> plt.Figure:
     return figure
 
 
-def figure_forfait(rapport: dict[str, Any]) -> plt.Figure:
+def figure_forfait(rapport: dict[str, Any]) -> Figure:
     """Les credits ALI d'un compte-jour moyen, poste par poste, face a ce qui est inclus."""
     cout = rapport["cout"]
     journees_actives = sum(b["journees"] for b in rapport["par_jour"].values()) or 1
@@ -325,7 +326,7 @@ COMPTES_PAR_IPHONE = tuple(range(1, 11))
 FLOTTES = (10, 25, 50, 100, 200, 500, 1000, 2000, 5000, 10000)
 
 
-def figure_couts(rapport: dict[str, Any]) -> plt.Figure:
+def figure_couts(rapport: dict[str, Any]) -> Figure:
     """Le prix de revient ALI : loyer par palier, plus les credits au-dela des inclus.
 
     De un a dix comptes par iPhone : ce que les credits inclus laissent passer, ce

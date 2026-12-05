@@ -39,7 +39,7 @@ from insta_sender.action.executant import DemandeAction
 from insta_sender.action.reel import ExecutantReel
 from insta_sender.configuration.parametres import charger_parametres
 from insta_sender.transport.aliremote import depuis_options
-from insta_sender.transport.appareil import session_appareil
+from insta_sender.transport.appareil import Appareil, session_appareil
 from insta_sender.transport.modeles import Capture, Controle
 
 ETIQUETTE = "insta-sender essai publication (Claude)"
@@ -49,7 +49,7 @@ RACINE = Path(__file__).resolve().parent.parent
 class CapturesGardees:
     """Enveloppe un appareil : chaque capture est aussi ecrite sur le disque."""
 
-    def __init__(self, appareil: Any, dossier: Path) -> None:
+    def __init__(self, appareil: Appareil, dossier: Path) -> None:
         self._appareil = appareil
         self._dossier = dossier
         self.rang = 0
@@ -143,7 +143,7 @@ def principal(argv: list[str] | None = None) -> int:
         journal["medias_deposes"] = references
         gardees = CapturesGardees(appareil, dossier)
         executant = ExecutantReel(
-            gardees,  # type: ignore[arg-type]
+            gardees,
             publication_a_blanc=True,
             musique_post=arguments.musique,
         )

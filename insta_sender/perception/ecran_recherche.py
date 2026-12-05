@@ -48,10 +48,10 @@ import numpy as np
 from insta_sender.perception.ecran_reels import (
     CATALOGUE_REELS_750X1334,
     CatalogueReels,
-    Zone,
     charger_profil_colonne,
     lire_ecran_reels,
 )
+from insta_sender.perception.geometrie import Zone
 from insta_sender.transport.modeles import Capture
 
 PROFIL_VISIONNEUSE_750X1334: Final = (

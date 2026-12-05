@@ -13,14 +13,15 @@ from pathlib import Path
 import pytest
 
 from insta_sender.action.executant import DemandeAction, IssueAction, SessionInterrompue
-from insta_sender.action.reel import PUBS_GARDEES_MAX, ExecutantReel, vitesse_du_detail
+from insta_sender.action.reel import PUBS_GARDEES_MAX, ExecutantReel
 from insta_sender.comportement.aleatoire import Aleatoire
 from insta_sender.geste.configuration_humaine import charger_config_gestes
 from insta_sender.geste.humain import MainHumaine, tirer_style
 from insta_sender.perception.ecran_feuille import CATALOGUE_FEUILLE_750X1334, lire_ecran_feuille
 from insta_sender.perception.ecran_profil import CATALOGUE_PROFIL_750X1334
-from insta_sender.perception.ecran_reels import CatalogueReels, Zone
+from insta_sender.perception.ecran_reels import CatalogueReels
 from insta_sender.perception.ecrans import Ecran
+from insta_sender.perception.geometrie import Zone
 from insta_sender.transport.erreurs import (
     ControleRepris,
     ForfaitEpuise,
@@ -75,7 +76,9 @@ def _executant(appareil: object, horloge: Horloge | None = None) -> ExecutantRee
 
 
 AIMER = DemandeAction("aimer_contenu", 1.0, "tap")
-DEFILER = DemandeAction("scroller_reel_suivant", 1.0, "swipe_vertical_haut / normal")
+DEFILER = DemandeAction(
+    "scroller_reel_suivant", 1.0, "swipe_vertical_haut / normal", vitesse="normal"
+)
 
 
 # -- aimer -----------------------------------------------------------------------
@@ -639,23 +642,14 @@ def test_la_main_tire_la_pause_de_stabilisation() -> None:
     assert pause != pytest.approx(0.5)
 
 
-@pytest.mark.parametrize(
-    ("detail", "vitesse"),
-    [
-        ("swipe_vertical_haut / rapide", "rapide"),
-        ("passe 2/3, swipe_vertical_haut / tres_lent", "tres_lent"),
-        ("", None),
-        ("tap", None),
-    ],
-)
-def test_la_vitesse_se_lit_dans_le_detail(detail: str, vitesse: str | None) -> None:
-    assert vitesse_du_detail(detail) == vitesse
-
-
 # -- T2 : le reel precedent, le profil de l'auteur, le retour -------------------
 
-PRECEDENT = DemandeAction("scroller_reel_precedent", 1.0, "swipe_vertical_bas / rapide")
-REPASSER = DemandeAction("repasser_reel_deja_vu", 1.0, "swipe_vertical_haut / rapide")
+PRECEDENT = DemandeAction(
+    "scroller_reel_precedent", 1.0, "swipe_vertical_bas / rapide", vitesse="rapide"
+)
+REPASSER = DemandeAction(
+    "repasser_reel_deja_vu", 1.0, "swipe_vertical_haut / rapide", vitesse="rapide"
+)
 OUVRIR = DemandeAction("ouvrir_profil_auteur", 1.0)
 REVENIR = DemandeAction("revenir_en_arriere", 1.0)
 A, B, C = "ba.byfacee", "lilbayliie", "zoeyiso.xx"

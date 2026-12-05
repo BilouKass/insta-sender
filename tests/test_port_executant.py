@@ -23,9 +23,9 @@ from insta_sender.compte.etat import EtatCompte, nouvel_etat
 from insta_sender.perception.perception import CaracteristiquesContenu, Perception
 from insta_sender.scenario.expressions import VARIABLES_CONNUES
 from insta_sender.scenario.schema import ReglesWarmup
+from insta_sender.session.moteur import ISSUES_ENVOYEES, Issue, PerceptionSimulee
+from insta_sender.session.parcours import JourneeSimulee, derouler_journee
 from insta_sender.simulation.cout import estimer_cout
-from insta_sender.simulation.moteur import ISSUES_ENVOYEES, Issue, PerceptionSimulee
-from insta_sender.simulation.parcours import JourneeSimulee, derouler_journee
 
 # -- le port ---------------------------------------------------------------------
 
@@ -201,3 +201,22 @@ def test_la_perception_simulee_tire_dans_son_propre_flux() -> None:
     assert vues == [seconde.nouveau_contenu("niche_modele") for _ in range(20)]
     assert all(isinstance(vue, CaracteristiquesContenu) for vue in vues)
     assert list(vues[0].vers_contexte()) == [champ.name for champ in fields(vues[0])]
+
+
+def test_le_moteur_donne_vitesse_et_rang_en_champs_types(regles: ReglesWarmup) -> None:
+    """L'executant ne relit pas `detail` : la vitesse et le rang arrivent types."""
+    recues: list[DemandeAction] = []
+
+    class Espion(FauxExecutant):
+        def executer(self, demande: DemandeAction) -> ResultatAction:
+            recues.append(demande)
+            return super().executer(demande)
+
+    for numero in range(12):
+        _journee(regles, numero, Espion())
+    gestes = [d for d in recues if " / " in d.detail]
+    assert gestes
+    assert all(d.vitesse == d.detail.rsplit(" / ", 1)[1] for d in gestes)
+    assert all(d.vitesse is None for d in recues if " / " not in d.detail)
+    publications = [d for d in recues if d.nom.startswith("publier_")]
+    assert all(d.rang is not None and f"rang {d.rang}" in d.detail for d in publications)

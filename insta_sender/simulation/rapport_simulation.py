@@ -33,8 +33,8 @@ import numpy as np
 
 from insta_sender.scenario.chargeur import charger_regles
 from insta_sender.scenario.schema import ReglesWarmup
+from insta_sender.session.parcours import simuler_compte
 from insta_sender.simulation.cout import CoutJournee, cumuler, estimer_cout
-from insta_sender.simulation.parcours import simuler_compte
 from insta_sender.simulation.variabilite import METRIQUES, metriques_journee
 
 HISTOGRAMMES: dict[str, tuple[float, float, int]] = {

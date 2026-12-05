@@ -44,7 +44,7 @@ from insta_sender.persistance.journees import (
 from insta_sender.scenario.chargeur import charger_regles
 from insta_sender.scenario.restriction import charger_regles_restreintes
 from insta_sender.scenario.schema import ReglesWarmup
-from insta_sender.simulation.parcours import preparer_journee
+from insta_sender.session.parcours import preparer_journee
 
 DEBUT = date(2026, 11, 2)
 JOUR = DEBUT + timedelta(days=9)

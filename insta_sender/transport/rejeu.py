@@ -17,7 +17,12 @@ from pathlib import Path
 
 from insta_sender.transport.appareil import Plateforme
 from insta_sender.transport.capacites import CapacitesAppareil
-from insta_sender.transport.consommation import Consommation, ModeleCout, Poste
+from insta_sender.transport.consommation import (
+    Consommation,
+    ConsommationAgence,
+    ModeleCout,
+    Poste,
+)
 from insta_sender.transport.erreurs import AppareilInconnu, DiffusionCoupee
 from insta_sender.transport.modeles import (
     Accuse,
@@ -201,6 +206,10 @@ class AppareilRejeu:
         """Ce qui a ete decompte depuis la creation."""
         return self._consommation
 
+    def consommation_agence(self) -> ConsommationAgence | None:
+        """Le rejeu n'a pas d'agence : None."""
+        return None
+
 
 class PlateformeRejeu:
     """Un inventaire d'appareils de rejeu partageant capacites et couts."""
@@ -229,6 +238,9 @@ class PlateformeRejeu:
             return self._appareils[identifiant]
         except KeyError:
             raise AppareilInconnu(f"aucun appareil {identifiant!r}") from None
+
+    def fermer(self) -> None:
+        """Rien a rendre : le rejeu ne tient aucune connexion."""
 
 
 def plateforme_rejeu(

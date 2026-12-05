@@ -32,7 +32,7 @@ from insta_sender.persistance.journees import (
     RegistreJournees,
 )
 from insta_sender.scenario.schema import ReglesWarmup
-from insta_sender.simulation.parcours import SessionSimulee, derouler_journee
+from insta_sender.session.parcours import SessionSimulee, derouler_journee
 
 DEBUT = date(2026, 11, 2)
 COMPTE = "compte_persiste"

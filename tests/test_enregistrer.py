@@ -197,10 +197,10 @@ def test_la_capture_d_un_echec_est_gardee_pas_celle_d_une_reussite(tmp_path: Pat
 
 
 def test_au_dela_du_plafond_plus_rien_n_est_garde(tmp_path: Path) -> None:
-    import insta_sender.action.reel as module
+    import insta_sender.action.reel.suivi as module
 
     executant, _ = _executant(capture_synthetique(decalage=None))
-    executant._dossier_echecs = tmp_path
+    executant._suivi.dossier_echecs = tmp_path
     plafond = module.ECHECS_GARDES_MAX
     module.ECHECS_GARDES_MAX = 2
     try:

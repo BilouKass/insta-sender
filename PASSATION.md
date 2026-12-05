@@ -12,6 +12,9 @@ rien perdre du contexte. Elle dit d'abord comment réinstaller, puis l'état du 
 arm64) ; ce qui a changé depuis est résumé dans `documentation/roadmap_technique.md`, section 0,
 et signalé ci-dessous par « 2026-11-30 ».
 
+**Mise à jour du 2026-12-05.** Un refactor de conception est en cours, **non commité** : ce qui
+a été fait, ce qui a changé de place et ce qui reste sont en section 7.7.
+
 Les documents de fond restent la source de vérité ; cette passation les résume et y renvoie :
 `README.md`, `documentation/roadmap_technique.md`, `documentation/decisions.md`,
 `documentation/conception/*`, `documentation/exploitation/mode_distant.md`.
@@ -555,6 +558,93 @@ inscrire les passkeys sur le vrai domaine, puis lancer l'organisateur en service
 ### 7.6 Hors périmètre tant que Baptiste ne le demande pas
 
 Le follow, le repartage, les commentaires ; la création de comptes ; iRemotech.
+
+### 7.7 Refactor de conception (2026-12-05, en cours, non commité)
+
+Suite de l'audit de conception du 2026-11-30, relancé le 2026-12-05. But : un code modulaire, à
+couplage faible. Arrêté à la demande de Baptiste avant l'étape de composition. **Rien n'est
+commité** : l'arbre de travail porte tout, sur `main` (dernier commit `86c5d14`).
+
+**État vérifié à l'arrêt.** Ruff, format, mypy et pytest passent. L'essai du moteur en rejeu,
+graine fixe, joue exactement la même chose avant et après le refactor : 90 actions, mêmes
+issues, mêmes 24 gestes au pixel, 558 crédits. Commande de cette comparaison :
+`uv run python outils/essai_reel.py --rejeu --moteur --graine 7 --plafond-credits 5000 --minutes 6`.
+Rien n'a tourné sur un vrai téléphone.
+
+**Fait, dans l'ordre.**
+
+1. **Contrats de transport.** `Plateforme.fermer()` et `Appareil.consommation_agence()` font partie
+   des contrats (`transport/appareil.py`) ; le rejeu les implémente. Les deux
+   `getattr(…, "fermer")` et le `getattr(…, "consommation_agence")` ont disparu.
+2. **Cycle et géométrie.** `ConfigurationApi` et ses aides sont sortis d'`interface/api.py` vers
+   `interface/configuration_api.py` : le cycle `api` ↔ `routes` (15 modules) n'existe plus.
+   `Zone` vit dans `perception/geometrie.py` ; les lecteurs d'écran ne dépendent plus
+   d'`ecran_reels.py` pour un rectangle.
+3. **`DemandeAction` typée.** Le moteur donne `vitesse` et `rang` en champs ; `detail` ne sert
+   plus qu'au journal. `vitesse_du_detail` et `rang_du_detail` (les regex) sont supprimées.
+   Test ajouté : `test_le_moteur_donne_vitesse_et_rang_en_champs_types`.
+4. **`ExecutantReel` découpé** en paquet `action/reel/` (l'import
+   `from insta_sender.action.reel import ExecutantReel` ne change pas) :
+   - `pilote.py` : la seule porte vers l'appareil ; les 27 `if self._main is None` sont devenus
+     des aides (`taper`, `balayer_haut`…) qui prennent le geste exact du mode sans main, donc
+     identique au pixel ; les 11 gestes qui partaient sans passer par `_geste` passent par
+     `jouer_sans_verifier`, qui refuse lui aussi les zones interdites ;
+   - `regard.py` (lectures d'écran), `navigation.py` (surface, pile, onglets, retours,
+     rétablissements), `suivi.py` (garde-fous, captures d'échecs), `catalogues.py`,
+     `constantes.py` ;
+   - `surfaces/` : une classe par surface (reels, plein écran, profil, fil, signet, recherche,
+     messages, application, publication). Chacune déclare sa table d'actions, rangée par
+     `(nom, surface courante)` : les branches `if surface is FIL/PLEIN_ECRAN` d'`aimer`,
+     `défiler` et `ouvrir un profil` ont disparu. `PublicationMixin` et son
+     `# type: ignore` aussi ;
+   - les médias et légendes du jour passent par `executant.publication.recevoir(...)`, plus par
+     des dictionnaires affectés de l'extérieur.
+5. **Paquet `session`.** `simulation/moteur.py` et `simulation/parcours.py` sont devenus
+   `session/moteur.py` et `session/parcours.py` : les vraies journées s'en servent.
+   `orchestration` ne dépend plus de `simulation`. Matrice des couches et mypy à jour.
+6. **Validateurs.** `valider_semantique` (215 lignes, complexité 90) est découpée en six contrôles
+   (`_verifier_interdictions`, `_verifier_references`…) qui partagent un `_Verification`.
+
+**Choix faits en route, à relire.**
+
+- Une sortie (croix, « Discard », chevron, remise en ordre) qui tomberait dans une zone interdite
+  arrête désormais la session (`SessionInterrompue`) au lieu de partir. Du côté sûr ; aucun test
+  ni l'essai en rejeu ne le déclenchent.
+- Les tests touchent encore quelques membres internes par leur nouveau chemin
+  (`executant._n.surface`, `executant._suivi.dossier_echecs`,
+  `executant.publication._musique_post`) ; c'était déjà le cas avant, sous d'autres noms.
+
+**Reste à faire, dans cet ordre.**
+
+1. **Relire et commiter** ce refactor (un ou plusieurs commits, au choix de Baptiste). Les
+   `.patch` intermédiaires de chaque étape étaient dans le dossier temporaire de la session : ne
+   pas compter dessus.
+2. **Composition** (l'étape interrompue) : sortir `PosteAppareil`, `HorlogeReelle`,
+   `HorlogeAcceleree` et `TelephonePasPret` d'`interface/operations/organisation.py` vers
+   `orchestration` (la matrice l'autorise déjà) ; faire rendre à `_chaine_de_contenu` un objet
+   typé au lieu d'un `dict` étalé dans `replace(reglages, **…)`. Mettre à jour
+   `tests/test_organisateur.py`, qui importe `HorlogeAcceleree` depuis `interface`.
+3. **Constructeur d'`ExecutantReel`** (21 paramètres) : passer des `Catalogues` et une petite
+   dataclass de permissions (`publier`, `publication_a_blanc`, `partager_les_notes`,
+   `note_a_blanc`, `musique_post`). 23 constructions dans les tests, 3 dans le code et les outils.
+4. **Branches de surface restantes** : `surfaces/reels.py` (4) et `surfaces/signet.py` (2)
+   testent encore la surface courante, pour les refus en plein écran et le retour depuis le fil.
+   Les inscrire dans la table `(nom, surface)` comme les autres.
+5. **`stats` en capacité** : `interface/appareils.py` importe encore `PlateformeAli` pour le suivi
+   Instagram ; même traitement que `consommation_agence`.
+6. **Test de budget** dans `tests/test_architecture.py` (lignes par classe, paramètres de
+   constructeur, imports par module), pour que la taille ne revienne pas sans bruit.
+7. **Fonctions encore denses** : `perception/ecran_post.py` `lire_ecran_post` (complexité 36),
+   `transport/capacites.py` `_refus` (30), `session/moteur.py` `_emettre` (26),
+   `perception/ecran_messages.py` `lire_ecran_messages` (24) ; et les ~22 `except Exception`.
+8. **Documentation** : les chemins `action/reel.py`, `action/publication.py`,
+   `simulation/moteur.py`, `simulation/parcours.py` sont encore cités dans `README.md`,
+   `documentation/conception/architecture.md`, `documentation/conception/specifications.md`,
+   `documentation/roadmap_technique.md` et plus haut dans cette passation.
+9. **Valider en réel** sur le 1953 quand Baptiste le décide (section 7.1) : le refactor n'a été
+   vérifié qu'en rejeu et par les tests.
+
+À noter : `.gitignore` porte une ligne `graphify-out/` ajoutée le 2026-12-05 hors de ce refactor.
 
 ---
 

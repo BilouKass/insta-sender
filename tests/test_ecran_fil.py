@@ -19,7 +19,7 @@ from insta_sender.perception.ecran_fil import (
     lire_ecran_fil,
     rangee_courante,
 )
-from insta_sender.perception.ecran_reels import Zone
+from insta_sender.perception.geometrie import Zone
 from insta_sender.transport.modeles import Capture
 
 RELEVE_FIL = Path(__file__).resolve().parent.parent / "captures" / "releve_1953_fil"

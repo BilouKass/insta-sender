@@ -16,7 +16,7 @@ import pytest
 
 from insta_sender.compte.etat import EtatCompte, nouvel_etat
 from insta_sender.scenario.schema import ReglesWarmup
-from insta_sender.simulation.parcours import (
+from insta_sender.session.parcours import (
     JourneeSimulee,
     clore_journee,
     derouler_journee,

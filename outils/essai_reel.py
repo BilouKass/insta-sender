@@ -73,10 +73,10 @@ from insta_sender.scenario.programme import (
     resoudre_programme,
 )
 from insta_sender.scenario.schema import ReglesWarmup
-from insta_sender.simulation.moteur import CompteurQuotas, Evenement, Issue, MoteurSession
+from insta_sender.session.moteur import CompteurQuotas, Evenement, Issue, MoteurSession
 from insta_sender.transport.appareil import Appareil, Plateforme, session_appareil
 from insta_sender.transport.capacites import CapacitesAppareil
-from insta_sender.transport.consommation import Consommation
+from insta_sender.transport.consommation import Consommation, ConsommationAgence
 from insta_sender.transport.erreurs import ErreurPlateforme, ForfaitEpuise
 from insta_sender.transport.modeles import (
     Accuse,
@@ -199,6 +199,10 @@ class AppareilEnregistre:
     def consommation(self) -> Consommation:
         """La consommation de l'appareil enveloppe."""
         return self._appareil.consommation()
+
+    def consommation_agence(self) -> ConsommationAgence | None:
+        """Celle de l'agence, selon l'appareil enveloppe."""
+        return self._appareil.consommation_agence()
 
 
 def _en_jpeg(donnees: bytes) -> bytes:

@@ -18,11 +18,11 @@ from insta_sender.perception.ecran_recherche import CATALOGUE_REEL_PLEIN_ECRAN_7
 from insta_sender.perception.ecran_reels import (
     CATALOGUE_REELS_750X1334,
     EcranReels,
-    Zone,
     a_change_de_reel,
     lire_ecran_reels,
     lire_zone_rvb,
 )
+from insta_sender.perception.geometrie import Zone
 from insta_sender.transport.modeles import Capture
 
 CATALOGUE = CATALOGUE_REELS_750X1334

@@ -14,7 +14,7 @@ from datetime import date, timedelta
 
 from insta_sender.compte.etat import nouvel_etat
 from insta_sender.scenario.schema import ReglesWarmup
-from insta_sender.simulation.parcours import ChaineContenu, JourneeSimulee, derouler_journee
+from insta_sender.session.parcours import ChaineContenu, JourneeSimulee, derouler_journee
 
 
 def simuler_modele(

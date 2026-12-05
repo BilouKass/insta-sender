@@ -26,9 +26,9 @@ import numpy as np
 from insta_sender.perception.ecran_reels import (
     CATALOGUE_REELS_750X1334,
     CatalogueReels,
-    Zone,
     lire_ecran_reels,
 )
+from insta_sender.perception.geometrie import Zone
 from insta_sender.transport.modeles import Capture
 
 

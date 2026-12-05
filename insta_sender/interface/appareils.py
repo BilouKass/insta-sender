@@ -98,10 +98,8 @@ def plateforme_depuis(parametres: Parametres, *, ips_flux: int = 2) -> Plateform
 
 
 def _fermer_plateforme(plateforme: Plateforme) -> None:
-    fermer = getattr(plateforme, "fermer", None)
-    if callable(fermer):
-        with suppress(Exception):
-            fermer()
+    with suppress(Exception):
+        plateforme.fermer()
 
 
 def decrire_accuse(accuse: Accuse) -> dict[str, Any]:

@@ -28,7 +28,7 @@ from insta_sender.interface.routes.droits import ROUTES_IMAGE, role_exige
 from insta_sender.interface.travaux import Registre
 
 if TYPE_CHECKING:
-    from insta_sender.interface.api import ConfigurationApi
+    from insta_sender.interface.configuration_api import ConfigurationApi
 
 
 class Corps(BaseModel):

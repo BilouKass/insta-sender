@@ -38,7 +38,7 @@ le garde-fou `max_activites` peut laisser un element en plan : il est alors
 journalise `prevue mais non emise`, jamais perdu en silence.
 
 Pour derouler un compte sur plusieurs jours, passer par `simuler_compte`, dans
-`insta_sender.simulation.parcours`.
+`insta_sender.session.parcours`.
 """
 
 from __future__ import annotations
@@ -547,7 +547,9 @@ class MoteurSession:
             self._noter(libelle_publication(prevue), Issue.SANS_SOURCE, 0, detail)
         else:
             libelle = libelle_publication(prevue)
-            resultat = self.executant.executer(DemandeAction(libelle, prevue.duree_s, detail))
+            resultat = self.executant.executer(
+                DemandeAction(libelle, prevue.duree_s, detail, rang=prevue.rang)
+            )
             issue = _ISSUE_DE[resultat.issue]
             self._noter(libelle, issue, 0, detail, resultat.duree_s)
             if issue is Issue.ECHOUEE:
@@ -792,7 +794,7 @@ class MoteurSession:
         durees: list[float] = []
         echouee = False
         for rang, tirage in enumerate(tirages, start=1):
-            detail = self._detail(noeud)
+            detail, vitesse = self._detail(noeud)
             if repetitions > 1:
                 detail = f"passe {rang}/{repetitions}" + (f", {detail}" if detail else "")
             # Un terme de la niche, tire sur son propre flux : sans niche, rien ne
@@ -803,7 +805,11 @@ class MoteurSession:
             prevue = tirage if noeud.consomme_du_temps else 0.0
             resultat = self.executant.executer(
                 DemandeAction(
-                    noeud.action, prevue, detail, terme.saisi if terme is not None else None
+                    noeud.action,
+                    prevue,
+                    detail,
+                    terme.saisi if terme is not None else None,
+                    vitesse,
                 )
             )
             issue = _ISSUE_DE[resultat.issue]
@@ -913,16 +919,16 @@ class MoteurSession:
             return "choix"
         return "sequence"
 
-    def _detail(self, noeud: Noeud) -> str:
-        morceaux: list[str] = []
-        if noeud.geste is not None:
-            categorie = noeud.geste.categorie_vitesse
-            if categorie is None:
-                categorie = self.vitesse.tirer(
-                    self.alea.derive("vitesse"), self.contexte, self.memoire_vitesse
-                )
-            morceaux.append(f"{noeud.geste.type_geste} / {categorie}")
-        return ", ".join(morceaux)
+    def _detail(self, noeud: Noeud) -> tuple[str, str | None]:
+        """Le geste du noeud, pour le journal, et sa categorie de vitesse, pour l'executant."""
+        if noeud.geste is None:
+            return "", None
+        categorie = noeud.geste.categorie_vitesse
+        if categorie is None:
+            categorie = self.vitesse.tirer(
+                self.alea.derive("vitesse"), self.contexte, self.memoire_vitesse
+            )
+        return f"{noeud.geste.type_geste} / {categorie}", str(categorie)
 
     def _noter(
         self,

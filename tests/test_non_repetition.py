@@ -21,7 +21,7 @@ from insta_sender.scenario.plan_journee import (
     planifier_journee,
 )
 from insta_sender.scenario.schema import ReglesWarmup
-from insta_sender.simulation.parcours import derouler_journee, simuler_compte
+from insta_sender.session.parcours import derouler_journee, simuler_compte
 
 DEBUT = date(2026, 9, 12)
 

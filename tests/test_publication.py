@@ -14,14 +14,14 @@ from itertools import pairwise
 import pytest
 
 from insta_sender.scenario.schema import ReglesWarmup, TypePublication, types_epinglables
-from insta_sender.simulation.moteur import (
+from insta_sender.session.moteur import (
     ACTIVITE_ACTION_UNIQUE,
     ACTIVITE_PUBLICATION,
     ACTIVITE_STATS,
     Evenement,
     Issue,
 )
-from insta_sender.simulation.parcours import JourneeSimulee, simuler_compte
+from insta_sender.session.parcours import JourneeSimulee, simuler_compte
 
 NB_COMPTES = 40
 JOURS = range(0, 12)

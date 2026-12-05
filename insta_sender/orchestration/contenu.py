@@ -30,7 +30,7 @@ from insta_sender.contenu.moulinette import MediaPret, tirer_parametres
 from insta_sender.contenu.source import SourceBibliotheque
 from insta_sender.orchestration.journee import JourneeOuverte
 from insta_sender.persistance.journees import RegistreJournees
-from insta_sender.simulation.parcours import ChaineContenu
+from insta_sender.session.parcours import ChaineContenu
 
 _journal = journal("orchestration.contenu")
 

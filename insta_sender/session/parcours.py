@@ -72,7 +72,7 @@ from insta_sender.scenario.programme import (
     resoudre_programme,
 )
 from insta_sender.scenario.schema import ReglesWarmup
-from insta_sender.simulation.moteur import (
+from insta_sender.session.moteur import (
     CompteurQuotas,
     ConsultationEmise,
     Evenement,

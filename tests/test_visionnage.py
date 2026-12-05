@@ -25,8 +25,8 @@ from datetime import date
 import pytest
 
 from insta_sender.scenario.schema import ReglesWarmup
+from insta_sender.session.parcours import simuler_compte
 from insta_sender.simulation.lecture import ContenuVu, contenus_du_journal
-from insta_sender.simulation.parcours import simuler_compte
 
 DEBUT = date(2026, 9, 12)
 NB_COMPTES = 25

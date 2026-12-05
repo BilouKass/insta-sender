@@ -65,7 +65,13 @@ ignore = ["ARG002"]
 
 [tool.ruff.lint.flake8-bugbear]
 # FastAPI declare ses parametres de route par des appels en valeur par defaut.
-extend-immutable-calls = ["fastapi.Query", "fastapi.Header", "fastapi.Body"]
+extend-immutable-calls = [
+    "fastapi.Query",
+    "fastapi.Header",
+    "fastapi.Body",
+    # Un rectangle fige (dataclass frozen), defini hors du module qui l'emploie.
+    "insta_sender.perception.geometrie.Zone",
+]
 
 [tool.mypy]
 # Strict uniquement sur le noyau. Les adaptateurs manipulent des dictionnaires
@@ -75,6 +81,7 @@ files = [
     "insta_sender/scenario",
     "insta_sender/compte",
     "insta_sender/persistance",
+    "insta_sender/session",
     "insta_sender/simulation",
     "insta_sender/contenu",
     "insta_sender/configuration",

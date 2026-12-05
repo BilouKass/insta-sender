@@ -28,7 +28,7 @@ from insta_sender.scenario.personnalite import (
     valeurs_traits,
 )
 from insta_sender.scenario.schema import CibleBranches, ReglesWarmup, Trait
-from insta_sender.simulation.parcours import JourneeSimulee, simuler_compte
+from insta_sender.session.parcours import JourneeSimulee, simuler_compte
 
 DEBUT = date(2026, 9, 12)
 

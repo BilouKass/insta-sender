@@ -16,8 +16,8 @@ from datetime import date
 import pytest
 
 from insta_sender.scenario.schema import Facturation, ReglesWarmup
+from insta_sender.session.parcours import JourneeSimulee, simuler_compte
 from insta_sender.simulation.cout import _ADDITIFS, CoutJournee, cumuler, estimer_cout
-from insta_sender.simulation.parcours import JourneeSimulee, simuler_compte
 from insta_sender.transport.consommation import Poste
 from insta_sender.transport.profils import MODELE_COUT_ALIREMOTE
 

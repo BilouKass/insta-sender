@@ -55,7 +55,7 @@ from insta_sender.persistance.journees import (
 from insta_sender.scenario.niches import LexiqueNiches
 from insta_sender.scenario.partage_telephone import LOI_DEBORDEMENT, ordonner_sur_telephone
 from insta_sender.scenario.schema import ReglesWarmup
-from insta_sender.simulation.parcours import ChaineContenu
+from insta_sender.session.parcours import ChaineContenu
 from insta_sender.transport.consommation import ConsommationAgence
 
 _journal = journal("orchestration.organisateur")

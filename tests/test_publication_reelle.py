@@ -16,18 +16,18 @@ import pytest
 from PIL import Image
 
 from insta_sender.action.executant import DemandeAction, IssueAction
-from insta_sender.action.publication import (
+from insta_sender.action.reel import (
     PUBLICATION_A_BLANC,
     PUBLICATION_DESACTIVEE,
     AssistiveBloque,
+    ExecutantReel,
 )
-from insta_sender.action.reel import ExecutantReel
 from insta_sender.perception.ecran_creation import CATALOGUE_CREATION_750X1334 as CREATION
 from insta_sender.perception.ecran_fil import CATALOGUE_FIL_750X1334 as FIL
 from insta_sender.perception.ecran_post import CATALOGUE_POST_750X1334 as POST
 from insta_sender.perception.ecran_post import decalee
-from insta_sender.perception.ecran_reels import Zone
 from insta_sender.perception.ecrans import Ecran
+from insta_sender.perception.geometrie import Zone
 from insta_sender.transport.modeles import Accuse, Balayage, Capture, Primitive, Tap, Texte
 
 RELEVE = Path(__file__).resolve().parent.parent / "captures" / "releve_publication"
@@ -235,12 +235,14 @@ def _executant(telephone: TelephoneDuReleve, **options: bool) -> ExecutantReel:
         horloge=horloge,
         **options,
     )
-    executant._surface = Ecran.FIL  # le releve n'a pas d'ecran des Reels
-    executant.medias_publication = {0: ((RELEVE / "medias" / "neutre_a.jpg").read_bytes(),)}
+    executant._n.surface = Ecran.FIL  # le releve n'a pas d'ecran des Reels
+    executant.publication.medias_publication = {
+        0: ((RELEVE / "medias" / "neutre_a.jpg").read_bytes(),)
+    }
     return executant
 
 
-STORY = DemandeAction("publier_story_modele", 25.0, "rang 0")
+STORY = DemandeAction("publier_story_modele", 25.0, "rang 0", rang=0)
 
 
 def _qui_publient(telephone: TelephoneDuReleve) -> list[Primitive]:
@@ -283,7 +285,9 @@ def test_permis_la_story_est_publiee_par_your_story_seulement() -> None:
 def test_un_autre_media_en_tete_de_galerie_n_est_jamais_choisi() -> None:
     telephone = TelephoneDuReleve()
     executant = _executant(telephone, publier=True)
-    executant.medias_publication = {0: ((RELEVE / "13_profil_post_ouvert.jpg").read_bytes(),)}
+    executant.publication.medias_publication = {
+        0: ((RELEVE / "13_profil_post_ouvert.jpg").read_bytes(),)
+    }
     resultat = executant.executer(STORY)
     assert resultat.issue is IssueAction.ECHOUEE
     assert resultat.raison == "un media depose n'est pas dans la galerie"
@@ -293,7 +297,9 @@ def test_un_autre_media_en_tete_de_galerie_n_est_jamais_choisi() -> None:
 def test_sans_media_depose_pour_ce_rang_aucun_geste() -> None:
     telephone = TelephoneDuReleve()
     executant = _executant(telephone, publier=True)
-    resultat = executant.executer(DemandeAction("publier_story_lifestyle", 25.0, "rang 4"))
+    resultat = executant.executer(
+        DemandeAction("publier_story_lifestyle", 25.0, "rang 4", rang=4)
+    )
     assert resultat.issue is IssueAction.ECHOUEE
     assert telephone.primitives == []
 
@@ -322,14 +328,14 @@ def test_une_creation_rouverte_en_mode_post_repasse_en_story() -> None:
 
 # -- le post -----------------------------------------------------------------------
 
-POST_DEMANDE = DemandeAction("publier_post", 25.0, "rang 0")
+POST_DEMANDE = DemandeAction("publier_post", 25.0, "rang 0", rang=0)
 CAPTURE_POST = RELEVE / "medias" / "capture_post_1.jpg"
 
 
 def _executant_post(telephone: TelephoneDuReleve, **options: bool) -> ExecutantReel:
     executant = _executant(telephone, **options)
-    executant.medias_publication = {0: (CAPTURE_POST.read_bytes(),)}
-    executant.legendes_publication = {0: "Bonjour"}
+    executant.publication.medias_publication = {0: (CAPTURE_POST.read_bytes(),)}
+    executant.publication.legendes_publication = {0: "Bonjour"}
     return executant
 
 
@@ -375,7 +381,7 @@ def test_permis_le_post_est_publie_par_share_bouton_deja_range() -> None:
 def test_la_musique_suggeree_s_ajoute_si_on_la_veut() -> None:
     telephone = TelephoneDuReleve(releve_post=True)
     executant = _executant_post(telephone, publication_a_blanc=True)
-    executant._musique_post = True
+    executant.publication._musique_post = True
     resultat = executant.executer(POST_DEMANDE)
     assert resultat.raison == PUBLICATION_A_BLANC
     assert any(
@@ -389,7 +395,9 @@ def test_un_autre_media_en_tete_de_new_post_n_est_jamais_choisi() -> None:
     telephone = TelephoneDuReleve(releve_post=True)
     executant = _executant_post(telephone, publier=True)
     # Une image absente de la galerie releve (les copies de neutre_a, elles, y sont).
-    executant.medias_publication = {0: ((RELEVE / "medias" / "carrousel_b.jpg").read_bytes(),)}
+    executant.publication.medias_publication = {
+        0: ((RELEVE / "medias" / "carrousel_b.jpg").read_bytes(),)
+    }
     resultat = executant.executer(POST_DEMANDE)
     assert resultat.raison == "un media depose n'est pas dans la galerie"
     assert telephone.ecran == "fil" and not telephone.publie
@@ -453,7 +461,7 @@ def test_le_media_de_la_story_se_trouve_aussi_plus_loin_dans_la_galerie() -> Non
     image.save(tampon, format="JPEG", quality=95)
     telephone = TelephoneDuReleve()
     executant = _executant(telephone, publication_a_blanc=True)
-    executant.medias_publication = {0: (tampon.getvalue(),)}
+    executant.publication.medias_publication = {0: (tampon.getvalue(),)}
     resultat = executant.executer(STORY)
     assert resultat.raison == PUBLICATION_A_BLANC
     cible = CREATION.cibles_selecteur[3]

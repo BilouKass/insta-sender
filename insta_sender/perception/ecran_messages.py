@@ -38,7 +38,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from insta_sender.perception.ecran_reels import Zone
+from insta_sender.perception.geometrie import Zone
 from insta_sender.transport.modeles import Capture
 
 

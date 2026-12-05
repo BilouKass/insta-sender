@@ -95,20 +95,20 @@ from insta_sender.scenario.chargeur import charger_regles
 from insta_sender.scenario.personnalite import AjustementsJour, valeurs_traits
 from insta_sender.scenario.programme import JourEffectif
 from insta_sender.scenario.schema import ReglesWarmup
-from insta_sender.simulation.cout import CoutJournee, cumuler, estimer_cout
-from insta_sender.simulation.flotte import simuler_modele
-from insta_sender.simulation.moteur import (
+from insta_sender.session.moteur import (
     ACTIVITE_PUBLICATION,
     ACTIVITE_STATS,
     Evenement,
     Issue,
 )
-from insta_sender.simulation.parcours import (
+from insta_sender.session.parcours import (
     ChaineContenu,
     JourneeSimulee,
     PublicationSimulee,
     derouler_journee,
 )
+from insta_sender.simulation.cout import CoutJournee, cumuler, estimer_cout
+from insta_sender.simulation.flotte import simuler_modele
 
 FICHIER_REGLES = Path(__file__).resolve().parent.parent / "regles" / "warmup_client.yaml"
 REGISTRE_DANS_LE_DEPOT = Path("contenu") / "registre.json"

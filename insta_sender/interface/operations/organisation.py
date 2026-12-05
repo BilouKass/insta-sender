@@ -62,6 +62,7 @@ from insta_sender.scenario.restriction import charger_regles_restreintes
 from insta_sender.scenario.schema import ReglesWarmup
 from insta_sender.transport.appareil import Appareil, session_appareil
 from insta_sender.transport.consommation import ConsommationAgence
+from insta_sender.transport.erreurs import ErreurPlateforme
 from insta_sender.transport.modeles import Controle
 
 _journal = journal("interface.organisation")
@@ -190,9 +191,7 @@ class PosteAppareil:
             publication_a_blanc=self._publication_a_blanc,
         )
         # Les medias deposes ce matin et leurs legendes, par rang (2026-12-01).
-        executant.medias_publication, executant.legendes_publication = medias_pour_executant(
-            ouverte
-        )
+        executant.publication.recevoir(*medias_pour_executant(ouverte))
         with session_appareil(self._appareil, ETIQUETTE):
             if not executant.ouvrir_instagram():
                 raise TelephonePasPret(
@@ -218,14 +217,11 @@ class PosteAppareil:
 
     def credits_agence(self) -> ConsommationAgence | None:
         """Les credits de l'agence selon la plateforme ; None si elle ne les donne pas."""
-        lire = getattr(self._appareil, "consommation_agence", None)
-        if not callable(lire):
-            return None
         try:
-            agence = lire()
-        except Exception:
+            return self._appareil.consommation_agence()
+        except (ErreurPlateforme, TypeError, ValueError):
+            # La plateforme ne repond pas, ou sa reponse ne se lit pas.
             return None
-        return agence if isinstance(agence, ConsommationAgence) else None
 
     def deposer_media(self, chemin: Path) -> str:
         """Depose le fichier dans la galerie et attend sa livraison (50 credits)."""
@@ -413,9 +409,7 @@ def _reel(
                 regles, contexte.depot, journees, affectations, poste, horloge, reglages
             )
         finally:
-            fermer = getattr(plateforme, "fermer", None)
-            if callable(fermer):
-                fermer()
+            plateforme.fermer()
         rendus.append(_rendre(bilan, journees, affectations))
     return {"mode": "reel", "telephone": affectations[0].telephone, "jours": rendus}
 

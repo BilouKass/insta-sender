@@ -43,6 +43,11 @@ class DemandeAction:
     terme: str | None = None
     """Ce qu'une recherche tape, tel quel (`#jeeplife`) ; None hors recherche, ou sans
     niche."""
+    vitesse: str | None = None
+    """La categorie de vitesse du geste (`rapide`, `tres_lent`...) ; None sans geste.
+    `detail` la montre aussi, mais pour le journal seulement : on ne le relit pas."""
+    rang: int | None = None
+    """Le rang de la publication du jour ; None hors publication."""
 
 
 @dataclass(frozen=True)

@@ -1,1 +1,1 @@
-"""Couche simulation : deroulement hors ligne, sans telephone ni cout."""
+"""Couche simulation : flotte, rapports, cout et variabilite, sur les sessions simulees."""

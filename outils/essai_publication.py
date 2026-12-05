@@ -147,9 +147,11 @@ def principal(argv: list[str] | None = None) -> int:
             publication_a_blanc=True,
             musique_post=arguments.musique,
         )
-        executant.medias_publication = {0: tuple(m.read_bytes() for m in arguments.media)}
+        executant.publication.medias_publication = {
+            0: tuple(m.read_bytes() for m in arguments.media)
+        }
         if arguments.legende:
-            executant.legendes_publication = {0: arguments.legende}
+            executant.publication.legendes_publication = {0: arguments.legende}
         libelle = {
             "story": "publier_story_modele",
             "post": "publier_post",
@@ -160,7 +162,9 @@ def principal(argv: list[str] | None = None) -> int:
             try:
                 if journal["ouverture"]:
                     debut = time.monotonic()
-                    resultat = executant.executer(DemandeAction(libelle, 20.0, "rang 0"))
+                    resultat = executant.executer(
+                        DemandeAction(libelle, 20.0, "rang 0", rang=0)
+                    )
                     journal[arguments.genre] = {
                         "issue": resultat.issue.value,
                         "raison": resultat.raison,

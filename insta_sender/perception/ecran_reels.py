@@ -64,29 +64,12 @@ from typing import Any, Final
 
 import numpy as np
 
+from insta_sender.perception.geometrie import Zone
 from insta_sender.transport.modeles import Capture
 
 PROFIL_COLONNE_750X1334: Final = (
     Path(__file__).resolve().parent / "catalogue" / "colonne_reels_750x1334.json"
 )
-
-
-@dataclass(frozen=True)
-class Zone:
-    """Un rectangle de la capture, bornes basses incluses et hautes exclues."""
-
-    x0: int
-    y0: int
-    x1: int
-    y1: int
-
-    def decaler(self, dy: int) -> Zone:
-        """La meme zone, deplacee verticalement de `dy` pixels."""
-        return Zone(self.x0, self.y0 + dy, self.x1, self.y1 + dy)
-
-    def contient(self, x: int, y: int) -> bool:
-        """Vrai si le point est dans la zone."""
-        return self.x0 <= x < self.x1 and self.y0 <= y < self.y1
 
 
 @dataclass(frozen=True)

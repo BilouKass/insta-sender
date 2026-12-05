@@ -68,7 +68,7 @@ def test_aucun_appel_direct_a_random() -> None:
     )
 
 
-NOYAU_SANS_SYSTEME = ("comportement", "compte", "scenario", "simulation")
+NOYAU_SANS_SYSTEME = ("comportement", "compte", "scenario", "session", "simulation")
 """Le noyau statistique : il tourne sans telephone, sans reseau et sans processus fils."""
 
 
@@ -121,6 +121,7 @@ COUCHES_NEUTRES = (
     "perception",
     "persistance",
     "scenario",
+    "session",
     "simulation",
 )
 NOMS_DE_PLATEFORME = ("iremotech", "aliremote", "geelark")
@@ -146,8 +147,24 @@ DEPENDANCES: dict[str, frozenset[str]] = {
     "compte": frozenset({"scenario", "comportement", "configuration"}),
     "contenu": frozenset({"compte", "scenario", "comportement", "configuration"}),
     "persistance": frozenset({"compte", "scenario", "comportement", "configuration"}),
+    # Le moteur de session et le parcours d'une journee, communs a la simulation et
+    # aux vraies journees (sortis de `simulation` le 2026-12-05).
+    "session": frozenset(
+        {
+            "action",
+            "contenu",
+            "compte",
+            "scenario",
+            "comportement",
+            "perception",
+            "transport",
+            "configuration",
+        }
+    ),
+    # La flotte, les rapports, le cout et la variabilite, sur les sessions simulees.
     "simulation": frozenset(
         {
+            "session",
             "action",
             "contenu",
             "compte",
@@ -161,7 +178,7 @@ DEPENDANCES: dict[str, frozenset[str]] = {
     # Les sessions reelles d'un compte (2026-11-12) : sa main, sa journee, son depot.
     "orchestration": frozenset(
         {
-            "simulation",
+            "session",
             "action",
             "persistance",
             "contenu",
@@ -178,6 +195,7 @@ DEPENDANCES: dict[str, frozenset[str]] = {
         {
             "acces",
             "orchestration",
+            "session",
             "simulation",
             "action",
             "persistance",
@@ -195,10 +213,10 @@ DEPENDANCES: dict[str, frozenset[str]] = {
 """Les paquets d'`insta_sender` et ceux qu'ils peuvent importer directement.
 
 Lue de haut en bas : `interface` est la racine de composition et voit tout ;
-`simulation` deroule les journees ; `compte`, `contenu` et `persistance` portent
-ce qui survit d'un jour a l'autre ; `scenario` et `comportement` sont le modele
-statistique ; `action` joue une action par `geste` et `perception`, qui
-parlent a un `Appareil` par ses seuls contrats ; `transport` ne connait que
+`session` deroule les journees, `simulation` les agrege ; `compte`, `contenu` et
+`persistance` portent ce qui survit d'un jour a l'autre ; `scenario` et
+`comportement` sont le modele statistique ; `action` joue une action par `geste`
+et `perception`, qui parlent a un `Appareil` par ses seuls contrats ; `transport` ne connait que
 lui-meme ; `configuration` est l'infrastructure transverse (parametres, journal,
 fichiers). Hors de `transport` et d'`interface`, « transport » veut dire ses
 contrats seulement : le test des contrats y veille. Documentee en section 2 de

@@ -126,7 +126,7 @@ from insta_sender.action.simule import ExecutantSimule  # noqa: E402
 from insta_sender.compte.etat import nouvel_etat  # noqa: E402
 from insta_sender.scenario.niches import RechercheNiche  # noqa: E402
 from insta_sender.scenario.schema import ReglesWarmup  # noqa: E402
-from insta_sender.simulation.parcours import (  # noqa: E402
+from insta_sender.session.parcours import (  # noqa: E402
     clore_journee,
     jouer_session,
     preparer_journee,

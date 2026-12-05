@@ -14,8 +14,8 @@ from insta_sender.action.executant import DemandeAction, IssueAction, SessionInt
 from insta_sender.action.reel import ExecutantReel
 from insta_sender.perception.ecran_fil import CATALOGUE_FIL_750X1334
 from insta_sender.perception.ecran_profil import CATALOGUE_PROFIL_750X1334
-from insta_sender.perception.ecran_reels import Zone
 from insta_sender.perception.ecrans import Ecran
+from insta_sender.perception.geometrie import Zone
 from insta_sender.transport.modeles import Balayage, Capture, Tap
 from insta_sender.transport.rejeu import AppareilRejeu
 from tests.test_ecran_fil import fil_synthetique
@@ -26,7 +26,9 @@ from tests.test_executant_reel import Horloge, _appareil, _main
 ALLER_FIL = DemandeAction("aller_onglet_fil", 0.0)
 ALLER_REELS = DemandeAction("aller_onglet_reels", 0.0)
 AIMER = DemandeAction("aimer_contenu", 1.0, "tap")
-DEFILER = DemandeAction("scroller_fil_suivant", 1.0, "swipe_vertical_haut / normal")
+DEFILER = DemandeAction(
+    "scroller_fil_suivant", 1.0, "swipe_vertical_haut / normal", vitesse="normal"
+)
 SLIDE = DemandeAction("regarder_slide_carrousel", 3.0, "passe 1/2, swipe_horizontal")
 OUVRIR = DemandeAction("ouvrir_profil_auteur", 0.0)
 REVENIR = DemandeAction("revenir_en_arriere", 0.0)

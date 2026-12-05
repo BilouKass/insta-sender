@@ -40,9 +40,9 @@ from insta_sender.contenu.registre import (
 from insta_sender.contenu.source import SourceBibliotheque
 from insta_sender.scenario.chargeur import charger_regles
 from insta_sender.scenario.schema import ReglesWarmup, TypePublication
+from insta_sender.session.moteur import ACTIVITE_PUBLICATION, Issue
+from insta_sender.session.parcours import ChaineContenu, JourneeSimulee
 from insta_sender.simulation.flotte import simuler_modele
-from insta_sender.simulation.moteur import ACTIVITE_PUBLICATION, Issue
-from insta_sender.simulation.parcours import ChaineContenu, JourneeSimulee
 
 MODELE = "modele_a"
 DEBUT = date(2026, 9, 1)

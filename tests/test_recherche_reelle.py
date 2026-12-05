@@ -248,7 +248,9 @@ def _en_plein_ecran(*captures: Capture) -> tuple[ExecutantReel, object]:
 
 def test_en_plein_ecran_on_defile_au_resultat_suivant() -> None:
     executant, appareil = _en_plein_ecran(visionneuse("spensah"), visionneuse("godzilla"))
-    resultat = executant.executer(DemandeAction("scroller_reel_suivant", 1.0, "x / moyen"))
+    resultat = executant.executer(
+        DemandeAction("scroller_reel_suivant", 1.0, "x / moyen", vitesse="moyen")
+    )
     assert resultat.issue is IssueAction.FAITE
     (balayage,) = appareil.primitives  # type: ignore[attr-defined]
     assert isinstance(balayage, Balayage) and balayage.y2 < balayage.y1
@@ -348,7 +350,9 @@ def test_en_plein_ecran_une_feuille_likes_se_referme_d_un_tap_au_dessus() -> Non
         visionneuse("spensah"),
         visionneuse("godzilla"),
     )
-    resultat = executant.executer(DemandeAction("scroller_reel_suivant", 1.0, "x / moyen"))
+    resultat = executant.executer(
+        DemandeAction("scroller_reel_suivant", 1.0, "x / moyen", vitesse="moyen")
+    )
     assert resultat.issue is IssueAction.FAITE
     tap, balayage = appareil.primitives  # type: ignore[attr-defined]
     assert isinstance(tap, Tap) and 120 <= tap.y < 370  # au-dessus de la poignee (430)

@@ -29,8 +29,8 @@ from insta_sender.scenario.chargeur import regles_depuis_donnees
 from insta_sender.scenario.plan_journee import JourPlanifie, SessionPlanifiee
 from insta_sender.scenario.programme import resoudre_programme
 from insta_sender.scenario.schema import ErreurRegles, ReglesWarmup
-from insta_sender.simulation.moteur import ACTIVITE_ACTION_UNIQUE, Issue
-from insta_sender.simulation.parcours import JourneeSimulee, derouler_journee
+from insta_sender.session.moteur import ACTIVITE_ACTION_UNIQUE, Issue
+from insta_sender.session.parcours import JourneeSimulee, derouler_journee
 
 DEBUT = date(2026, 12, 1)
 EMISES = ("definir_pseudo", "definir_nom_utilisateur", "passer_en_compte_professionnel")

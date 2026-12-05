@@ -29,8 +29,8 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 
 from insta_sender.scenario.schema import Facturation
-from insta_sender.simulation.moteur import ACTIVITE_PUBLICATION, ISSUES_ENVOYEES
-from insta_sender.simulation.parcours import JourneeSimulee
+from insta_sender.session.moteur import ACTIVITE_PUBLICATION, ISSUES_ENVOYEES
+from insta_sender.session.parcours import JourneeSimulee
 
 
 @dataclass(frozen=True)

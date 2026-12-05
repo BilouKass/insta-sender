@@ -45,8 +45,8 @@ from insta_sender.persistance.journees import (
 from insta_sender.scenario.niches import LexiqueNiches, RechercheNiche
 from insta_sender.scenario.placement_publications import PublicationAConsulter
 from insta_sender.scenario.schema import ReglesWarmup
-from insta_sender.simulation.moteur import CompteurQuotas, ConsultationEmise, Issue
-from insta_sender.simulation.parcours import (
+from insta_sender.session.moteur import CompteurQuotas, ConsultationEmise, Issue
+from insta_sender.session.parcours import (
     ChaineContenu,
     JourneeEnCours,
     JourneeSimulee,

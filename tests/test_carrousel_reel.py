@@ -18,13 +18,12 @@ from pathlib import Path
 import pytest
 
 from insta_sender.action.executant import DemandeAction, IssueAction
-from insta_sender.action.publication import PUBLICATION_A_BLANC
-from insta_sender.action.reel import ExecutantReel
+from insta_sender.action.reel import PUBLICATION_A_BLANC, ExecutantReel
 from insta_sender.perception.ecran_creation import CATALOGUE_CREATION_750X1334 as CREATION
 from insta_sender.perception.ecran_post import CATALOGUE_POST_750X1334 as POST
 from insta_sender.perception.ecran_post import decalee
-from insta_sender.perception.ecran_reels import Zone
 from insta_sender.perception.ecrans import Ecran
+from insta_sender.perception.geometrie import Zone
 from insta_sender.transport.modeles import Accuse, Balayage, Capture, Primitive, Tap
 from tests.test_publication_reelle import BOUTON_COIN, BOUTON_MILIEU, Horloge, _bouton_au_coin
 
@@ -133,8 +132,8 @@ def _executant(telephone: TelephoneCarrousel, **options: bool) -> ExecutantReel:
         horloge=horloge,
         **options,
     )
-    executant._surface = Ecran.FIL
-    executant.medias_publication = {
+    executant._n.surface = Ecran.FIL
+    executant.publication.medias_publication = {
         0: (
             (RELEVE / "medias" / "carrousel_b.jpg").read_bytes(),
             (RELEVE / "medias" / "carrousel_a.jpg").read_bytes(),
@@ -143,7 +142,7 @@ def _executant(telephone: TelephoneCarrousel, **options: bool) -> ExecutantReel:
     return executant
 
 
-CARROUSEL = DemandeAction("publier_carrousel", 30.0, "rang 0")
+CARROUSEL = DemandeAction("publier_carrousel", 30.0, "rang 0", rang=0)
 
 
 def test_a_blanc_le_carrousel_choisit_ses_medias_dans_l_ordre_puis_revient() -> None:
@@ -172,7 +171,9 @@ def test_permis_le_carrousel_part_par_share_bouton_range() -> None:
 def test_un_seul_media_ne_fait_pas_un_carrousel() -> None:
     telephone = TelephoneCarrousel()
     executant = _executant(telephone, publier=True)
-    executant.medias_publication = {0: executant.medias_publication[0][:1]}
+    executant.publication.medias_publication = {
+        0: executant.publication.medias_publication[0][:1]
+    }
     resultat = executant.executer(CARROUSEL)
     assert resultat.raison == "un carrousel demande au moins deux medias"
     assert telephone.primitives == []
@@ -181,10 +182,10 @@ def test_un_seul_media_ne_fait_pas_un_carrousel() -> None:
 def test_un_media_absent_de_la_galerie_arrete_tout_sans_rien_publier() -> None:
     telephone = TelephoneCarrousel()
     executant = _executant(telephone, publier=True)
-    b, _ = executant.medias_publication[0]
+    b, _ = executant.publication.medias_publication[0]
     # Une capture du profil, absente de la galerie (des copies de neutre_a, elles, y sont).
     absente = (RELEVE / "13_profil_post_ouvert.jpg").read_bytes()
-    executant.medias_publication = {0: (b, absente)}
+    executant.publication.medias_publication = {0: (b, absente)}
     resultat = executant.executer(CARROUSEL)
     assert resultat.raison == "un media depose n'est pas dans la galerie"
     assert not telephone.publie and telephone.ecran == "fil"

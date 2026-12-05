@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import Protocol
 
 from insta_sender.transport.capacites import CapacitesAppareil
-from insta_sender.transport.consommation import Consommation, ModeleCout
+from insta_sender.transport.consommation import Consommation, ConsommationAgence, ModeleCout
 from insta_sender.transport.modeles import (
     Accuse,
     Capture,
@@ -131,6 +131,10 @@ class Appareil(Protocol):
         """Ce que l'appareil a consomme du forfait du jour."""
         ...
 
+    def consommation_agence(self) -> ConsommationAgence | None:
+        """Les credits de l'agence aujourd'hui ; None si la plateforme ne le dit pas."""
+        ...
+
 
 class Plateforme(Protocol):
     """Un fournisseur d'appareils : inventaire, acces a un appareil, couts."""
@@ -151,6 +155,10 @@ class Plateforme(Protocol):
 
     def appareil(self, identifiant: str) -> Appareil:
         """L'appareil designe ; leve une `ErreurPlateforme` s'il est inconnu."""
+        ...
+
+    def fermer(self) -> None:
+        """Rend les ressources de la plateforme (connexions). Sans effet si deja fait."""
         ...
 
 

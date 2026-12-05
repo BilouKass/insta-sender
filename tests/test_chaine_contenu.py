@@ -32,7 +32,7 @@ from insta_sender.persistance.affectations import Affectation
 from insta_sender.persistance.depot import DepotFichiers
 from insta_sender.persistance.journees import RegistreJournees
 from insta_sender.scenario.schema import ReglesWarmup, TypePublication
-from insta_sender.simulation.parcours import ChaineContenu
+from insta_sender.session.parcours import ChaineContenu
 from insta_sender.transport.consommation import ConsommationAgence
 
 DEBUT = date(2026, 11, 2)

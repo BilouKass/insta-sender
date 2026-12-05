@@ -16,7 +16,7 @@ from datetime import date, timedelta
 
 from insta_sender.compte.etat import nouvel_etat
 from insta_sender.scenario.schema import ReglesWarmup
-from insta_sender.simulation.parcours import derouler_journee
+from insta_sender.session.parcours import derouler_journee
 
 DEBUT = date(2026, 9, 12)
 COMPTES = tuple(f"empreinte_{rang}" for rang in range(4))

@@ -19,11 +19,11 @@ from insta_sender.contenu.moulinette import MoulinetteMinimale, tirer_parametres
 from insta_sender.contenu.publicateur import IssuePublication, PublicateurExecutant
 from insta_sender.contenu.registre import RegistreFichier
 from insta_sender.contenu.source import SourceBibliotheque
-from insta_sender.orchestration.contenu import medias_pour_executant
+from insta_sender.orchestration.contenu import ContenuDuJour, medias_pour_executant
+from insta_sender.orchestration.horloges import HorlogeSimulee
 from insta_sender.orchestration.journee import ouvrir_journee
 from insta_sender.orchestration.organisateur import (
     PLAFOND_AGENCE_ATTEINT,
-    HorlogeSimulee,
     PosteSimule,
     ReglagesOrganisateur,
     organiser_jour,
@@ -132,7 +132,7 @@ def test_les_medias_du_jour_sont_deposes_le_matin_puis_retires_le_soir(
     source = _source(regles, bibliotheque, tmp_path)
     horloge = HorlogeSimulee(_a(0))
     poste = PosteSimule(horloge)
-    reglages = ReglagesOrganisateur(source=source, publicateur=PublicateurExecutant())
+    reglages = ReglagesOrganisateur(contenu=ContenuDuJour(source, PublicateurExecutant()))
     journees = RegistreJournees(tmp_path / "journees")
     organiser_jour(
         regles,
@@ -165,7 +165,7 @@ def test_un_depot_rate_libere_la_source_et_la_journee_continue(
     source = _source(regles, bibliotheque, tmp_path)
     horloge = HorlogeSimulee(_a(0))
     poste = PosteQuiRate(horloge, rate=2)
-    reglages = ReglagesOrganisateur(source=source, publicateur=PublicateurExecutant())
+    reglages = ReglagesOrganisateur(contenu=ContenuDuJour(source, PublicateurExecutant()))
     journees = RegistreJournees(tmp_path / "journees")
     organiser_jour(
         regles,
@@ -191,7 +191,7 @@ def test_un_compte_sans_modele_ne_depose_rien(
     source = _source(regles, bibliotheque, tmp_path)
     horloge = HorlogeSimulee(_a(0))
     poste = PosteSimule(horloge)
-    reglages = ReglagesOrganisateur(source=source, publicateur=PublicateurExecutant())
+    reglages = ReglagesOrganisateur(contenu=ContenuDuJour(source, PublicateurExecutant()))
     organiser_jour(
         regles,
         DepotFichiers(tmp_path / "comptes"),
@@ -218,7 +218,7 @@ def test_une_reprise_ne_reserve_ni_ne_depose_une_seconde_fois(
     # Au redemarrage, la journee reprise depose ce qui manque, sans rien reserver.
     horloge = HorlogeSimulee(_a(0))
     poste = PosteSimule(horloge)
-    reglages = ReglagesOrganisateur(source=source, publicateur=PublicateurExecutant())
+    reglages = ReglagesOrganisateur(contenu=ContenuDuJour(source, PublicateurExecutant()))
     organiser_jour(regles, depot, journees, [_affectation()], poste, horloge, reglages)
     assert len(source.registre.entrees()) == reservees == 3
     assert len(poste.deposes) == 3

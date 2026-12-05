@@ -12,8 +12,9 @@ telephone. Pour la journee courante, il :
 4. clot la journee de chaque compte quand il n'a plus rien a jouer.
 
 Il ne nomme aucune plateforme : il parle a un `Poste`, le telephone vu de loin, et a
-une `Horloge`. L'interface leur donne corps : ALI Remote et l'heure reelle, ou une
-simulation qui joue la journee en quelques secondes.
+une `Horloge`. `poste.PosteAppareil` et `horloges` leur donnent corps (le vrai
+telephone et l'heure reelle), ou `PosteSimule` et `HorlogeSimulee`, qui jouent la
+journee en quelques secondes ; l'interface choisit lesquels.
 
 `Poste.preparer_compte` est la brique du changement de compte (phase C, voir
 `documentation/conception/changement_de_compte.md`) : tant qu'un telephone porte un
@@ -32,9 +33,13 @@ from typing import Protocol
 from insta_sender.action.executant import Executant
 from insta_sender.comportement.aleatoire import Aleatoire, graine_session
 from insta_sender.configuration.journalisation import journal
-from insta_sender.contenu.publicateur import Publicateur
-from insta_sender.contenu.source import SourceContenu
-from insta_sender.orchestration.contenu import deposer_medias, restaurer_medias, retirer_medias
+from insta_sender.orchestration.contenu import (
+    ContenuDuJour,
+    deposer_medias,
+    restaurer_medias,
+    retirer_medias,
+)
+from insta_sender.orchestration.horloges import HorlogeSimulee
 from insta_sender.orchestration.journee import (
     JourneeOuverte,
     clore_journee_notee,
@@ -135,11 +140,9 @@ class ReglagesOrganisateur:
     lexique: LexiqueNiches | None = None
     """Le vocabulaire des niches : les recherches d'un compte avec niche tapent ses
     termes ; None, elles ne tapent rien (2026-11-14)."""
-    source: SourceContenu | None = None
-    """La bibliotheque et son registre (2026-12-01) ; None, rien n'est publie. Un
-    compte sans modele a son affectation ne publie rien non plus."""
-    publicateur: Publicateur | None = None
-    """Ce qui conclut une publication a la cloture ; l'executant, lui, l'a faite."""
+    contenu: ContenuDuJour | None = None
+    """La bibliotheque, son registre et le publicateur (2026-12-01) ; None, rien n'est
+    publie. Un compte sans modele a son affectation ne publie rien non plus."""
 
 
 @dataclass
@@ -275,9 +278,11 @@ def organiser_jour(
 
 def _contenu(reglages: ReglagesOrganisateur, affectation: Affectation) -> ChaineContenu | None:
     """La chaine de contenu du compte : bibliotheque et modele ; None s'il ne publie pas."""
-    if reglages.source is None or reglages.publicateur is None or affectation.modele is None:
+    if reglages.contenu is None or affectation.modele is None:
         return None
-    return ChaineContenu(affectation.modele, reglages.source, reglages.publicateur)
+    return ChaineContenu(
+        affectation.modele, reglages.contenu.source, reglages.contenu.publicateur
+    )
 
 
 def _placer_sur_telephone(t: _Telephone, jour: date) -> None:
@@ -418,23 +423,6 @@ def prochain_minuit(instant: datetime, decalage_min: float = 5.0) -> datetime:
     lendemain = (instant + timedelta(days=1)).date()
     minuit = datetime(lendemain.year, lendemain.month, lendemain.day, tzinfo=instant.tzinfo)
     return minuit + timedelta(minutes=decalage_min)
-
-
-class HorlogeSimulee:
-    """Une heure qui n'avance que quand on attend : une journee se joue en un instant."""
-
-    def __init__(self, depart: datetime) -> None:
-        if depart.tzinfo is None:
-            raise ValueError("l'heure de depart doit porter son fuseau")
-        self._instant = depart
-
-    def maintenant(self) -> datetime:
-        """L'instant simule."""
-        return self._instant
-
-    def attendre(self, secondes: float) -> None:
-        """Avance l'heure simulee, sans dormir."""
-        self._instant += timedelta(seconds=max(0.0, secondes))
 
 
 class PosteSimule:

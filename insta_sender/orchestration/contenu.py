@@ -22,17 +22,59 @@ de toute facon d'ouvrir la creation.
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Protocol
 
 from insta_sender.configuration.journalisation import journal
-from insta_sender.contenu.moulinette import MediaPret, tirer_parametres
-from insta_sender.contenu.source import SourceBibliotheque
+from insta_sender.configuration.parametres import Parametres
+from insta_sender.contenu.bibliotheque import lire_bibliotheque
+from insta_sender.contenu.moulinette import MediaPret, MoulinetteMinimale, tirer_parametres
+from insta_sender.contenu.publicateur import Publicateur, PublicateurExecutant
+from insta_sender.contenu.registre import RegistreFichier
+from insta_sender.contenu.source import SourceBibliotheque, SourceContenu
 from insta_sender.orchestration.journee import JourneeOuverte
 from insta_sender.persistance.journees import RegistreJournees
+from insta_sender.scenario.schema import ReglesWarmup
 from insta_sender.session.parcours import ChaineContenu
 
 _journal = journal("orchestration.contenu")
+
+
+@dataclass(frozen=True)
+class ContenuDuJour:
+    """De quoi publier sur un telephone : la source des medias et ce qui conclut.
+
+    Les deux vont ensemble : une source sans publicateur reserverait des medias que
+    personne ne marquerait publies (2026-12-05, auparavant deux champs optionnels).
+    """
+
+    source: SourceContenu
+    publicateur: Publicateur
+
+
+def contenu_du_jour(parametres: Parametres, regles: ReglesWarmup) -> ContenuDuJour | None:
+    """La bibliotheque, son registre et la moulinette, si la journee peut publier.
+
+    Rien sans `INSTA_BIBLIOTHEQUE` ni section `publication` dans les regles, ni sans
+    `INSTA_PUBLIER` ou l'essai a blanc : un depot coute 50 credits, et l'executant
+    refuserait d'ouvrir la creation.
+
+    Raises:
+        OSError, ErreurBibliotheque: la bibliotheque ne se lit pas.
+    """
+    if parametres.bibliotheque is None or regles.publication is None:
+        return None
+    if not (parametres.publier or parametres.publication_a_blanc):
+        return None
+    bibliotheque = lire_bibliotheque(parametres.bibliotheque, regles.publication.types)
+    source = SourceBibliotheque(
+        bibliotheque,
+        RegistreFichier(parametres.dossier_donnees / "registre_derivation.json"),
+        MoulinetteMinimale(parametres.dossier_donnees / "medias"),
+        regles.publication.sources,
+    )
+    return ContenuDuJour(source, PublicateurExecutant())
 
 
 class Depositaire(Protocol):

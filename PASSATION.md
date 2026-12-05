@@ -12,8 +12,9 @@ rien perdre du contexte. Elle dit d'abord comment réinstaller, puis l'état du 
 arm64) ; ce qui a changé depuis est résumé dans `documentation/roadmap_technique.md`, section 0,
 et signalé ci-dessous par « 2026-11-30 ».
 
-**Mise à jour du 2026-12-05.** Un refactor de conception est en cours, **non commité** : ce qui
-a été fait, ce qui a changé de place et ce qui reste sont en section 7.7.
+**Mise à jour du 2026-12-05.** Un refactor de conception est en cours : la première partie est
+commitée (`660e4fb`), l'étape de composition est faite ensuite. Ce qui a été fait, ce qui a
+changé de place et ce qui reste sont en section 7.7.
 
 Les documents de fond restent la source de vérité ; cette passation les résume et y renvoie :
 `README.md`, `documentation/roadmap_technique.md`, `documentation/decisions.md`,
@@ -525,7 +526,7 @@ mettre les médias sur le téléphone (ALI sait pousser des médias dans la gale
 Relire `documentation/conception/changement_de_compte.md`. Brique ALI `warmup_switch_account` ;
 l'automatisation n'existe pas par défaut et doit être créée (accord de Baptiste, visible de toute
 l'agence). Point d'accroche : `PosteAppareil.preparer_compte`
-(`insta_sender/interface/operations/organisation.py`), qui existe mais ne fait rien aujourd'hui ;
+(`insta_sender/orchestration/poste.py`), qui existe mais ne fait rien aujourd'hui ;
 `insta organiser` refuse un téléphone à plusieurs comptes (erreur `non_ecrit`), verrou à lever après
 une sonde. Le second compte n'était pas connecté sur le 1953 au 2026-11-13. Coût : environ 2,5
 comptes par téléphone dans le forfait.
@@ -559,11 +560,11 @@ inscrire les passkeys sur le vrai domaine, puis lancer l'organisateur en service
 
 Le follow, le repartage, les commentaires ; la création de comptes ; iRemotech.
 
-### 7.7 Refactor de conception (2026-12-05, en cours, non commité)
+### 7.7 Refactor de conception (2026-12-05, en cours)
 
 Suite de l'audit de conception du 2026-11-30, relancé le 2026-12-05. But : un code modulaire, à
-couplage faible. Arrêté à la demande de Baptiste avant l'étape de composition. **Rien n'est
-commité** : l'arbre de travail porte tout, sur `main` (dernier commit `86c5d14`).
+couplage faible. Points 1 à 6 ci-dessous commités et poussés (`660e4fb`) ; point 7
+(composition) fait ensuite, sur demande de Baptiste, après une analyse au graphe (graphify).
 
 **État vérifié à l'arrêt.** Ruff, format, mypy et pytest passent. L'essai du moteur en rejeu,
 graine fixe, joue exactement la même chose avant et après le refactor : 90 actions, mêmes
@@ -604,6 +605,22 @@ Rien n'a tourné sur un vrai téléphone.
    `orchestration` ne dépend plus de `simulation`. Matrice des couches et mypy à jour.
 6. **Validateurs.** `valider_semantique` (215 lignes, complexité 90) est découpée en six contrôles
    (`_verifier_interdictions`, `_verifier_references`…) qui partagent un `_Verification`.
+7. **Composition.** `interface/operations/organisation.py` était le premier pont du graphe :
+   il définissait aussi des adaptateurs. Il ne fait plus que valider, composer et rendre le
+   bilan (270 lignes au lieu de 463, 16 modules internes importés au lieu de 27) :
+   - `orchestration/poste.py` : `PosteAppareil`, `TelephonePasPret`, `ETIQUETTE` ;
+   - `orchestration/horloges.py` : `HorlogeReelle`, `HorlogeAcceleree`, et `HorlogeSimulee`
+     sortie de l'organisateur ; `PosteSimule` reste à côté du port `Poste` ;
+   - la chaîne de contenu est typée : `ReglagesOrganisateur.contenu: ContenuDuJour | None`
+     remplace les deux champs optionnels `source` et `publicateur`, qui n'avaient de sens
+     qu'ensemble ; `orchestration.contenu.contenu_du_jour(parametres, regles)` remplace
+     `_chaine_de_contenu` et son `dict`. L'interface traduit seulement l'erreur de lecture de
+     la bibliothèque en `ErreurOperation`.
+   Les noms d'événements du journal (`organisation.pas_ferme`, `organisation.pas_ramene`) sont
+   gardés ; le journal qui les émet s'appelle désormais `orchestration.poste`. Pas de fabrique
+   commune avec `outils/essai_reel.py` et `outils/essai_publication.py` : chacun enveloppe
+   l'appareil à sa façon (`AppareilEnregistre`, `CapturesGardees`), une fabrique n'y gagnerait
+   rien.
 
 **Choix faits en route, à relire.**
 
@@ -616,14 +633,11 @@ Rien n'a tourné sur un vrai téléphone.
 
 **Reste à faire, dans cet ordre.**
 
-1. **Relire et commiter** ce refactor (un ou plusieurs commits, au choix de Baptiste). Les
-   `.patch` intermédiaires de chaque étape étaient dans le dossier temporaire de la session : ne
-   pas compter dessus.
-2. **Composition** (l'étape interrompue) : sortir `PosteAppareil`, `HorlogeReelle`,
-   `HorlogeAcceleree` et `TelephonePasPret` d'`interface/operations/organisation.py` vers
-   `orchestration` (la matrice l'autorise déjà) ; faire rendre à `_chaine_de_contenu` un objet
-   typé au lieu d'un `dict` étalé dans `replace(reglages, **…)`. Mettre à jour
-   `tests/test_organisateur.py`, qui importe `HorlogeAcceleree` depuis `interface`.
+1. **Commiter la composition** (point 7), si Baptiste le valide.
+2. **Moteur de session** : `session/moteur.py` importe `ExecutantSimule` et définit
+   `PerceptionSimulee` comme valeurs par défaut ; les injecter depuis l'appelant. Puis
+   `ResultatSession` rendu par `derouler`, contexte typé, contrôles de `_executer` en chaîne.
+   Filet : l'empreinte du simulateur.
 3. **Constructeur d'`ExecutantReel`** (21 paramètres) : passer des `Catalogues` et une petite
    dataclass de permissions (`publier`, `publication_a_blanc`, `partager_les_notes`,
    `note_a_blanc`, `musique_post`). 23 constructions dans les tests, 3 dans le code et les outils.
@@ -645,6 +659,9 @@ Rien n'a tourné sur un vrai téléphone.
    vérifié qu'en rejeu et par les tests.
 
 À noter : `.gitignore` porte une ligne `graphify-out/` ajoutée le 2026-12-05 hors de ce refactor.
+`captures/` est maintenant présent sur le Mac, mais partiel : cinq tests de
+`tests/test_ecran_reels.py` échouent faute des captures des essais du 11 et du 12 novembre
+(mêmes échecs sur `660e4fb`). Recopier le dossier complet depuis le PC Windows.
 
 ---
 

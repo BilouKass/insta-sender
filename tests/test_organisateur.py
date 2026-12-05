@@ -20,13 +20,13 @@ from typer.testing import CliRunner
 from insta_sender.compte.etat import nouvel_etat
 from insta_sender.configuration.parametres import Parametres
 from insta_sender.interface import cli
+from insta_sender.orchestration.horloges import HorlogeSimulee
 from insta_sender.orchestration.journee import JourneeOuverte
 from insta_sender.orchestration.organisateur import (
     HEURE_PASSEE,
     PLAFOND_ATTEINT,
     TROP_D_ECHECS,
     CompteIndisponible,
-    HorlogeSimulee,
     PosteSimule,
     ReglagesOrganisateur,
     organiser_jour,
@@ -297,7 +297,7 @@ def test_en_reel_plusieurs_comptes_attendent_le_changement_de_compte(tmp_path: P
 
 
 def test_l_horloge_acceleree_saute_les_attentes_sans_dormir() -> None:
-    from insta_sender.interface.operations.organisation import HorlogeAcceleree
+    from insta_sender.orchestration.horloges import HorlogeAcceleree
 
     depart = _a(0, 5)
     horloge = HorlogeAcceleree(depart)

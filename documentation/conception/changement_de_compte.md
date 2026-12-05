@@ -54,7 +54,7 @@ une session suppose que le compte connecté est le bon.
   chevauchent pas, l'écart qui les sépare est tiré par compte, pour ne pas les synchroniser.
 - **Organisateur** (`orchestration/organisateur.py`) : avant chaque session, il appelle
   `Poste.preparer_compte(affectation)`. C'est là que viendra le changement de compte : l'implémenter
-  dans `PosteAppareil` (`interface/operations/organisation.py`), qui aujourd'hui ne fait rien. Lever
+  dans `PosteAppareil` (`orchestration/poste.py`), qui aujourd'hui ne fait rien. Lever
   `CompteIndisponible` (« pas sur ce téléphone », « déconnecté ») marque la session manquée avec sa
   raison, sans arrêter le téléphone ; toute autre exception compte comme un échec du téléphone (trois
   de suite l'arrêtent pour la journée). Le coût du changement n'est pas encore dans l'estimation de

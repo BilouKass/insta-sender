@@ -34,6 +34,7 @@ from insta_sender.persistance.journees import RegistreJournees
 from insta_sender.scenario.schema import ReglesWarmup, TypePublication
 from insta_sender.session.parcours import ChaineContenu
 from insta_sender.transport.consommation import ConsommationAgence
+from insta_sender.transport.erreurs import ErreurPlateforme
 
 DEBUT = date(2026, 11, 2)
 JOUR = DEBUT + timedelta(days=3)  # J3 : un post et deux stories
@@ -89,7 +90,7 @@ class PosteQuiRate(PosteSimule):
     def deposer_media(self, chemin: Path) -> str:
         if len(self.deposes) + 1 == self.rate:
             self.deposes.append(chemin)
-            raise RuntimeError("livraison non confirmee")
+            raise ErreurPlateforme("livraison non confirmee")
         return super().deposer_media(chemin)
 
 

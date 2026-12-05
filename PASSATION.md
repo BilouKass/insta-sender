@@ -149,9 +149,9 @@ protocole le 2026-10-24, donc au jour 25 le 2026-11-18, c'est-à-dire en phase d
 
 **L'architecture.** Couches à dépendances strictes, contrôlées par `tests/test_architecture.py` :
 `scenario` (règles, programme) → `comportement` (lois, personnalité) → `action` (port `Executant`,
-exécutant simulé et **exécutant réel** `action/reel.py`) → `perception` (écrans lus sur l'image) et
-`geste` (main humaine) → `transport` (ALI Remote REST + WebSocket). Autour : `simulation` (moteur de
-session et simulateur de flotte), `orchestration` (organisateur d'un téléphone), `persistance`
+exécutant simulé et **exécutant réel**, paquet `action/reel/`) → `perception` (écrans lus sur l'image) et
+`geste` (main humaine) → `transport` (ALI Remote REST + WebSocket). Autour : `session` (moteur de
+session et parcours d'une journée), `simulation` (simulateur de flotte), `orchestration` (organisateur d'un téléphone), `persistance`
 (JSON, SQLite), `interface` (CLI `insta` et API FastAPI), `acces` (mode distant : utilisateurs,
 passkeys, clés SSH, audit), `configuration`, `compte`, `contenu`.
 
@@ -465,7 +465,7 @@ mettre les médias sur le téléphone (ALI sait pousser des médias dans la gale
   - **Relevé de la story et du profil** sur le 1953 : `captures/releve_publication/`, hors dépôt.
   - **Perception** : `perception/ecran_creation.py` reconnaît les cookies, « New post », la caméra,
     « Add to story », l'éditeur de story, le profil, et un post ouvert depuis le profil.
-  - **Exécutant** : `action/publication.py` joue `publier_story_modele`,
+  - **Exécutant** : `action/publication.py` (aujourd'hui `action/reel/surfaces/publication.py`) joue `publier_story_modele`,
     `publier_story_lifestyle`, `consulter_stats` et, le soir, `publier_post`. L'option `publier` est fausse par défaut, et
     le mode `publication_a_blanc` sert aux essais.
   - **Essai à blanc réussi** : `outils/essai_publication.py`, 5e essai, `captures/essai_publication/`.
@@ -620,7 +620,22 @@ Rien n'a tourné sur un vrai téléphone.
    gardés ; le journal qui les émet s'appelle désormais `orchestration.poste`. Pas de fabrique
    commune avec `outils/essai_reel.py` et `outils/essai_publication.py` : chacun enveloppe
    l'appareil à sa façon (`AppareilEnregistre`, `CapturesGardees`), une fabrique n'y gagnerait
-   rien.
+   rien. Commité `b07e43a`.
+8. **Documentation** (2026-12-06) : l'arborescence d'`architecture.md` décrit les paquets tels
+   qu'ils sont (`action/reel/`, `session`, `orchestration` n'étaient plus « à venir ») ; les
+   chemins disparus sont corrigés dans `README.md`, `specifications.md`, `roadmap_technique.md`
+   et cette passation (les mentions historiques disent « aujourd'hui … »).
+9. **Exceptions** (2026-12-06) : de 25 `except Exception` à 17, tous à une frontière (boucle
+   d'un fil, réponse HTTP, nettoyage au mieux, session de l'organisateur). Le transport ALI
+   traduit désormais à sa frontière : `client.reponse_lisible` change un `/usage` ou un
+   `/instagram/accounts` mal formé en `ErreurPlateforme` (`reponse_illisible`), et une coupure
+   au dépôt vers le stockage, qui sortait en `httpx.ConnectError` brute, devient
+   `PlateformeInjoignable`. Les appelants (`PosteAppareil`, rapport de flotte, dépôt et retrait
+   des médias) n'attrapent plus qu'`ErreurPlateforme`, plus `OSError` pour le dépôt ;
+   l'édition des règles n'attrape plus que `YAMLError`. L'échec d'une session dans
+   l'organisateur garde sa trace complète au journal (`exc_info`).
+   `tests/test_architecture.py::test_except_exception_seulement_aux_frontieres` liste les 17
+   dérogations avec leur raison : un nouvel `except Exception` hors liste fait échouer la suite.
 
 **Choix faits en route, à relire.**
 
@@ -633,29 +648,27 @@ Rien n'a tourné sur un vrai téléphone.
 
 **Reste à faire, dans cet ordre.**
 
-1. **Commiter la composition** (point 7), si Baptiste le valide.
-2. **Moteur de session** : `session/moteur.py` importe `ExecutantSimule` et définit
+1. **Moteur de session** : `session/moteur.py` importe `ExecutantSimule` et définit
    `PerceptionSimulee` comme valeurs par défaut ; les injecter depuis l'appelant. Puis
    `ResultatSession` rendu par `derouler`, contexte typé, contrôles de `_executer` en chaîne.
    Filet : l'empreinte du simulateur.
-3. **Constructeur d'`ExecutantReel`** (21 paramètres) : passer des `Catalogues` et une petite
+2. **Constructeur d'`ExecutantReel`** (21 paramètres) : passer des `Catalogues` et une petite
    dataclass de permissions (`publier`, `publication_a_blanc`, `partager_les_notes`,
    `note_a_blanc`, `musique_post`). 23 constructions dans les tests, 3 dans le code et les outils.
-4. **Branches de surface restantes** : `surfaces/reels.py` (4) et `surfaces/signet.py` (2)
+3. **Branches de surface restantes** : `surfaces/reels.py` (4) et `surfaces/signet.py` (2)
    testent encore la surface courante, pour les refus en plein écran et le retour depuis le fil.
    Les inscrire dans la table `(nom, surface)` comme les autres.
-5. **`stats` en capacité** : `interface/appareils.py` importe encore `PlateformeAli` pour le suivi
+4. **`stats` en capacité** : `interface/appareils.py` importe encore `PlateformeAli` pour le suivi
    Instagram ; même traitement que `consommation_agence`.
-6. **Test de budget** dans `tests/test_architecture.py` (lignes par classe, paramètres de
+5. **Test de budget** dans `tests/test_architecture.py` (lignes par classe, paramètres de
    constructeur, imports par module), pour que la taille ne revienne pas sans bruit.
-7. **Fonctions encore denses** : `perception/ecran_post.py` `lire_ecran_post` (complexité 36),
+6. **Fonctions encore denses** : `perception/ecran_post.py` `lire_ecran_post` (complexité 36),
    `transport/capacites.py` `_refus` (30), `session/moteur.py` `_emettre` (26),
-   `perception/ecran_messages.py` `lire_ecran_messages` (24) ; et les ~22 `except Exception`.
-8. **Documentation** : les chemins `action/reel.py`, `action/publication.py`,
-   `simulation/moteur.py`, `simulation/parcours.py` sont encore cités dans `README.md`,
-   `documentation/conception/architecture.md`, `documentation/conception/specifications.md`,
-   `documentation/roadmap_technique.md` et plus haut dans cette passation.
-9. **Valider en réel** sur le 1953 quand Baptiste le décide (section 7.1) : le refactor n'a été
+   `perception/ecran_messages.py` `lire_ecran_messages` (24). Perception : seulement avec le
+   dossier `captures/` complet.
+7. **Typage de l'interface** : 174 `dict[str, Any]`, surtout dans `interface/appareils.py` et
+   les bilans rendus ; des modèles de réponse typés, sérialisés au bord.
+8. **Valider en réel** sur le 1953 quand Baptiste le décide (section 7.1) : le refactor n'a été
    vérifié qu'en rejeu et par les tests.
 
 À noter : `.gitignore` porte une ligne `graphify-out/` ajoutée le 2026-12-05 hors de ce refactor.

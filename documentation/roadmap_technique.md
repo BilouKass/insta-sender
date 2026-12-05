@@ -35,7 +35,8 @@ Ce qui a changé depuis le 2026-11-16, en bref ; le détail vit dans les commits
   `getpixel` (identique pixel pour pixel, testé), le reste du temps de lecture étant le décodage
   JPEG et la recherche du pseudo.
 - **Publication, chantier B (2026-11-30, rien publié)** : envoi, retrait et liste des médias ALI ;
-  relevé de la story et du profil ; `perception/ecran_creation.py` ; `action/publication.py`
+  relevé de la story et du profil ; `perception/ecran_creation.py` ; `action/publication.py` (depuis le 2026-12-05,
+  `action/reel/surfaces/publication.py`)
   (stories et stats, `publier` faux par défaut) ; essai à blanc réussi sur le 1953
   (`outils/essai_publication.py`). Le soir, le post : AssistiveTouch écarté le temps du parcours
   puis rangé (`perception/assistive.py`), `perception/ecran_post.py`, légende et musique, essai
@@ -52,7 +53,7 @@ Ce qui a changé depuis le 2026-11-16, en bref ; le détail vit dans les commits
 Ce qui a changé depuis le 2026-11-10, en bref ; le détail vit dans les commits et dans
 `conception/changement_de_compte.md`.
 
-- **Exécutant réel** (`action/reel.py`) : joue sur un iPhone ALI l'onglet Reels (regarder, aimer,
+- **Exécutant réel** (`action/reel.py`, paquet `action/reel/` depuis le 2026-12-05) : joue sur un iPhone ALI l'onglet Reels (regarder, aimer,
   défiler, remonter, repasser), le profil d'un auteur (stories à la une, posts récents, abonnements,
   retour), depuis le chantier F du 2026-11-13 le fil d'accueil (aimer, défiler, carrousels, profil
   depuis un en-tête), et depuis le 2026-11-14 la recherche thématique (un terme de la niche du

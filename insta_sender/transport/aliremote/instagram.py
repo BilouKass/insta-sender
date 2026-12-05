@@ -18,7 +18,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
-from insta_sender.transport.aliremote.client import ClientAli
+from insta_sender.transport.aliremote.client import ClientAli, reponse_lisible
 
 FENETRES = ("24h", "7d", "30d", "90d", "all")
 """Jusqu'ou les variations comptent : abonnes gagnes, nouvelles vues, nouveaux posts."""
@@ -115,7 +115,12 @@ class SuiviInstagram:
 
     def comptes(self, fenetre: str = "7d") -> list[CompteSuivi]:
         """Les comptes suivis que la cle atteint, et leurs chiffres sur la fenetre."""
-        reponse = self._client.lire("/instagram/accounts", {"window": self._fenetre(fenetre)})
+        fenetre_api = self._fenetre(fenetre)
+        with reponse_lisible("GET /instagram/accounts"):
+            return self._lire_comptes(fenetre_api)
+
+    def _lire_comptes(self, fenetre_api: str) -> list[CompteSuivi]:
+        reponse = self._client.lire("/instagram/accounts", {"window": fenetre_api})
         return [
             CompteSuivi(
                 identifiant=str(compte["id"]),

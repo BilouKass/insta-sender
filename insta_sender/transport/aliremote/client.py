@@ -22,7 +22,8 @@ from __future__ import annotations
 
 import time
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from typing import Any
 
 import httpx
@@ -206,7 +207,17 @@ class ClientAli:
 
     def deposer(self, url: str, donnees: bytes, type_mime: str) -> None:
         """Un PUT direct vers le stockage, sans la cle : l'URL est deja signee."""
-        reponse = self._stockage.put(url, content=donnees, headers={"Content-Type": type_mime})
+        try:
+            reponse = self._stockage.put(
+                url, content=donnees, headers={"Content-Type": type_mime}
+            )
+        except httpx.TransportError as coupure:
+            # Le depot modifie : une reprise ne se fait pas ici, l'appelant libere la source.
+            raise PlateformeInjoignable(
+                f"depot vers le stockage : pas de reponse ({type(coupure).__name__})",
+                effet_incertain=True,
+                code_plateforme=type(coupure).__name__,
+            ) from coupure
         if reponse.status_code >= 400:
             raise ErreurPlateforme(
                 f"depot refuse par le stockage : HTTP {reponse.status_code}",
@@ -217,3 +228,21 @@ class ClientAli:
         """Ferme les connexions HTTP."""
         self._http.close()
         self._stockage.close()
+
+
+@contextmanager
+def reponse_lisible(quoi: str) -> Iterator[None]:
+    """Traduit une reponse de forme inattendue en `ErreurPlateforme`.
+
+    Le transport traduit a sa frontiere (2026-12-06) : un JSON illisible, une cle
+    absente ou une valeur d'un autre type deviennent `reponse_illisible`, et les
+    appelants n'attrapent plus que `ErreurPlateforme`. Le bloc ne doit contenir que
+    l'appel et la lecture de la reponse.
+    """
+    try:
+        yield
+    except (AttributeError, KeyError, TypeError, ValueError) as erreur:
+        raise ErreurPlateforme(
+            f"{quoi} : reponse illisible ({type(erreur).__name__} : {erreur})",
+            code_plateforme="reponse_illisible",
+        ) from erreur

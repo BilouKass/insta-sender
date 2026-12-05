@@ -118,14 +118,13 @@ gestes enregistre, n'ont plus de débouché sur l'appareil : un pointeur n'a ni 
 
 ## 3. Arborescence
 
-Dix paquets sont écrits : `comportement`, `scenario`, `compte`, `contenu`, `persistance`,
-`simulation`, `configuration` et `interface` (ces deux depuis le 2026-10-20, chantier C1), puis
-`transport` et `geste` (chantier C0, novembre 2026). `perception` l'est partiellement : graphe de
-navigation, contrat et perception simulée ; `action` aussi : le port `Executant` et l'exécutant
-simulé. Ils sont décrits tels qu'ils sont dans le code. `orchestration` est à venir, et son découpage
-reste une cible.
+Tous les paquets sont écrits : `comportement`, `scenario`, `compte`, `contenu`, `persistance`,
+`session`, `simulation`, `configuration`, `interface`, `acces`, `transport`, `geste`, `perception`,
+`action` et `orchestration`. Les paquets écrits sont décrits tels qu'ils sont dans le code
+(mis à jour le 2026-12-06) ; les modules marqués « a venir » restent une cible.
 `compte` et `persistance` ne sont pas des couches de la pile : ils portent ce qui survit d'une journée
-à l'autre, et l'organisateur à venir les lira et les écrira autour de chaque journée.
+à l'autre, et l'organisateur (`orchestration/organisateur.py`) les lit et les écrit autour de chaque
+journée.
 
 ```
 insta_sender/
@@ -235,18 +234,25 @@ insta_sender/
                              dernier jour et derniere date, repartition des publications de
                              la veille ; vers_dict et depuis_dict ; nouvel_etat
 
-  action/                                                 [le port seul est ecrit]
-    executant.py             le port : DemandeAction, ResultatAction (faite, echouee,
-                             effet incertain, duree reelle), SessionInterrompue, Executant
+  action/                                                           [ecrit]
+    executant.py             le port : DemandeAction (nom, duree, vitesse, rang), ResultatAction
+                             (faite, echouee, effet incertain, duree reelle), SessionInterrompue,
+                             Executant
     simule.py                ExecutantSimule : la duree prevue, au bit pres
-    action.py                interface : precondition, executer, post_condition  [a venir]
-    navigation/              aller au feed, aux reels, a la recherche, a un profil
-    consommation/            regarder un reel, boucler une video, remonter en arriere
-    engagement/              suivre, aimer, aimer un commentaire, reagir a une story
-    profil/                  pseudo, username, passage en compte pro, bio
-    publication/             post photo avec musique et legende, story et son epinglage a la
-                             une, reel, carrousel ; media envoye par ticket puis efface
-    messagerie/              repondre a un commentaire, repondre a un DM
+    reel/                    ExecutantReel, sur un vrai telephone (paquet depuis le 2026-12-05)
+      executant.py           la facade : compose les objets, table des actions par
+                             (nom, surface courante)
+      pilote.py              la seule porte vers l'appareil : capturer, jouer un geste, le
+                             verifier, attendre ; refuse les zones interdites
+      regard.py              lire une capture avec les catalogues : sur quel ecran sommes-nous
+      navigation.py          surface courante, pile, onglets, retours, retablissements
+      suivi.py               garde-fous de la session et captures des echecs
+      catalogues.py          le jeu de catalogues d'un modele de telephone
+      constantes.py          seuils, raisons d'echec, garde-fous
+      surfaces/              une classe par surface et sa table d'actions : reels, fil,
+                             plein ecran, profil, signet, recherche, messages, application
+                             (ouvrir et fermer Instagram), publication (story, post,
+                             carrousel)
 
   contenu/                                                          [ecrit, en JSON]
     bibliotheque.py          Source, Bibliotheque : sources faites main par modele et par type,
@@ -260,20 +266,22 @@ insta_sender/
     source.py                SourceBibliotheque : jamais deux fois la meme source ni la meme
                              legende sur un compte, jamais le meme jour sur deux comptes du
                              modele ; rotation a partir d'un depart tire
-    publicateur.py           Protocol Publicateur, PublicateurSimule. PublicateurAppareil vivra
-                             dans action/publication/, en V3 bis
+    publicateur.py           Protocol Publicateur, PublicateurSimule, PublicateurExecutant (la
+                             publication est faite par action/reel/surfaces/publication.py)
     generateur_texte.py      reponses, et legendes si le client ne les fournit pas   [hors V1]
 
-  orchestration/                                                    [a venir]
-    planificateur.py         quel compte, quelle session, a quelle heure, sur quel iPhone
-    cycle_de_vie.py          regle des 48 h entre creations ; ouverture et fermeture
-                             garanties des canaux. Ni demarrage ni extinction : l'iPhone
-                             est toujours allume
-    budget.py                forfait du jour par iPhone (actions, trames, captures, envois,
-                             remis a zero a minuit UTC) et plafond de depense, arret si
-                             depasse
-    incidents.py             classification, quarantaine, recyclage d'un compte perdu
-    executeur_session.py     deroule une session du debut a la fin
+  orchestration/                                                    [ecrit]
+    organisateur.py          organiser_jour : la journee des comptes d'un telephone, chaque
+                             session a son heure, plafonds du telephone et de l'agence ; ports
+                             Poste et Horloge, PosteSimule
+    poste.py                 PosteAppareil : le vrai telephone, prend la main, ouvre et ferme
+                             Instagram autour de chaque session
+    horloges.py              HorlogeReelle, HorlogeAcceleree (essai), HorlogeSimulee
+    journee.py               la journee d'un compte notee au disque a chaque pas : ouvrir,
+                             jouer, manquer, clore ; reprise apres un arret
+    contenu.py               ContenuDuJour ; les medias deposes le matin, donnes a
+                             l'executant, retires le soir
+    main.py                  la main d'un compte pour une session reelle
 
   persistance/                                                      [ecrit]
     depot.py                 Protocol DepotComptes (charger, enregistrer, identifiants),
@@ -304,7 +312,7 @@ insta_sender/
     demo/                    la page de demonstration et son bac a sable
     rapport.py               etat de la flotte en une commande                   [a venir]
 
-  simulation/                                                       [ecrit]
+  session/                                                          [ecrit]
     moteur.py                MoteurSession : execution de l'arbre de comportement, perception
                              simulee, quotas et delais du compte, journal des raisons ; lit les
                              AjustementsJour (lois deplacees, logits decales, branches et
@@ -312,7 +320,10 @@ insta_sender/
     parcours.py              derouler_journee : le seul pas quotidien, met l'EtatCompte a jour
                              en place, place les publications et, avec une ChaineContenu, leur
                              trouve une source et les publie ; simuler_compte l'enchaine sur un
-                             etat neuf
+                             etat neuf. Communs aux journees simulees et reelles (sortis de
+                             simulation le 2026-12-05)
+
+  simulation/                                                       [ecrit]
     flotte.py                simuler_modele : plusieurs comptes d'un modele, date par date, sur
                              un meme registre
     cout.py                  estimer_cout : part de loyer du jour, occupation en minutes par
@@ -358,7 +369,7 @@ tests/
 Le code écrit s'écarte du découpage initial sur quelques points. Le placement des sessions vit dans
 `scenario/plan_journee.py`. Les capacités et les interdits du jour sont résolus par `programme.py`. Les
 interdictions absolues sont vérifiées au chargement par `chargeur.py`. Les quotas sont déclarés dans le
-schéma et comptés dans `simulation/moteur.py`, qui exécute aussi l'arbre de comportement. Leur mémoire
+schéma et comptés dans `session/moteur.py`, qui exécute aussi l'arbre de comportement. Leur mémoire
 d'un jour sur l'autre, `HistoriqueQuotas`, vit dans `compte/etat.py`.
 
 La simulation n'est pas une couche de la pile. Elle déroule le scénario sans téléphone : perception

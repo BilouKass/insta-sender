@@ -389,8 +389,14 @@ def _jouer(t: _Telephone, compte: str, session: SessionDuJour) -> None:
         return
     except Exception as erreur:
         t.echecs_de_suite += 1
+        # Frontiere de la session : une panne la manque, la journee continue ; la trace
+        # complete va au journal.
         _journal.warning(
-            "organisateur.echec", compte=compte, session=session.index, erreur=str(erreur)
+            "organisateur.echec",
+            compte=compte,
+            session=session.index,
+            erreur=str(erreur),
+            exc_info=True,
         )
         if session.statut == PREVUE:
             t.manquer(compte, session, f"{type(erreur).__name__} : {erreur}"[:300])

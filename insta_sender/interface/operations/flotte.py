@@ -34,6 +34,7 @@ from insta_sender.persistance.journees import (
     JournalJournee,
     RegistreJournees,
 )
+from insta_sender.transport.erreurs import ErreurPlateforme
 
 ECHECS_ALERTE = 5
 """Au-dela de tant de captures d'echecs gardees dans la journee d'un compte : alerte."""
@@ -170,7 +171,7 @@ def _depuis_ali(
                 appareil = plateforme.appareil(telephone)
                 credits = appareil.consommation().compteurs.get("credits", 0.0)
                 rapport["telephones"][telephone] = {"credits_du_jour": round(credits)}
-            except Exception as erreur:
+            except ErreurPlateforme as erreur:
                 rapport["erreurs"].append(f"credits de {telephone} : {erreur}")
         try:
             agence = plateforme.appareil(telephones[0]).consommation_agence()
@@ -184,11 +185,11 @@ def _depuis_ali(
                     f"agence : {agence.utilises:.0f} credits, au-dela du forfait"
                     f" de {agence.inclus:.0f}"
                 )
-        except Exception as erreur:
+        except ErreurPlateforme as erreur:
             rapport["erreurs"].append(f"credits de l'agence : {erreur}")
         try:
             suivis = {c.pseudo: c for c in plateforme.suivi_instagram().comptes("24h")}
-        except Exception as erreur:
+        except ErreurPlateforme as erreur:
             rapport["erreurs"].append(f"suivi Instagram : {erreur}")
             return
         for affectation in affectations:

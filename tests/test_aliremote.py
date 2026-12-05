@@ -12,6 +12,7 @@ import time
 from pathlib import Path
 from typing import Any
 
+import httpx
 import pytest
 
 from insta_sender.geste.pilotes import PiloteRest, PiloteTempsReel, choisir_pilote
@@ -30,6 +31,7 @@ from insta_sender.transport.erreurs import (
     ErreurPlateforme,
     ForfaitEpuise,
     LimiteDebit,
+    PlateformeInjoignable,
     PrimitiveNonSupportee,
 )
 from insta_sender.transport.modeles import (
@@ -361,6 +363,44 @@ def test_un_media_est_depose_au_stockage_sans_la_cle(
     assert depot.method == "PUT" and depot.headers["Content-Type"] == "image/jpeg"
     assert "Authorization" not in depot.headers
     assert _requetes(serveur, "POST", "/media/asset_simule/complete")
+
+
+class ServeurSansStockage(ServeurAli):
+    """Le stockage ne repond pas : la connexion tombe au depot."""
+
+    def repondre(self, requete: httpx.Request) -> httpx.Response:
+        if requete.url.host == "stockage.simule":
+            self.requetes.append(requete)
+            raise httpx.ConnectError("coupure simulee", request=requete)
+        return super().repondre(requete)
+
+
+def test_une_coupure_au_depot_devient_plateforme_injoignable(tmp_path: Path) -> None:
+    """Avant le 2026-12-06, la coupure `httpx` sortait brute de l'adaptateur."""
+    fichier = tmp_path / "photo.jpg"
+    fichier.write_bytes(b"\xff\xd8 photo")
+    with pytest.raises(PlateformeInjoignable, match="depot vers le stockage") as erreur:
+        _appareil(ServeurSansStockage()).envoyer_media(fichier, intervalle_s=0)
+    assert erreur.value.effet_incertain
+
+
+@pytest.mark.parametrize(
+    "corps",
+    [
+        httpx.Response(200, json=["pas", "un", "objet"]),
+        httpx.Response(200, content=b"<html>pas du JSON</html>"),
+        httpx.Response(200, json={"devices": {IDENTIFIANT: {"tap": {"credits": "beaucoup"}}}}),
+    ],
+)
+def test_un_usage_illisible_devient_une_erreur_de_plateforme(
+    serveur: ServeurAli, corps: httpx.Response, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Le transport traduit a sa frontiere : les appelants n'attrapent qu'`ErreurPlateforme`."""
+    appareil = _appareil(serveur)
+    monkeypatch.setattr(serveur, "_usage", lambda: corps)
+    with pytest.raises(ErreurPlateforme, match="reponse illisible") as erreur:
+        appareil.consommation()
+    assert erreur.value.code_plateforme == "reponse_illisible"
 
 
 def _envoyer(appareil: AppareilAli, tmp_path: Path, nom: str) -> str:

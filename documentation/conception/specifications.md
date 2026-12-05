@@ -554,7 +554,7 @@ class AjustementsJour:
 def ajuster_loi(loi: Loi, decalage: float, plafond: float | None = None) -> Loi: ...
 
 
-# scenario/plan_journee.py et simulation/moteur.py : les deux lecteurs des ajustements.
+# scenario/plan_journee.py et session/moteur.py : les deux lecteurs des ajustements.
 def planifier_journee(
     regles: ReglesWarmup,
     plan: PlanJournee,
@@ -620,7 +620,7 @@ def charger_ou_creer(
 ) -> EtatCompte: ...
 
 
-# simulation/parcours.py : le pas quotidien, unique. Rend la journee et met l'etat a jour.
+# session/parcours.py : le pas quotidien, unique. Rend la journee et met l'etat a jour.
 def derouler_journee(
     regles: ReglesWarmup, etat: EtatCompte, numero: int, date_jour: date
 ) -> JourneeSimulee: ...
@@ -1223,8 +1223,8 @@ compté dans le budget du jour.
 5. `comportement/contraintes.py` : non-répétition. Seule la contrainte sur les minutes par jour est
    appliquée, par `scenario/plan_journee.py`. La décorrélation de flotte attend V5.
 6. `scenario/plan_journee.py`, le placement des sessions.
-7. `simulation/moteur.py`, avec des actions factices.
-8. `simulation/parcours.py` et la table de conformité, `tests/test_conformite_protocole.py`. **Fin de la première moitié, et rien n'a coûté un centime.**
+7. `simulation/moteur.py` (aujourd'hui `session/moteur.py`), avec des actions factices.
+8. `simulation/parcours.py` (aujourd'hui `session/parcours.py`) et la table de conformité, `tests/test_conformite_protocole.py`. **Fin de la première moitié, et rien n'a coûté un centime.**
    Depuis le 2026-09-17, `scenario/personnalite.py` (profil, humeur, rupture, ajustements du jour) et
    `compte/etat.py` (état de compte) s'intercalent ici : `parcours.py` déroule une journée à partir
    d'un état, pas d'un compte sans mémoire.

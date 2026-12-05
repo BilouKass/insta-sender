@@ -128,11 +128,19 @@ class Appareil(Protocol):
         ...
 
     def consommation(self) -> Consommation:
-        """Ce que l'appareil a consomme du forfait du jour."""
+        """Ce que l'appareil a consomme du forfait du jour.
+
+        Raises:
+            ErreurPlateforme: la plateforme ne repond pas, ou sa reponse ne se lit pas.
+        """
         ...
 
     def consommation_agence(self) -> ConsommationAgence | None:
-        """Les credits de l'agence aujourd'hui ; None si la plateforme ne le dit pas."""
+        """Les credits de l'agence aujourd'hui ; None si la plateforme ne le dit pas.
+
+        Raises:
+            ErreurPlateforme: la plateforme ne repond pas, ou sa reponse ne se lit pas.
+        """
         ...
 
 

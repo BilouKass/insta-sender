@@ -478,7 +478,7 @@ ci-dessus.
 
 L'essai réel joue une courte session de Reels sur un vrai téléphone ALI : pour chaque reel, il le
 regarde de 4 à 10 s, en aime au plus `--aimer`, tirés au hasard, et passe au suivant. Chaque geste
-passe par `ExecutantReel` (`insta_sender/action/reel.py`), qui le vérifie sur l'image et ne touche
+passe par `ExecutantReel` (paquet `insta_sender/action/reel/`), qui le vérifie sur l'image et ne touche
 jamais un cœur déjà rouge. Laisser Instagram ouvert sur l'onglet Reels : si la première capture
 montre un autre écran, l'essai s'arrête sans aucun geste. Il s'arrête aussi quand quelqu'un prend la
 main, sur un écran inattendu et au plafond de crédits. Les captures, en JPEG, et un `journal.json`

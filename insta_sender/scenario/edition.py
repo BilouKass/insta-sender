@@ -44,6 +44,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, ValidationError, model_validator
 from ruamel.yaml import YAML
+from ruamel.yaml.error import YAMLError
 
 from insta_sender.configuration.fichiers import ecrire_atomiquement
 from insta_sender.configuration.journalisation import journal
@@ -159,7 +160,7 @@ def charger_texte(texte: str) -> Any:
     """
     try:
         return _yaml().load(texte)
-    except Exception as erreur:  # ruamel leve plusieurs familles d'erreurs
+    except YAMLError as erreur:
         raise ErreurEdition("regles.operation", f"YAML illisible : {erreur}") from erreur
 
 
@@ -174,7 +175,7 @@ def charger_brut(texte: str) -> Any:
     """
     try:
         return YAML(typ="safe").load(texte)
-    except Exception as erreur:  # ruamel leve plusieurs familles d'erreurs
+    except YAMLError as erreur:
         raise ErreurEdition("regles.operation", f"YAML illisible : {erreur}") from erreur
 
 

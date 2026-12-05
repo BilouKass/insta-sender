@@ -25,7 +25,7 @@ from typing import Any
 import httpx
 import structlog
 
-from insta_sender.transport.aliremote.client import ClientAli
+from insta_sender.transport.aliremote.client import ClientAli, reponse_lisible
 from insta_sender.transport.aliremote.flux import FabriqueWS, FluxAli, connexion_websockets
 from insta_sender.transport.aliremote.instagram import SuiviInstagram
 from insta_sender.transport.aliremote.live import CADENCE_LIVE_HZ, CanalLiveAli
@@ -388,24 +388,28 @@ class AppareilAli:
 
     def consommation(self) -> Consommation:
         """Les credits reellement depenses aujourd'hui sur ce telephone, selon `GET /usage`."""
-        usage = self._client.lire("/usage")
-        par_type = (usage.get("devices") or {}).get(self._identifiant) or {}
-        credits = sum(
-            float(depense.get("credits", 0))
-            for depense in par_type.values()
-            if isinstance(depense, dict)
-        )
-        return Consommation({"credits": credits}, usage.get("resets_at"))
+        with reponse_lisible("GET /usage"):
+            usage = self._client.lire("/usage")
+            par_type = (usage.get("devices") or {}).get(self._identifiant) or {}
+            credits = sum(
+                float(depense.get("credits", 0))
+                for depense in par_type.values()
+                if isinstance(depense, dict)
+            )
+            return Consommation({"credits": credits}, usage.get("resets_at"))
 
     def consommation_agence(self) -> ConsommationAgence:
         """Les credits de toute l'agence aujourd'hui et son forfait inclus (`GET /usage`)."""
-        usage = self._client.lire("/usage")
-        utilises = usage.get("agency_credits_used")
-        if utilises is None:
-            utilises = (usage.get("credits") or {}).get("used", 0)
-        return ConsommationAgence(
-            float(utilises), float(usage.get("included_credits") or 0), usage.get("resets_at")
-        )
+        with reponse_lisible("GET /usage"):
+            usage = self._client.lire("/usage")
+            utilises = usage.get("agency_credits_used")
+            if utilises is None:
+                utilises = (usage.get("credits") or {}).get("used", 0)
+            return ConsommationAgence(
+                float(utilises),
+                float(usage.get("included_credits") or 0),
+                usage.get("resets_at"),
+            )
 
 
 class PlateformeAli:

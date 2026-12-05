@@ -37,6 +37,7 @@ from insta_sender.orchestration.journee import JourneeOuverte
 from insta_sender.persistance.journees import RegistreJournees
 from insta_sender.scenario.schema import ReglesWarmup
 from insta_sender.session.parcours import ChaineContenu
+from insta_sender.transport.erreurs import ErreurPlateforme
 
 _journal = journal("orchestration.contenu")
 
@@ -113,7 +114,8 @@ def deposer_medias(
                 entree["references"].append(depositaire.deposer_media(fichier))
                 entree.pop("en_depot", None)
                 journees.enregistrer(ouverte.journal)
-        except Exception as erreur:
+        except (ErreurPlateforme, OSError) as erreur:
+            # La plateforme refuse ou ne livre pas, ou le fichier ne se lit pas.
             entree["echec"] = f"{type(erreur).__name__} : {erreur}"[:300]
             _retirer_entree(entree, depositaire)
             journees.enregistrer(ouverte.journal)
@@ -194,7 +196,7 @@ def _retirer_entree(entree: dict[str, Any], depositaire: Depositaire) -> None:
     for reference in entree["references"]:
         try:
             depositaire.retirer_media(reference)
-        except Exception as erreur:
+        except ErreurPlateforme as erreur:
             restantes.append(reference)
             _journal.warning("contenu.retrait_rate", reference=reference, erreur=str(erreur))
     entree["retire"] = not restantes

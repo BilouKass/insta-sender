@@ -426,3 +426,73 @@ def test_toute_fonction_publique_porte_une_docstring() -> None:
                 manquants.append(f"{_chemin_relatif(fichier)}:{noeud.lineno} {noeud.name}")
 
     assert not manquants, "Sans docstring :\n" + "\n".join(manquants)
+
+
+FRONTIERES_EXCEPTION: dict[str, str] = {
+    "interface/api.py:_auditer": "l'audit ne doit jamais casser la reponse ; trace journalisee",
+    "interface/appareils.py:RegistreAppareils._nettoyer_en_boucle": "boucle d'un fil",
+    "interface/appareils.py:RegistreAppareils._fermer_flux": "nettoyage au mieux, journalise",
+    "interface/appareils.py:RegistreAppareils.nettoyer": "un telephone n'arrete pas les autres",
+    "interface/appareils.py:RegistreAppareils.fermer": "nettoyage au mieux, journalise",
+    "interface/operations/erreurs.py:executer": "le seul endroit ou une erreur devient un code",
+    "interface/routes/commun.py:autoriser": "frontiere HTTP : traduite par traduire_erreur",
+    "interface/routes/commun.py:repondre": "frontiere HTTP : traduite par traduire_erreur",
+    "interface/travaux.py:Registre._executer": "fil d'un travail : l'echec est rendu au client",
+    "orchestration/organisateur.py:_jouer": "une session en panne n'arrete pas la journee",
+    "transport/aliremote/appareil.py:AppareilAli._fermer_sans_lever": "nettoyage au mieux",
+    "transport/aliremote/flux.py:FluxAli._reconnecter": "reessai de connexion du flux",
+    "transport/aliremote/flux.py:FluxAli._lire": "boucle d'un fil, cause gardee",
+    "transport/aliremote/flux.py:FluxAli._lire_jusqu_a_la_fin": "reconnexion du flux",
+    "transport/aliremote/live.py:CanalLiveAli._envoyer": "traduite en CanalPerdu",
+    "transport/aliremote/live.py:CanalLiveAli._supprimer_session": "nettoyage au mieux",
+    "transport/aliremote/live.py:CanalLiveAli._renouveler": "boucle d'un fil, traduite",
+}
+"""Les seuls `except Exception` permis : une frontiere (fil, HTTP, nettoyage), avec sa raison.
+
+Un gestionnaire qui nettoie puis releve (`raise` nu en derniere instruction) n'avale rien :
+il n'a pas a figurer ici.
+
+Ailleurs, on attrape l'erreur precise ; le transport traduit les reponses illisibles en
+`ErreurPlateforme` (`reponse_lisible`, 2026-12-06)."""
+
+
+def _attrape_exception(gestionnaire: ast.ExceptHandler) -> bool:
+    """Attrape `Exception` ou `BaseException` sans les relever a la fin."""
+    derniere = gestionnaire.body[-1]
+    if isinstance(derniere, ast.Raise) and derniere.exc is None:
+        return False
+    types = gestionnaire.type
+    noms = types.elts if isinstance(types, ast.Tuple) else [types]
+    return any(isinstance(n, ast.Name) and n.id in {"Exception", "BaseException"} for n in noms)
+
+
+def test_except_exception_seulement_aux_frontieres() -> None:
+    """Un `except Exception` cache les erreurs precises : seulement aux frontieres listees.
+
+    Un `except:` nu est refuse partout.
+    """
+    trouves: set[str] = set()
+    fautes: list[str] = []
+
+    def visiter(noeud: ast.AST, pile: list[str], relatif: str) -> None:
+        for enfant in ast.iter_child_nodes(noeud):
+            suite = pile
+            if isinstance(enfant, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                suite = [*pile, enfant.name]
+            if isinstance(enfant, ast.ExceptHandler):
+                lieu = f"{relatif}:{'.'.join(pile)}"
+                if enfant.type is None:
+                    fautes.append(f"{lieu}:{enfant.lineno} except nu")
+                elif _attrape_exception(enfant):
+                    trouves.add(lieu)
+                    if lieu not in FRONTIERES_EXCEPTION:
+                        fautes.append(f"{lieu}:{enfant.lineno} except Exception")
+            visiter(enfant, suite, relatif)
+
+    for fichier in _fichiers_python():
+        arbre = ast.parse(fichier.read_text(encoding="utf-8"), filename=str(fichier))
+        visiter(arbre, [], _chemin_relatif(fichier))
+
+    perimees = sorted(set(FRONTIERES_EXCEPTION) - trouves)
+    assert not fautes, "Exception attrapee hors d'une frontiere listee :\n" + "\n".join(fautes)
+    assert not perimees, "Derogations qui n'ont plus lieu d'etre :\n" + "\n".join(perimees)

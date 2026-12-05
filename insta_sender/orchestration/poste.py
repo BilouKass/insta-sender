@@ -130,14 +130,15 @@ class PosteAppareil:
         """Les credits du jour selon la plateforme, ou None si elle ne les donne pas."""
         try:
             return float(self._appareil.consommation().compteurs.get("credits", 0.0))
-        except Exception:
+        except ErreurPlateforme:
+            # La plateforme ne repond pas, ou sa reponse ne se lit pas.
             return None
 
     def credits_agence(self) -> ConsommationAgence | None:
         """Les credits de l'agence selon la plateforme ; None si elle ne les donne pas."""
         try:
             return self._appareil.consommation_agence()
-        except (ErreurPlateforme, TypeError, ValueError):
+        except ErreurPlateforme:
             # La plateforme ne repond pas, ou sa reponse ne se lit pas.
             return None
 

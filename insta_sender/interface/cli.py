@@ -112,6 +112,18 @@ def _executer(ctx: typer.Context, commande: Callable[[Contexte], Any]) -> None:
     typer.echo(json.dumps(operations.reussite(donnees), ensure_ascii=False))
 
 
+def _executer_sur_registre(
+    ctx: typer.Context, action: Callable[[appareils.RegistreAppareils], Any]
+) -> None:
+    """Comme `_executer`, sur un registre de telephones ouvert le temps de la commande."""
+
+    def commande(contexte: Contexte) -> Any:
+        with appareils.registre_ponctuel(contexte) as registre:
+            return action(registre)
+
+    _executer(ctx, commande)
+
+
 # ---------------------------------------------------------------------------
 # regles
 # ---------------------------------------------------------------------------
@@ -622,7 +634,8 @@ def parametres_modifier(
 @appareil_app.command("lister")
 def appareil_lister(ctx: typer.Context) -> None:
     """Les telephones de la plateforme : en ligne, diffuse, version d'iOS."""
-    _executer(ctx, appareils.lister_appareils)
+
+    _executer_sur_registre(ctx, lambda registre: registre.lister())
 
 
 @appareil_app.command("etat")
@@ -631,7 +644,8 @@ def appareil_etat(
     identifiant: Annotated[str, typer.Argument(help="identifiant du telephone")],
 ) -> None:
     """Etat, qui le tient, capacites et credits du jour (2 lectures chez ALI)."""
-    _executer(ctx, lambda contexte: appareils.etat_appareil(contexte, identifiant))
+
+    _executer_sur_registre(ctx, lambda registre: registre.decrire(identifiant))
 
 
 @appareil_app.command("capture")
@@ -649,7 +663,16 @@ def appareil_capture(
         fichier = (
             sortie or contexte.parametres.dossier_donnees / "captures" / f"{identifiant}.jpg"
         )
-        return appareils.capturer_appareil(contexte, identifiant, fichier)
+        with appareils.registre_ponctuel(contexte) as registre:
+            capture = registre.capturer(identifiant)
+        fichier.parent.mkdir(parents=True, exist_ok=True)
+        fichier.write_bytes(capture.donnees)
+        return {
+            "fichier": str(fichier),
+            "octets": len(capture.donnees),
+            "largeur": capture.largeur,
+            "hauteur": capture.hauteur,
+        }
 
     _executer(ctx, commande)
 
@@ -677,10 +700,13 @@ def appareil_action(
             ) from None
         if not isinstance(donnees, dict):
             raise operations.ErreurOperation("argument", "action : un objet JSON est attendu")
+        primitive = primitive_depuis(donnees)
         if a_blanc:
-            primitive = primitive_depuis(donnees)
             return {"a_blanc": True, "primitive": repr(primitive)}
-        return appareils.agir_appareil(contexte, identifiant, donnees)
+        with appareils.registre_ponctuel(contexte) as registre:
+            return registre.executer_dans_une_session(
+                identifiant, primitive, "insta-sender ligne de commande"
+            )
 
     _executer(ctx, commande)
 
@@ -691,7 +717,8 @@ def media_lister(
     identifiant: Annotated[str, typer.Argument(help="identifiant du telephone")],
 ) -> None:
     """Les fichiers que nous avons deposes sur le telephone, et ou en est chacun."""
-    _executer(ctx, lambda contexte: appareils.lister_medias_appareil(contexte, identifiant))
+
+    _executer_sur_registre(ctx, lambda registre: registre.lister_medias(identifiant))
 
 
 @media_app.command("envoyer")
@@ -701,9 +728,8 @@ def media_envoyer(
     fichier: Annotated[Path, typer.Argument(help="image ou video a deposer dans la galerie")],
 ) -> None:
     """Depose un fichier dans la galerie du telephone (50 credits chez ALI, des minutes)."""
-    _executer(
-        ctx, lambda contexte: appareils.envoyer_media_appareil(contexte, identifiant, fichier)
-    )
+
+    _executer_sur_registre(ctx, lambda registre: registre.envoyer_media(identifiant, fichier))
 
 
 @media_app.command("retirer")
@@ -713,9 +739,8 @@ def media_retirer(
     reference: Annotated[str, typer.Argument(help="reference rendue par l'envoi")],
 ) -> None:
     """Retire de la galerie un fichier que nous y avons depose, et attend la confirmation."""
-    _executer(
-        ctx, lambda contexte: appareils.retirer_media_appareil(contexte, identifiant, reference)
-    )
+
+    _executer_sur_registre(ctx, lambda registre: registre.retirer_media(identifiant, reference))
 
 
 # ---------------------------------------------------------------------------

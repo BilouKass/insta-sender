@@ -656,7 +656,17 @@ Rien n'a tourné sur un vrai téléphone.
 11. **mypy élargi** (2026-12-06) : `action/`, toute la `perception/` (seul `perception.py`
     l'était), `acces/` et `outils/` n'étaient pas vérifiés. Ils le sont, 159 fichiers ; les
     7 erreurs trouvées dans `outils/` sont corrigées (contrat `Appareil` incomplet dans
-    `essai_reel.py`, types de `matplotlib`, un `type: ignore` devenu inutile).
+    `essai_reel.py`, types de `matplotlib`, un `type: ignore` devenu inutile). Commité
+    `860c45b`.
+12. **Une seule implémentation des téléphones** (2026-12-06, après une analyse au graphe) :
+    `interface/appareils.py` avait des fonctions pour la ligne de commande
+    (`lister_appareils`, `etat_appareil`, `capturer_appareil`, `agir_appareil`, médias) qui
+    recopiaient les méthodes de `RegistreAppareils`, celles de l'API. Elles sont supprimées :
+    la ligne de commande ouvre un registre le temps d'une commande
+    (`registre_ponctuel`, sans fil de nettoyage) ; `executer_dans_une_session` prend la main,
+    joue et la rend. Seule différence visible : `insta appareil etat` rend aussi `session` et
+    `flux`, comme l'API. Ces commandes n'avaient aucun test : `tests/test_cli_appareils.py`,
+    sur le rejeu.
 
 **Choix faits en route, à relire.**
 
@@ -683,9 +693,23 @@ Rien n'a tourné sur un vrai téléphone.
    `transport/capacites.py` `_refus` (30), `perception/ecran_messages.py`
    `lire_ecran_messages` (24), et les contrôles de `scenario/chargeur.py`. Perception : seulement avec le
    dossier `captures/` complet.
-6. **Typage de l'interface** : 174 `dict[str, Any]`, surtout dans `interface/appareils.py` et
-   les bilans rendus ; des modèles de réponse typés, sérialisés au bord.
-7. **Valider en réel** sur le 1953 quand Baptiste le décide (section 7.1) : le refactor n'a été
+6. **Typage de l'interface** : environ 165 `dict[str, Any]`, surtout dans
+   `interface/appareils.py` (18) et les bilans rendus ; des modèles de réponse typés,
+   sérialisés au bord, pour toute la couche d'un coup.
+7. **Défauts relevés par l'analyse au graphe du 2026-12-06** (graphe à jour sur `860c45b`) :
+   - `MoteurSession` (627 lignes, 27 méthodes, 27 attributs) mêle l'interprétation de l'arbre
+     de comportement et l'ordonnancement de ce qui s'intercale entre deux activités
+     (publications, consultations, actions uniques : 8 méthodes, 9 attributs). Extraire ce
+     second rôle ; filet : l'empreinte ;
+   - statuts de session en chaînes (`PREVUE`, `EN_COURS`, `FAITE`, `MANQUEE` dans
+     `persistance/journees.py`) : un `StrEnum`, aux mêmes valeurs ;
+   - objets paramètres : `placer_publications` et `affecter_compte` (9 paramètres),
+     constructeurs de `FluxAli` (10) et `AppareilAli` (9) ;
+   - clone : `perception/ecran_creation.vignette_du_fichier` et
+     `perception/ecran_post.grille_du_fichier` (avec `captures/` seulement) ;
+   - journalisation : `action/` appelle `structlog` directement au lieu de
+     `configuration.journal` ; le journal du moteur s'appelle encore `simulation.moteur`.
+8. **Valider en réel** sur le 1953 quand Baptiste le décide (section 7.1) : le refactor n'a été
    vérifié qu'en rejeu et par les tests.
 
 À noter : `.gitignore` porte une ligne `graphify-out/` ajoutée le 2026-12-05 hors de ce refactor.

@@ -1,14 +1,12 @@
 """Les telephones vus par l'API, le site et la ligne de commande.
 
-Ecrit le 2026-11-10. Deux etages.
-
-**Les operations sans etat**, communes a la CLI et a l'API : lister les
-telephones, lire l'etat d'un telephone, prendre une capture, jouer une action.
-Chacune ouvre la plateforme que les parametres designent et la referme.
-
-**Le registre**, propre au serveur HTTP, qui garde ce qui doit survivre a une
-requete : le flux d'un telephone, partage entre tous les onglets qui le
-regardent, et la session de controle prise depuis le site.
+Ecrit le 2026-11-10. Une seule implementation depuis le 2026-12-06 : le
+**registre** (`RegistreAppareils`). Le serveur HTTP le garde ouvert, pour ce qui
+doit survivre a une requete : le flux d'un telephone, partage entre tous les
+onglets qui le regardent, et la session de controle prise depuis le site. La
+ligne de commande en ouvre un le temps d'une commande (`registre_ponctuel`), qui
+referme la plateforme en sortant. Auparavant, la ligne de commande avait ses
+propres fonctions, copies de celles du registre.
 
 Le navigateur ne parle jamais a la plateforme : c'est le serveur qui ouvre le
 flux et relaie les images en MJPEG, si bien que la cle reste dans `.env`. Tout
@@ -30,16 +28,15 @@ import itertools
 import threading
 import time
 from collections.abc import Callable, Iterator
-from contextlib import suppress
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from insta_sender.configuration.journalisation import journal
 from insta_sender.configuration.parametres import Parametres
-from insta_sender.interface.actions import primitive_depuis
 from insta_sender.interface.operations import Contexte, ErreurOperation
-from insta_sender.transport.appareil import Appareil, Plateforme, SourceTrames, session_appareil
+from insta_sender.transport.appareil import Appareil, Plateforme, SourceTrames
 from insta_sender.transport.capacites import CapacitesAppareil
 from insta_sender.transport.erreurs import DiffusionCoupee
 from insta_sender.transport.fabrique import ouvrir_plateforme
@@ -153,85 +150,8 @@ def _refuser_si_tenu(appareil: Appareil) -> None:
 
 
 # ---------------------------------------------------------------------------
-# Operations sans etat : ligne de commande et API
+# Descriptions et operations hors telephone
 # ---------------------------------------------------------------------------
-
-
-def lister_appareils(contexte: Contexte) -> list[dict[str, Any]]:
-    """Les telephones de la plateforme : en ligne, diffuse, version d'iOS."""
-    plateforme = plateforme_depuis(contexte.parametres)
-    try:
-        return [
-            {
-                "identifiant": d.identifiant,
-                "nom": d.nom,
-                "plateforme": d.plateforme,
-                "en_ligne": d.etat.en_ligne,
-                "diffuse": d.etat.diffuse,
-                "version_ios": d.version_ios,
-            }
-            for d in plateforme.lister_appareils()
-        ]
-    finally:
-        _fermer_plateforme(plateforme)
-
-
-def etat_appareil(contexte: Contexte, identifiant: str) -> dict[str, Any]:
-    """L'etat d'un telephone, qui le tient, ses capacites, ses credits du jour."""
-    plateforme = plateforme_depuis(contexte.parametres)
-    try:
-        return _decrire_etat(plateforme.appareil(identifiant))
-    finally:
-        _fermer_plateforme(plateforme)
-
-
-def capturer_appareil(contexte: Contexte, identifiant: str, sortie: Path) -> dict[str, Any]:
-    """Une capture JPEG ecrite dans `sortie`."""
-    plateforme = plateforme_depuis(contexte.parametres)
-    try:
-        capture = plateforme.appareil(identifiant).capture()
-    finally:
-        _fermer_plateforme(plateforme)
-    sortie.parent.mkdir(parents=True, exist_ok=True)
-    sortie.write_bytes(capture.donnees)
-    return {
-        "fichier": str(sortie),
-        "octets": len(capture.donnees),
-        "largeur": capture.largeur,
-        "hauteur": capture.hauteur,
-    }
-
-
-def agir_appareil(
-    contexte: Contexte,
-    identifiant: str,
-    action: dict[str, Any],
-    etiquette: str = "insta-sender ligne de commande",
-) -> dict[str, Any]:
-    """Une action, dans une session prise puis rendue ; jamais sur un telephone tenu."""
-    primitive = primitive_depuis(action)
-    plateforme = plateforme_depuis(contexte.parametres)
-    try:
-        appareil = plateforme.appareil(identifiant)
-        _refuser_si_tenu(appareil)
-        with session_appareil(appareil, etiquette):
-            accuse = appareil.executer(primitive)
-    finally:
-        _fermer_plateforme(plateforme)
-    _journal.info(
-        "appareil.action", appareil=identifiant, etiquette=etiquette, primitive=repr(primitive)
-    )
-    return decrire_accuse(accuse)
-
-
-def lister_medias_appareil(contexte: Contexte, identifiant: str) -> list[dict[str, Any]]:
-    """Les fichiers que nous avons deposes sur le telephone, du plus recent au plus ancien."""
-    plateforme = plateforme_depuis(contexte.parametres)
-    try:
-        medias = plateforme.appareil(identifiant).lister_medias()
-    finally:
-        _fermer_plateforme(plateforme)
-    return [decrire_media(m) for m in medias]
 
 
 def decrire_media(media: MediaSurAppareil) -> dict[str, Any]:
@@ -304,21 +224,6 @@ def stats_publications(
     return {"publications": [p.vers_dict() for p in publications], "tronque": tronque}
 
 
-def envoyer_media_appareil(
-    contexte: Contexte, identifiant: str, fichier: Path
-) -> dict[str, Any]:
-    """Depose un fichier dans la galerie du telephone et attend qu'il y soit (minutes)."""
-    if not fichier.is_file():
-        raise ErreurOperation("argument", f"fichier introuvable : {fichier}")
-    plateforme = plateforme_depuis(contexte.parametres)
-    try:
-        media = plateforme.appareil(identifiant).envoyer_media(fichier)
-    finally:
-        _fermer_plateforme(plateforme)
-    _journal.info("appareil.media_envoye", appareil=identifiant, reference=media.reference)
-    return decrire_depot(media)
-
-
 EXTENSIONS_DEPOSABLES = frozenset({".jpg", ".jpeg", ".png", ".heic", ".mp4", ".mov"})
 OCTETS_DEPOSABLES_MAX = 200 * 1024 * 1024
 
@@ -352,21 +257,8 @@ def televerser_media(
         chemin.unlink(missing_ok=True)
 
 
-def retirer_media_appareil(
-    contexte: Contexte, identifiant: str, reference: str
-) -> dict[str, Any]:
-    """Retire de la galerie un fichier que nous y avons depose, et attend la confirmation."""
-    plateforme = plateforme_depuis(contexte.parametres)
-    try:
-        plateforme.appareil(identifiant).retirer_media(reference)
-    finally:
-        _fermer_plateforme(plateforme)
-    _journal.info("appareil.media_retire", appareil=identifiant, reference=reference)
-    return {"reference": reference, "retire": True}
-
-
 # ---------------------------------------------------------------------------
-# Registre du serveur : flux partages, sessions
+# Registre : flux partages, sessions
 # ---------------------------------------------------------------------------
 
 
@@ -387,7 +279,11 @@ class _Telephone:
 
 
 class RegistreAppareils:
-    """Les telephones ouverts par le serveur, leurs flux et leurs sessions."""
+    """Les telephones ouverts par un processus, leurs flux et leurs sessions.
+
+    Le serveur le garde toute sa vie ; la ligne de commande le ferme apres chaque
+    commande (`registre_ponctuel`).
+    """
 
     def __init__(
         self,
@@ -503,6 +399,8 @@ class RegistreAppareils:
 
     def envoyer_media(self, identifiant: str, chemin: Path) -> dict[str, Any]:
         """Depose un fichier et attend sa livraison (50 credits chez ALI, des minutes)."""
+        if not chemin.is_file():
+            raise ErreurOperation("argument", f"fichier introuvable : {chemin}")
         media = self._telephone(identifiant).appareil.envoyer_media(chemin)
         _journal.info("appareil.media_envoye", appareil=identifiant, reference=media.reference)
         return decrire_depot(media)
@@ -571,6 +469,19 @@ class RegistreAppareils:
             primitive=repr(primitive),
         )
         return decrire_accuse(accuse)
+
+    def executer_dans_une_session(
+        self, identifiant: str, primitive: Primitive, etiquette: str
+    ) -> dict[str, Any]:
+        """Prend la main, joue une primitive et rend la main, quoi qu'il arrive.
+
+        Pour la ligne de commande : une action isolee, jamais sur un telephone tenu.
+        """
+        self.prendre(identifiant, etiquette)
+        try:
+            return self.executer(identifiant, primitive)
+        finally:
+            self.rendre(identifiant)
 
     # -- flux --------------------------------------------------------------------
 
@@ -707,3 +618,18 @@ class RegistreAppareils:
             _fermer_plateforme(plateforme)
         if self._fil is not None:
             self._fil.join(timeout=3)
+
+
+@contextmanager
+def registre_ponctuel(contexte: Contexte) -> Iterator[RegistreAppareils]:
+    """Un registre le temps d'une commande : la plateforme ouverte, puis refermee.
+
+    Sans fil de nettoyage : rien ne survit a la commande, `fermer` rend tout.
+    """
+    registre = RegistreAppareils(
+        lambda: plateforme_depuis(contexte.parametres), nettoyage_auto=False
+    )
+    try:
+        yield registre
+    finally:
+        registre.fermer()

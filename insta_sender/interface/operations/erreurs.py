@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, NotRequired, TypedDict
 
 from pydantic import ValidationError
 
@@ -95,11 +95,26 @@ STATUT_HTTP: dict[str, int] = {
 """Le statut HTTP de chaque code. Un code absent de la table vaut 500."""
 
 
+class ErreurRendue(TypedDict):
+    """Une erreur de l'enveloppe : son code stable et un message lisible."""
+
+    code: str
+    message: str
+
+
+class Enveloppe(TypedDict):
+    """L'enveloppe `{"ok", "donnees", "erreurs"}` que rendent la CLI et l'API."""
+
+    ok: bool
+    donnees: Any
+    erreurs: list[ErreurRendue]
+
+
 @dataclass(frozen=True)
 class Echec:
     """Un echec traduit : des erreurs a code stable, et des donnees d'appoint."""
 
-    erreurs: list[dict[str, Any]]
+    erreurs: list[ErreurRendue]
     donnees: Any = None
 
     @property
@@ -107,7 +122,7 @@ class Echec:
         """Le statut du premier code : c'est lui qui nomme l'echec."""
         return STATUT_HTTP.get(self.erreurs[0]["code"], 500) if self.erreurs else 500
 
-    def enveloppe(self) -> dict[str, Any]:
+    def enveloppe(self) -> Enveloppe:
         """L'enveloppe `{"ok", "donnees", "erreurs"}` d'un echec."""
         return {"ok": False, "donnees": self.donnees or {}, "erreurs": self.erreurs}
 
@@ -120,7 +135,7 @@ class EchecOperation(Exception):
         self.echec = echec
 
 
-def reussite(donnees: Any) -> dict[str, Any]:
+def reussite(donnees: Any) -> Enveloppe:
     """L'enveloppe `{"ok", "donnees", "erreurs"}` d'une reussite."""
     return {"ok": True, "donnees": donnees, "erreurs": []}
 
@@ -130,9 +145,17 @@ def une_erreur(code: str, message: str, donnees: Any = None) -> Echec:
     return Echec([{"code": code, "message": message}], donnees)
 
 
-def _donnees_plateforme(erreur: ErreurPlateforme) -> dict[str, Any]:
+class DonneesPlateforme(TypedDict):
+    """Les donnees d'appoint d'une erreur de plateforme, chacune seulement si connue."""
+
+    code_plateforme: NotRequired[str]
+    reessayer_dans_s: NotRequired[float]
+    effet_incertain: NotRequired[bool]
+
+
+def _donnees_plateforme(erreur: ErreurPlateforme) -> DonneesPlateforme:
     """Ce qu'un appelant doit savoir pour reagir : code d'origine, delai, effet incertain."""
-    donnees: dict[str, Any] = {}
+    donnees: DonneesPlateforme = {}
     if erreur.code_plateforme is not None:
         donnees["code_plateforme"] = erreur.code_plateforme
     if erreur.reessayer_dans_s is not None:
@@ -143,7 +166,15 @@ def _donnees_plateforme(erreur: ErreurPlateforme) -> dict[str, Any]:
     return donnees
 
 
-def champs_fautifs(erreur: ValidationError) -> list[dict[str, str]]:
+class ChampFautif(TypedDict):
+    """Un champ refuse par la validation : son chemin, le type d'erreur, le message."""
+
+    champ: str
+    type: str
+    message: str
+
+
+def champs_fautifs(erreur: ValidationError) -> list[ChampFautif]:
     """Nomme les champs fautifs sans jamais recopier une valeur lue.
 
     Le texte d'une `ValidationError` porte le dictionnaire d'entree complet, et

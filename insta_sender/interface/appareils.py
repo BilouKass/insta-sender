@@ -31,7 +31,7 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager, suppress
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, TypedDict
 
 from insta_sender.configuration.journalisation import journal
 from insta_sender.configuration.parametres import Parametres
@@ -96,7 +96,16 @@ def _fermer_plateforme(plateforme: Plateforme) -> None:
         plateforme.fermer()
 
 
-def decrire_accuse(accuse: Accuse) -> dict[str, Any]:
+class AccuseDecrit(TypedDict):
+    """L'accuse d'une primitive, tel que l'API le rend."""
+
+    primitive: str
+    confirme: bool
+    effet_observe: bool | None
+    donnees: dict[str, Any]
+
+
+def decrire_accuse(accuse: Accuse) -> AccuseDecrit:
     """Ce que la plateforme a repondu, sans jamais pretendre que l'ecran a change."""
     return {
         "primitive": type(accuse.primitive).__name__,
@@ -106,7 +115,20 @@ def decrire_accuse(accuse: Accuse) -> dict[str, Any]:
     }
 
 
-def decrire_capacites(capacites: CapacitesAppareil) -> dict[str, Any]:
+class CapacitesDecrites(TypedDict):
+    """Les capacites d'un telephone utiles a un ecran de pilotage."""
+
+    largeur: int
+    hauteur: int
+    flux_ips: float
+    pointeur_hz: int
+    chemin_max_points: int
+    duree_balayage_fixe_ms: int | None
+    appui_tap_reglable: bool
+    texte_max: int
+
+
+def decrire_capacites(capacites: CapacitesAppareil) -> CapacitesDecrites:
     """Les capacites qui comptent pour un ecran de pilotage."""
     return {
         "largeur": capacites.largeur,
@@ -120,7 +142,25 @@ def decrire_capacites(capacites: CapacitesAppareil) -> dict[str, Any]:
     }
 
 
-def _decrire_etat(appareil: Appareil) -> dict[str, Any]:
+class ConsommationDecrite(TypedDict):
+    """Les compteurs consommes du jour et l'instant de leur remise a zero."""
+
+    compteurs: dict[str, float]
+    remise_a_zero: str | None
+
+
+class EtatPlateforme(TypedDict):
+    """Un telephone tel que la plateforme le dit : etat, capacites, consommation."""
+
+    identifiant: str
+    en_ligne: bool
+    diffuse: bool
+    controle: str
+    capacites: CapacitesDecrites
+    consommation: ConsommationDecrite
+
+
+def _decrire_etat(appareil: Appareil) -> EtatPlateforme:
     etat = appareil.etat()
     consommation = appareil.consommation()
     return {
@@ -151,7 +191,16 @@ def _refuser_si_tenu(appareil: Appareil) -> None:
 # ---------------------------------------------------------------------------
 
 
-def decrire_media(media: MediaSurAppareil) -> dict[str, Any]:
+class MediaDepose(TypedDict):
+    """Un media depose, tel que la liste le rend."""
+
+    reference: str
+    statut: str
+    present: bool
+    erreur: str | None
+
+
+def decrire_media(media: MediaSurAppareil) -> MediaDepose:
     """Un media depose, tel que la liste le rend."""
     return {
         "reference": media.reference,
@@ -161,7 +210,15 @@ def decrire_media(media: MediaSurAppareil) -> dict[str, Any]:
     }
 
 
-def decrire_depot(media: MediaEnvoye) -> dict[str, Any]:
+class DepotMedia(TypedDict):
+    """Un depot dans la galerie : la reference a garder pour le retirer."""
+
+    reference: str
+    fichier: str
+    octets: int
+
+
+def decrire_depot(media: MediaEnvoye) -> DepotMedia:
     """Ce qu'un depot rend : la reference a garder pour le retirer."""
     return {"reference": media.reference, "fichier": media.nom_fichier, "octets": media.octets}
 
@@ -200,13 +257,20 @@ def stats_comptes(contexte: Contexte, fenetre: str = "7d") -> list[dict[str, Any
         plateforme.fermer()
 
 
+class PublicationsSuivies(TypedDict):
+    """Les publications suivies par ALI, et si la liste a ete tronquee."""
+
+    publications: list[dict[str, Any]]
+    tronque: bool
+
+
 def stats_publications(
     contexte: Contexte,
     pseudo: str | None = None,
     fenetre: str = "7d",
     tri: str = "newest",
     limite: int = 60,
-) -> dict[str, Any]:
+) -> PublicationsSuivies:
     """Les posts et reels suivis par ALI, d'un compte (son pseudo) ou de tous."""
     plateforme, suivi = _suivi_instagram(contexte)
     try:
@@ -233,8 +297,8 @@ OCTETS_DEPOSABLES_MAX = 200 * 1024 * 1024
 
 
 def televerser_media(
-    contexte: Contexte, nom: str, donnees: bytes, envoyer: Callable[[Path], dict[str, Any]]
-) -> dict[str, Any]:
+    contexte: Contexte, nom: str, donnees: bytes, envoyer: Callable[[Path], DepotMedia]
+) -> DepotMedia:
     """Le depot depuis le site : les octets recus, poses le temps de `envoyer`, puis effaces.
 
     Le nom ne garde que sa derniere composante ; son extension dit a ALI le type du media.
@@ -280,6 +344,60 @@ class _Telephone:
     derniere_action: float = 0.0
     spectateurs: dict[int, _Spectateur] = field(default_factory=dict)
     flux_ouvert_le: float | None = None
+
+
+class DescriptionTelephone(TypedDict):
+    """Un telephone tel que la liste le rend."""
+
+    identifiant: str
+    nom: str
+    plateforme: str
+    en_ligne: bool
+    diffuse: bool
+    version_ios: str | None
+
+
+class SessionServeur(TypedDict):
+    """La session de controle prise depuis le serveur, et quand elle sera rendue."""
+
+    etiquette: str
+    rendue_dans_s: float
+
+
+class FluxPartage(TypedDict):
+    """Le flux partage d'un telephone : spectateurs, age, duree maximale."""
+
+    spectateurs: int
+    ouvert_depuis_s: float | None
+    duree_max_s: float
+
+
+class EtatTelephone(EtatPlateforme):
+    """L'etat d'un telephone, avec la session et le flux que le serveur tient."""
+
+    session: SessionServeur | None
+    flux: FluxPartage
+
+
+class MediaRetire(TypedDict):
+    """Un media retire de la galerie."""
+
+    reference: str
+    retire: bool
+
+
+class MainPrise(TypedDict):
+    """La main prise sur un telephone, sous son etiquette."""
+
+    identifiant: str
+    etiquette: str | None
+
+
+class MainRendue(TypedDict):
+    """La main rendue, ou non si on ne la tenait pas."""
+
+    identifiant: str
+    rendue: bool
 
 
 class RegistreAppareils:
@@ -355,7 +473,7 @@ class RegistreAppareils:
 
     # -- lecture ---------------------------------------------------------------
 
-    def lister(self) -> list[dict[str, Any]]:
+    def lister(self) -> list[DescriptionTelephone]:
         """Les telephones de la plateforme."""
         return [
             {
@@ -369,27 +487,26 @@ class RegistreAppareils:
             for d in self.plateforme().lister_appareils()
         ]
 
-    def decrire(self, identifiant: str) -> dict[str, Any]:
+    def decrire(self, identifiant: str) -> EtatTelephone:
         """L'etat, la session prise depuis le serveur et le flux en cours."""
         telephone = self._telephone(identifiant)
-        description = _decrire_etat(telephone.appareil)
+        etat = _decrire_etat(telephone.appareil)
         maintenant = self._horloge()
-        session = None
+        session: SessionServeur | None = None
         if telephone.etiquette is not None:
             reste = self.inactivite_session_s - (maintenant - telephone.derniere_action)
             session = {
                 "etiquette": telephone.etiquette,
                 "rendue_dans_s": max(0.0, round(reste, 1)),
             }
-        description["session"] = session
-        description["flux"] = {
+        flux: FluxPartage = {
             "spectateurs": len(telephone.spectateurs),
             "ouvert_depuis_s": None
             if telephone.flux_ouvert_le is None
             else round(maintenant - telephone.flux_ouvert_le, 1),
             "duree_max_s": self.duree_max_flux_s,
         }
-        return description
+        return {**etat, "session": session, "flux": flux}
 
     def capturer(self, identifiant: str) -> Capture:
         """Une capture a l'instant ; 10 credits chez ALI."""
@@ -397,11 +514,11 @@ class RegistreAppareils:
 
     # -- medias de la galerie (2026-12-02) -------------------------------------
 
-    def lister_medias(self, identifiant: str) -> list[dict[str, Any]]:
+    def lister_medias(self, identifiant: str) -> list[MediaDepose]:
         """Les fichiers que nous avons deposes, du plus recent au plus ancien."""
         return [decrire_media(m) for m in self._telephone(identifiant).appareil.lister_medias()]
 
-    def envoyer_media(self, identifiant: str, chemin: Path) -> dict[str, Any]:
+    def envoyer_media(self, identifiant: str, chemin: Path) -> DepotMedia:
         """Depose un fichier et attend sa livraison (50 credits chez ALI, des minutes)."""
         if not chemin.is_file():
             raise ErreurOperation("argument", f"fichier introuvable : {chemin}")
@@ -409,7 +526,7 @@ class RegistreAppareils:
         _journal.info("appareil.media_envoye", appareil=identifiant, reference=media.reference)
         return decrire_depot(media)
 
-    def retirer_media(self, identifiant: str, reference: str) -> dict[str, Any]:
+    def retirer_media(self, identifiant: str, reference: str) -> MediaRetire:
         """Retire de la galerie un fichier que nous y avons depose ; attend la confirmation."""
         self._telephone(identifiant).appareil.retirer_media(reference)
         _journal.info("appareil.media_retire", appareil=identifiant, reference=reference)
@@ -417,7 +534,7 @@ class RegistreAppareils:
 
     # -- session et actions ----------------------------------------------------
 
-    def prendre(self, identifiant: str, etiquette: str) -> dict[str, Any]:
+    def prendre(self, identifiant: str, etiquette: str) -> MainPrise:
         """Prend la main sous `etiquette` ; idempotent si on la tient deja."""
         telephone = self._telephone(identifiant)
         with telephone.etat_verrou:
@@ -431,7 +548,7 @@ class RegistreAppareils:
             telephone.derniere_action = self._horloge()
         return {"identifiant": telephone.appareil.identifiant, "etiquette": telephone.etiquette}
 
-    def rendre(self, identifiant: str) -> dict[str, Any]:
+    def rendre(self, identifiant: str) -> MainRendue:
         """Rend la main ; sans effet si on ne la tenait pas."""
         with self._verrou:
             telephone = self._telephones.get(identifiant)
@@ -455,7 +572,7 @@ class RegistreAppareils:
                 telephone.flux_ouvert_le = self._horloge()
         return True
 
-    def executer(self, identifiant: str, primitive: Primitive) -> dict[str, Any]:
+    def executer(self, identifiant: str, primitive: Primitive) -> AccuseDecrit:
         """Joue une primitive dans la session prise ; une a la fois par telephone."""
         telephone = self._telephone(identifiant)
         if telephone.etiquette is None:
@@ -476,7 +593,7 @@ class RegistreAppareils:
 
     def executer_dans_une_session(
         self, identifiant: str, primitive: Primitive, etiquette: str
-    ) -> dict[str, Any]:
+    ) -> AccuseDecrit:
         """Prend la main, joue une primitive et rend la main, quoi qu'il arrive.
 
         Pour la ligne de commande : une action isolee, jamais sur un telephone tenu.

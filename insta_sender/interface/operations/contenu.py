@@ -19,7 +19,7 @@ from __future__ import annotations
 
 import io
 from pathlib import Path
-from typing import Any
+from typing import TypedDict
 
 from insta_sender.contenu.bibliotheque import (
     Bibliotheque,
@@ -57,16 +57,66 @@ def _entrees(contexte: Contexte) -> tuple[EntreeRegistre, ...]:
     return RegistreFichier(chemin).entrees() if chemin.exists() else ()
 
 
-def lister_bibliotheque(contexte: Contexte) -> dict[str, Any]:
+class PublicationSource(TypedDict):
+    """Une publication d'une source : par quel compte, quel jour, avec quelle issue."""
+
+    compte: str
+    date: str
+    issue: str | None
+
+
+class SourceRendue(TypedDict):
+    """Une source de la bibliotheque : ses fichiers, sa legende, ses publications."""
+
+    identifiant: str
+    fichiers: list[str]
+    images: list[int]
+    legende: str | None
+    publications: list[PublicationSource]
+
+
+class TypeRendu(TypedDict):
+    """Les sources d'un type de publication pour un modele."""
+
+    type: str
+    sources: list[SourceRendue]
+
+
+class ModeleRendu(TypedDict):
+    """Un modele de la bibliotheque et ses sources, par type."""
+
+    modele: str
+    types: list[TypeRendu]
+
+
+class StockCompte(TypedDict):
+    """Ce qu'un compte affecte a un modele a publie, et ce qui lui reste par type."""
+
+    compte: str
+    modele: str
+    publiees: int
+    restantes: dict[str, int]
+
+
+class BibliothequeRendue(TypedDict):
+    """La bibliotheque vue du site : ses modeles, ses sources, le stock des comptes."""
+
+    dossier: str
+    sources: int
+    modeles: list[ModeleRendu]
+    comptes: list[StockCompte]
+
+
+def lister_bibliotheque(contexte: Contexte) -> BibliothequeRendue:
     """Les sources par modele et par type, leurs publications, et le stock de chaque compte."""
     bibliotheque = _bibliotheque(contexte)
     entrees = _entrees(contexte)
     par_source: dict[str, list[EntreeRegistre]] = {}
     for entree in entrees:
         par_source.setdefault(entree.source, []).append(entree)
-    rendu_modeles = []
+    rendu_modeles: list[ModeleRendu] = []
     for modele in bibliotheque.modeles():
-        types = []
+        types: list[TypeRendu] = []
         for type_publication in TypePublication:
             sources = bibliotheque.sources(modele, type_publication)
             if not sources:
@@ -111,14 +161,14 @@ def lister_bibliotheque(contexte: Contexte) -> dict[str, Any]:
 
 def _stock_des_comptes(
     contexte: Contexte, bibliotheque: Bibliotheque, entrees: tuple[EntreeRegistre, ...]
-) -> list[dict[str, Any]]:
+) -> list[StockCompte]:
     """Par compte affecte a un modele : les sources de chaque type qu'il n'a jamais prises."""
-    rendu = []
+    rendu: list[StockCompte] = []
     for affectation in registre_affectations(contexte).lister():
         if affectation.modele is None:
             continue
         prises = {e.source for e in entrees if e.compte == affectation.compte}
-        restantes = {}
+        restantes: dict[str, int] = {}
         for type_publication in TypePublication:
             sources = bibliotheque.sources(affectation.modele, type_publication)
             if sources:

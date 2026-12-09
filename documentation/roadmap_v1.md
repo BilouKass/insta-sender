@@ -189,9 +189,14 @@ fixe, joue exactement la même chose qu'avant (`uv run python outils/essai_reel.
     contrôles de `scenario/chargeur.py` partagent `_Verification.inconnus` et passent sous 13,
     sauf `_valider_publications` et `regles_depuis_donnees` (15). **Reste, avec `captures/`
     complet** : `lire_ecran_post` et `lire_ecran_messages`.
-- [ ] **R7. Typage des réponses de l'interface** · C · 3 j · *facultatif avant la V1*
+- [x] **R7. Typage des réponses de l'interface** · C · 3 j · *facultatif avant la V1*
   - Environ 165 `dict[str, Any]`, surtout dans `interface/appareils.py` et les bilans. Des modèles
     de réponse typés, sérialisés au bord, pour toute la couche d'un coup, OpenAPI régénéré.
+  - **Fait le 2026-12-09, en `TypedDict`** : une cinquantaine de formes typées ; `dict[str, Any]`
+    dans l'interface de 82 à 27 (restent les corps de requête, les `vers_dict()` d'autres paquets,
+    le schéma OpenAPI). Aucune réponse ne change. L'OpenAPI n'est pas régénérée : il faudrait un
+    modèle d'enveloppe générique autour de chaque route, un changement de contrat de l'API à
+    décider à part. Détail : `documentation/refactor_conception_2026-12.md`, section 7.
 
 ### Robustesse de la flotte
 

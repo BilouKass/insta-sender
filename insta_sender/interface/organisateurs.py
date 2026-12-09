@@ -26,7 +26,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import IO, Any, Protocol
+from typing import IO, Any, Protocol, TypedDict
 
 from insta_sender.interface.operations.erreurs import ErreurOperation
 
@@ -40,6 +40,19 @@ def valider_telephone(telephone: str) -> str:
     if not _TELEPHONE.match(telephone):
         raise ErreurOperation("argument", f"identifiant de telephone impropre : {telephone!r}")
     return telephone
+
+
+class OrganisateurDecrit(TypedDict):
+    """La forme JSON de l'etat d'un organisateur."""
+
+    telephone: str
+    actif: bool
+    depuis: str | None
+    pid: int | None
+    pilote: str
+    journal: str | None
+    en_relance: bool
+    relances: int | None
 
 
 @dataclass(frozen=True)
@@ -57,9 +70,9 @@ class EtatOrganisateur:
     relances: int | None = None
     """Relances automatiques depuis le dernier lancement (systemd seulement)."""
 
-    def vers_dict(self) -> dict[str, Any]:
-        """Forme JSON."""
-        return {
+    def vers_dict(self) -> OrganisateurDecrit:
+        """La forme JSON, pour la ligne de commande et l'API."""
+        decrit: OrganisateurDecrit = {
             "telephone": self.telephone,
             "actif": self.actif,
             "depuis": self.depuis,
@@ -69,6 +82,7 @@ class EtatOrganisateur:
             "en_relance": self.en_relance,
             "relances": self.relances,
         }
+        return decrit
 
 
 class PiloteOrganisateurs(Protocol):

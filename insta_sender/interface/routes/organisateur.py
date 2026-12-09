@@ -11,14 +11,18 @@ pilote (processus fils ou service systemd) est choisi par
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Any
+from typing import TypedDict
 
 from fastapi import APIRouter, Response
 from pydantic import Field
 
 from insta_sender.interface.operations import Contexte, ErreurOperation
 from insta_sender.interface.operations.affectations import registre_affectations
-from insta_sender.interface.organisateurs import PiloteOrganisateurs, valider_telephone
+from insta_sender.interface.organisateurs import (
+    OrganisateurDecrit,
+    PiloteOrganisateurs,
+    valider_telephone,
+)
 from insta_sender.interface.routes.commun import Corps, Services, ServicesApi, repondre
 from insta_sender.persistance.journees import RegistreJournees
 
@@ -45,15 +49,48 @@ def _pilote(services: Services) -> PiloteOrganisateurs:
     return pilote
 
 
+class SessionJournee(TypedDict):
+    """Une session de la journee d'un compte : creneau, heure, duree, statut."""
+
+    rang: int
+    creneau: str
+    debut: str | None
+    duree_min: float
+    statut: str
+    detail: str
+
+
+class JourneeCompte(TypedDict):
+    """La journee du jour d'un compte affecte, et ses sessions."""
+
+    compte: str
+    fuseau: str
+    jour: str
+    numero: int
+    journee_ouverte: bool
+    close: bool
+    sessions: list[SessionJournee]
+
+
+class OrganisateurTelephone(TypedDict):
+    """L'organisateur d'un telephone et la journee de chacun de ses comptes.
+
+    `organisateur` a la forme `OrganisateurDecrit` de `interface.organisateurs`.
+    """
+
+    organisateur: OrganisateurDecrit
+    comptes: list[JourneeCompte]
+
+
 def etat_des_organisateurs(
     contexte: Contexte, pilote: PiloteOrganisateurs
-) -> list[dict[str, Any]]:
+) -> list[OrganisateurTelephone]:
     """Chaque telephone affecte : son organisateur, et la journee de chacun de ses comptes."""
     registre = registre_affectations(contexte)
     journees = RegistreJournees(contexte.parametres.dossier_journees)
-    rendu = []
+    rendu: list[OrganisateurTelephone] = []
     for telephone in registre.telephones():
-        comptes = []
+        comptes: list[JourneeCompte] = []
         for affectation in registre.du_telephone(telephone):
             jour = datetime.now(affectation.zone).date()
             journal = journees.charger(affectation.compte, jour)
@@ -101,7 +138,7 @@ def lancer_organisateur(
     """Lance l'organisateur du telephone, sans fin ; il joue chaque session a son heure."""
     plafond = 6000.0 if corps is None else corps.plafond_credits
 
-    def operation(contexte: Contexte) -> dict[str, Any]:
+    def operation(contexte: Contexte) -> OrganisateurDecrit:
         valider_telephone(telephone)
         if services.reglages.bac_a_sable:
             raise ErreurOperation(

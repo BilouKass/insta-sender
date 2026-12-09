@@ -24,7 +24,7 @@ import tempfile
 from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
-from typing import Any
+from typing import Literal, TypedDict
 
 from insta_sender.action.reel import Permissions
 from insta_sender.contenu.bibliotheque import ErreurBibliotheque
@@ -59,6 +59,46 @@ PLAFOND_PAR_DEFAUT = 6000.0
 """Credits d'un telephone par jour : le forfait d'un iPhone chez ALI, environ 6000."""
 
 
+class SessionRendue(TypedDict):
+    """Une session du jour d'un compte, lisible : heures en HH:MM, durees en minutes."""
+
+    rang: int
+    creneau: str
+    debut: str | None
+    debut_sur_telephone: str | None
+    duree_min: float
+    duree_jouee_min: float | None
+    statut: str
+    detail: str
+
+
+class JourneeRendue(TypedDict):
+    """La journee d'un compte : son numero, si elle est close, et ses sessions."""
+
+    numero: int
+    close: bool
+    sessions: list[SessionRendue]
+
+
+class BilanJour(TypedDict):
+    """Le bilan d'une journee du telephone, et la journee de chacun de ses comptes."""
+
+    jour: str
+    faites: int
+    manquees: dict[str, str]
+    credits_estimes: int
+    arret: str | None
+    comptes: dict[str, JourneeRendue | None]
+
+
+class OrganisationRendue(TypedDict):
+    """Les journees jouees sur un telephone, a blanc ou reelles."""
+
+    mode: Literal["a_blanc", "reel"]
+    telephone: str
+    jours: list[BilanJour]
+
+
 def organiser(
     contexte: Contexte,
     telephone: str,
@@ -67,7 +107,7 @@ def organiser(
     plafond_credits: float | None = PLAFOND_PAR_DEFAUT,
     jours: int = 1,
     accelere: bool = False,
-) -> dict[str, Any]:
+) -> OrganisationRendue:
     """Joue la journee des comptes du telephone ; a blanc, sur une copie, en un instant.
 
     `depuis` (HH:MM, a blanc ou accelere) fait partir la journee de cette heure, au
@@ -138,7 +178,7 @@ def _a_blanc(
     reglages: ReglagesOrganisateur,
     depuis: str | None,
     jours: int,
-) -> dict[str, Any]:
+) -> OrganisationRendue:
     """La journee sur une copie : depot et journaux recopies dans un dossier jetable."""
     horloge = HorlogeSimulee(_depart(affectations[0], depuis))
     reelles = RegistreJournees(contexte.parametres.dossier_journees)
@@ -153,7 +193,7 @@ def _a_blanc(
             if source.is_dir():
                 shutil.copytree(source, journees.dossier / affectation.compte)
         poste = PosteSimule(horloge, reglages.credits_par_minute)
-        rendus = []
+        rendus: list[BilanJour] = []
         for rang in range(jours):
             if rang:
                 maintenant = horloge.maintenant()
@@ -173,7 +213,7 @@ def _reel(
     reglages: ReglagesOrganisateur,
     jours: int,
     horloge: Horloge,
-) -> dict[str, Any]:
+) -> OrganisationRendue:
     """Les journees sur le telephone, a l'heure reelle ; la plateforme rouverte chaque jour.
 
     La chaine de contenu n'est branchee qu'ici : a blanc, la journee simulee
@@ -193,7 +233,7 @@ def _reel(
         parametres = parametres.model_copy(
             update={"aliremote_plafond_credits": reglages.plafond_credits + RESERVE_FERMETURE}
         )
-    rendus: list[dict[str, Any]] = []
+    rendus: list[BilanJour] = []
     # jours == 0 : sans fin, jour apres jour, pour le service systemd du serveur
     # (2026-11-15) ; on ne garde que les sept derniers bilans.
     for rang in itertools.count() if jours == 0 else range(jours):
@@ -232,9 +272,9 @@ def _heure(minutes: float | None) -> str | None:
 
 def _rendre(
     bilan: BilanTelephone, journees: RegistreJournees, affectations: list[Affectation]
-) -> dict[str, Any]:
+) -> BilanJour:
     """Le bilan du jour et les sessions de chaque compte, lisibles."""
-    comptes: dict[str, Any] = {}
+    comptes: dict[str, JourneeRendue | None] = {}
     for affectation in affectations:
         journal_jour = journees.charger(affectation.compte, bilan.jour)
         comptes[affectation.compte] = (

@@ -21,7 +21,7 @@ from __future__ import annotations
 
 from datetime import date, timedelta
 from pathlib import Path
-from typing import Any
+from typing import NotRequired, TypedDict
 
 from insta_sender.interface.operations.affectations import registre_affectations
 from insta_sender.interface.operations.contexte import Contexte
@@ -39,9 +39,85 @@ ECHECS_ALERTE = 5
 """Au-dela de tant de captures d'echecs gardees dans la journee d'un compte : alerte."""
 
 
+class SessionsJour(TypedDict):
+    """Les sessions d'une journee, comptees par statut."""
+
+    prevues: int
+    faites: int
+    manquees: int
+    a_venir: int
+
+
+class MediaJour(TypedDict):
+    """Un media du jour : sa source, ce qui en a ete depose, et s'il est reste."""
+
+    source: str | None
+    deposes: int
+    echec: str | None
+    reste_sur_le_telephone: bool
+
+
+class LigneFlotte(TypedDict):
+    """Un compte dans le rapport de flotte ; sans journal, seulement `journee`."""
+
+    compte: str
+    pseudo: str
+    telephone: str
+    jour_protocole: int
+    actions_uniques_faites: list[str]
+    journee: NotRequired[str]
+    """Toujours presente au rendu : posee apres coup."""
+    sessions: NotRequired[SessionsJour]
+    minutes_jouees: NotRequired[float]
+    publications_emises: NotRequired[int]
+    manquees: NotRequired[dict[str, str]]
+    medias: NotRequired[dict[str, MediaJour]]
+    captures_d_echec: NotRequired[int]
+
+
+class CreditsTelephone(TypedDict):
+    """Les credits du jour d'un telephone, chez ALI."""
+
+    credits_du_jour: int
+
+
+class CreditsAgence(TypedDict):
+    """Les credits du jour de toute l'agence face au forfait inclus."""
+
+    credits_du_jour: int
+    forfait_inclus: int
+    remise_a_zero: str | None
+
+
+class SuiviDuCompte(TypedDict):
+    """Le suivi Instagram d'un compte chez ALI, sur 24 h."""
+
+    abonnes: int
+    variation_24h: int
+    vues: int
+    nouvelles_vues_24h: int
+    statut: str
+    lu_le: str | None
+
+
+class RapportFlotte(TypedDict):
+    """Le rapport de flotte d'une journee, compte par compte, et ses alertes."""
+
+    jour: str
+    comptes: list[LigneFlotte]
+    telephones: dict[str, CreditsTelephone]
+    agence: CreditsAgence | None
+    instagram: dict[str, SuiviDuCompte | None]
+    erreurs: list[str]
+    alertes: NotRequired[list[str]]
+    """Les trois dernieres cles sont toujours presentes au rendu : posees apres coup."""
+    au_vert: NotRequired[bool]
+    resume: NotRequired[list[str]]
+
+
 def rapport_flotte(
     contexte: Contexte, jour: date | None = None, reseau: bool = True
-) -> dict[str, Any]:
+) -> RapportFlotte:
     """Le rapport de la journee `jour` (hier par defaut) pour toute la flotte.
 
     `reseau` faux : rien n'est demande a ALI (credits et suivi Instagram absents).
@@ -54,7 +130,7 @@ def rapport_flotte(
     comptes = [
         _compte(contexte, journees, affectation, jour, alertes) for affectation in affectations
     ]
-    rapport: dict[str, Any] = {
+    rapport: RapportFlotte = {
         "jour": jour.isoformat(),
         "comptes": comptes,
         "telephones": {},
@@ -76,10 +152,10 @@ def _compte(
     affectation: Affectation,
     jour: date,
     alertes: list[str],
-) -> dict[str, Any]:
+) -> LigneFlotte:
     compte = affectation.compte
     etat = contexte.depot.charger(compte)
-    ligne: dict[str, Any] = {
+    ligne: LigneFlotte = {
         "compte": compte,
         "pseudo": affectation.pseudo,
         "telephone": affectation.telephone,
@@ -96,7 +172,7 @@ def _compte(
         ligne["journee"] = "aucune"
         alertes.append(f"{compte} : aucune journee le {jour.isoformat()}")
         return ligne
-    ligne.update(_journee(journal))
+    _noter_journee(ligne, journal)
     echecs = _echecs(contexte.parametres.dossier_donnees, affectation, jour)
     ligne["captures_d_echec"] = echecs
     if not journal.close:
@@ -116,32 +192,31 @@ def _compte(
     return ligne
 
 
-def _journee(journal: JournalJournee) -> dict[str, Any]:
+def _noter_journee(ligne: LigneFlotte, journal: JournalJournee) -> None:
+    """Ce que le journal du jour dit du compte : sessions, minutes, medias."""
     sessions = journal.sessions
-    return {
-        "journee": "close" if journal.close else "ouverte",
-        "sessions": {
-            "prevues": len(sessions),
-            "faites": sum(s.statut == StatutSession.FAITE for s in sessions),
-            "manquees": sum(s.statut == StatutSession.MANQUEE for s in sessions),
-            "a_venir": sum(s.statut == StatutSession.PREVUE for s in sessions),
-        },
-        "minutes_jouees": round(sum(s.duree_jouee_minutes or 0.0 for s in sessions), 1),
-        "publications_emises": sum(len(s.emises) for s in sessions),
-        "manquees": {
-            str(s.index): s.detail for s in sessions if s.statut == StatutSession.MANQUEE
-        },
-        "medias": {
-            rang: {
-                "source": media.get("source"),
-                "deposes": len(media.get("references") or []),
-                "echec": media.get("echec"),
-                "reste_sur_le_telephone": bool(media.get("references"))
-                and not media.get("retire")
-                and journal.close,
-            }
-            for rang, media in journal.medias.items()
-        },
+    ligne["journee"] = "close" if journal.close else "ouverte"
+    ligne["sessions"] = {
+        "prevues": len(sessions),
+        "faites": sum(s.statut == StatutSession.FAITE for s in sessions),
+        "manquees": sum(s.statut == StatutSession.MANQUEE for s in sessions),
+        "a_venir": sum(s.statut == StatutSession.PREVUE for s in sessions),
+    }
+    ligne["minutes_jouees"] = round(sum(s.duree_jouee_minutes or 0.0 for s in sessions), 1)
+    ligne["publications_emises"] = sum(len(s.emises) for s in sessions)
+    ligne["manquees"] = {
+        str(s.index): s.detail for s in sessions if s.statut == StatutSession.MANQUEE
+    }
+    ligne["medias"] = {
+        rang: {
+            "source": media.get("source"),
+            "deposes": len(media.get("references") or []),
+            "echec": media.get("echec"),
+            "reste_sur_le_telephone": bool(media.get("references"))
+            and not media.get("retire")
+            and journal.close,
+        }
+        for rang, media in journal.medias.items()
     }
 
 
@@ -154,7 +229,7 @@ def _echecs(dossier_donnees: Path, affectation: Affectation, jour: date) -> int:
 def _noter_agence(
     agence: ConsommationAgence | None,
     plateforme: str,
-    rapport: dict[str, Any],
+    rapport: RapportFlotte,
     alertes: list[str],
 ) -> None:
     """Les credits de toute l'agence, et l'alerte si le forfait inclus est depasse."""
@@ -175,7 +250,7 @@ def _noter_agence(
 def _depuis_ali(
     contexte: Contexte,
     affectations: list[Affectation],
-    rapport: dict[str, Any],
+    rapport: RapportFlotte,
     alertes: list[str],
 ) -> None:
     """Credits du jour et suivi Instagram ; une panne est notee, jamais levee."""
@@ -231,7 +306,7 @@ def _depuis_ali(
         plateforme.fermer()
 
 
-def _resume(rapport: dict[str, Any]) -> list[str]:
+def _resume(rapport: RapportFlotte) -> list[str]:
     """Le rapport en quelques lignes lisibles, pour le matin."""
     lignes = [f"Rapport de flotte du {rapport['jour']}"]
     for compte in rapport["comptes"]:

@@ -25,7 +25,7 @@ import sys
 from collections.abc import Callable
 from datetime import date
 from pathlib import Path
-from typing import Annotated, Any
+from typing import Annotated, Any, TypedDict
 
 import typer
 
@@ -38,6 +38,7 @@ from insta_sender.interface.operations import (
     construire_contexte,
     ouvrir_depot,
 )
+from insta_sender.interface.operations.regles import SchemaEcrit
 from insta_sender.persistance.affectations import Affectation
 
 __all__ = ["Contexte", "application", "ouvrir_depot"]
@@ -815,6 +816,12 @@ def bibliotheque_lister(ctx: typer.Context) -> None:
 # ---------------------------------------------------------------------------
 
 
+class ArretServeur(TypedDict):
+    """Le serveur s'est arrete."""
+
+    arrete: bool
+
+
 @api_app.command("servir")
 def api_servir(
     ctx: typer.Context,
@@ -831,7 +838,7 @@ def api_servir(
 ) -> None:
     """Lance l'API HTTP et sa page de demo (/demo) ; Ctrl+C l'arrete. Journaux sur stderr."""
 
-    def commande(contexte: Contexte) -> dict[str, Any]:
+    def commande(contexte: Contexte) -> ArretServeur:
         try:
             from insta_sender.interface.api import servir
         except ModuleNotFoundError as erreur:
@@ -845,6 +852,12 @@ def api_servir(
     _executer(ctx, commande)
 
 
+class SchemaOpenApi(TypedDict):
+    """Le schema OpenAPI, rendu tel quel."""
+
+    schema: dict[str, Any]
+
+
 @api_app.command("schema")
 def api_schema(
     ctx: typer.Context,
@@ -854,7 +867,7 @@ def api_schema(
 ) -> None:
     """Le schema OpenAPI de l'API, celui que le serveur sert a /openapi.json."""
 
-    def commande(_contexte: Contexte) -> dict[str, Any]:
+    def commande(_contexte: Contexte) -> SchemaOpenApi | SchemaEcrit:
         try:
             from insta_sender.interface.api import schema_openapi
         except ModuleNotFoundError as erreur:

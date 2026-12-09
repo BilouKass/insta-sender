@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from typing import Any, Literal, TypedDict
+from typing import Any, Literal, NotRequired, TypedDict
 
 from insta_sender.configuration.journalisation import journal
 from insta_sender.interface.operations.contexte import Contexte
@@ -97,7 +97,20 @@ def valider_regles(
     }
 
 
-def schema_regles(*, sortie: Path | None = None) -> dict[str, Any]:
+class SchemaRegles(TypedDict):
+    """Le schema JSON du fichier de regles, tel que pydantic le produit."""
+
+    schema: dict[str, Any]
+
+
+class SchemaEcrit(TypedDict):
+    """Le schema JSON ecrit dans un fichier : ou, et combien d'octets."""
+
+    sortie: str
+    octets: int
+
+
+def schema_regles(*, sortie: Path | None = None) -> SchemaRegles | SchemaEcrit:
     """Le schema JSON du fichier de regles, ou sa taille s'il est ecrit dans `sortie`."""
     schema = ReglesWarmup.model_json_schema()
     if sortie is None:
@@ -129,13 +142,26 @@ def _rendre_edition(chemin: Path, resultat: ResultatEdition) -> EditionRendue:
     }
 
 
+class ReglesLues(TypedDict):
+    """Le fichier de regles et sa version, avec le texte brut, le document ou un element."""
+
+    fichier: str
+    version: str
+    texte: NotRequired[str]
+    document: NotRequired[Any]
+    """Le document YAML en types JSON simples : sa forme est celle du fichier."""
+    chemin: NotRequired[str | list[str]]
+    valeur: NotRequired[Any]
+    ligne: NotRequired[int | None]
+
+
 def lire_regles(
     contexte: Contexte,
     *,
     fichier: Path | None = None,
     chemin: str | list[str] | None = None,
     texte: bool = False,
-) -> dict[str, Any]:
+) -> ReglesLues:
     """Le fichier de regles et sa version : en JSON, un seul element, ou le texte brut.
 
     La version est celle qu'une modification doit rappeler pour ne pas ecraser
@@ -143,13 +169,16 @@ def lire_regles(
     """
     source = _chemin_regles(contexte, fichier)
     document = edition.lire_fichier(source)
-    donnees: dict[str, Any] = {"fichier": str(source), "version": document.version}
+    donnees: ReglesLues = {"fichier": str(source), "version": document.version}
+    # `{**donnees, ...}` plutot que `donnees | {...}` : meme dict, mais une valeur
+    # `Any` dans le litteral rend `|` ambigu pour mypy, qui le type alors `Any`.
     if texte:
-        return donnees | {"texte": document.texte}
+        return {**donnees, "texte": document.texte}
     arbre = edition.charger_texte(document.texte)
     if chemin is None:
-        return donnees | {"document": edition.vers_json(arbre)}
-    return donnees | {
+        return {**donnees, "document": edition.vers_json(arbre)}
+    return {
+        **donnees,
         "chemin": chemin,
         "valeur": edition.vers_json(edition.element(arbre, chemin)),
         "ligne": ligne_de(arbre, chemin),

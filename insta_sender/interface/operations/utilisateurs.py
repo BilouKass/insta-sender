@@ -9,7 +9,7 @@ n'est rendu qu'une fois, a sa creation.
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, TypedDict
 
 from insta_sender.acces.audit import JournalAudit
 from insta_sender.acces.utilisateurs import RegistreUtilisateurs
@@ -101,7 +101,16 @@ def ajouter_cle_utilisateur(
     return utilisateur.resume()
 
 
-def inviter_utilisateur(contexte: Contexte, nom: str, par: str = LOCAL) -> dict[str, Any]:
+class InvitationRendue(TypedDict):
+    """Le lien d'invitation, rendu une seule fois : nom, jeton, lien et expiration."""
+
+    nom: str
+    jeton: str
+    lien: str
+    expire: str
+
+
+def inviter_utilisateur(contexte: Contexte, nom: str, par: str = LOCAL) -> InvitationRendue:
     """Un lien a usage unique, valable 24 h, qui inscrit une passkey pour l'utilisateur.
 
     Le jeton n'est rendu qu'ici : le registre n'en garde que l'empreinte. Un nouveau

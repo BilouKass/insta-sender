@@ -13,7 +13,7 @@ essayer avant d'avoir un serveur.
 from __future__ import annotations
 
 from collections.abc import Callable
-from typing import Any
+from typing import Any, NotRequired, TypedDict
 
 from fastapi import APIRouter, Request, Response
 from pydantic import Field
@@ -134,6 +134,15 @@ def moi(services: ServicesApi, qui: AppelantApi) -> Response:
     )
 
 
+class DefiSsh(TypedDict):
+    """Le defi a signer avec sa cle SSH, et quand il expire."""
+
+    nonce: str
+    message: str
+    espace_de_noms: str
+    expire: str
+
+
 @routeur.post("/auth/defi")
 def demander_defi(services: ServicesApi, requete: Request, corps: CorpsDefi) -> Response:
     """Un message a signer avec sa cle SSH : `ssh-keygen -Y sign -n insta-sender-connexion`.
@@ -142,7 +151,7 @@ def demander_defi(services: ServicesApi, requete: Request, corps: CorpsDefi) -> 
     """
     serveur = services.reglages.domaine or nom_d_hote(requete.headers.get("host", ""))
 
-    def travail() -> dict[str, Any]:
+    def travail() -> DefiSsh:
         nom = valider_nom(corps.nom)
         services.limiteur.autoriser(f"ip:{_ip(requete)}", f"nom:{nom}")
         defi = services.defis.creer(nom, serveur)
@@ -242,6 +251,13 @@ def inscrire_passkey(
     return _connexion(services, requete, "invitation.inscription", travail)
 
 
+class TicketImage(TypedDict):
+    """Le ticket d'image ; None en mode local, et sans expiration alors."""
+
+    ticket: str | None
+    expire: NotRequired[str]
+
+
 @routeur.post("/auth/ticket")
 def ticket_image(services: ServicesApi, qui: AppelantApi) -> Response:
     """Un ticket de deux minutes pour `?ticket=` sur la capture et le flux (balise `<img>`).
@@ -249,7 +265,7 @@ def ticket_image(services: ServicesApi, qui: AppelantApi) -> Response:
     Inutile en mode local, ou les images s'ouvrent sans jeton : `ticket` vaut alors None.
     """
 
-    def operation(contexte: Contexte) -> dict[str, Any]:
+    def operation(contexte: Contexte) -> TicketImage:
         if services.reglages.mode == "local" or qui is None:
             return {"ticket": None}
         utilisateur = registre_utilisateurs(contexte).exiger(qui.nom)

@@ -22,10 +22,11 @@ from collections.abc import Callable
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from typing import Any, Literal
+from typing import Any, Literal, NotRequired, TypedDict, cast
 
 from insta_sender.configuration.journalisation import journal
 from insta_sender.interface.operations import EchecOperation, traduire_erreur
+from insta_sender.interface.operations.erreurs import ErreurRendue
 
 _journal = journal("interface.travaux")
 
@@ -34,6 +35,26 @@ EtatTravail = Literal["en_attente", "en_cours", "termine", "echoue"]
 
 def _maintenant() -> datetime:
     return datetime.now(UTC)
+
+
+class TravailResume(TypedDict):
+    """Un travail sans son resultat : identite, demande, etat et horodatages."""
+
+    identifiant: str
+    nature: str
+    etat: EtatTravail
+    demande: dict[str, Any]
+    soumis_le: str | None
+    debut: str | None
+    fin: str | None
+    duree_s: float | None
+
+
+class TravailDecrit(TravailResume):
+    """Un travail complet : le resultat s'il est termine, les erreurs s'il a echoue."""
+
+    resultat: NotRequired[Any]
+    erreurs: NotRequired[list[ErreurRendue] | None]
 
 
 @dataclass
@@ -48,14 +69,14 @@ class Travail:
     debut: datetime | None = None
     fin: datetime | None = None
     resultat: Any = None
-    erreurs: list[dict[str, Any]] | None = None
+    erreurs: list[ErreurRendue] | None = None
 
     @property
     def fini(self) -> bool:
         """Vrai une fois termine ou echoue."""
         return self.etat in ("termine", "echoue")
 
-    def resume(self) -> dict[str, Any]:
+    def resume(self) -> TravailResume:
         """Le travail sans son resultat, pour une liste."""
 
         def horodatage(moment: datetime | None) -> str | None:
@@ -73,9 +94,10 @@ class Travail:
             "duree_s": None if duree is None else round(duree, 3),
         }
 
-    def vers_dict(self) -> dict[str, Any]:
+    def vers_dict(self) -> TravailDecrit:
         """Le travail complet : le resultat s'il est termine, les erreurs s'il a echoue."""
-        donnees = self.resume()
+        # Le resume, plus deux cles facultatives : mypy ne sait pas l'ecrire sans cast.
+        donnees = cast(TravailDecrit, self.resume())
         if self.etat == "termine":
             donnees["resultat"] = self.resultat
         if self.etat == "echoue":
@@ -95,7 +117,7 @@ class Registre:
 
     def soumettre(
         self, nature: str, demande: dict[str, Any], fonction: Callable[[], Any]
-    ) -> dict[str, Any]:
+    ) -> TravailResume:
         """Met `fonction` en file et rend le resume du travail, `en_attente`.
 
         `fonction` rend des donnees JSON, ou leve `EchecOperation` avec un echec
@@ -117,7 +139,7 @@ class Registre:
             travail.etat = "en_cours"
             travail.debut = _maintenant()
         resultat: Any = None
-        erreurs: list[dict[str, Any]] | None = None
+        erreurs: list[ErreurRendue] | None = None
         try:
             resultat = fonction()
         except EchecOperation as echec:
@@ -143,13 +165,13 @@ class Registre:
             del self._travaux[identifiant]
             self._futurs.pop(identifiant, None)
 
-    def lire(self, identifiant: str) -> dict[str, Any] | None:
+    def lire(self, identifiant: str) -> TravailDecrit | None:
         """Le travail complet, ou None s'il est inconnu ou oublie."""
         with self._verrou:
             travail = self._travaux.get(identifiant)
             return travail.vers_dict() if travail else None
 
-    def lister(self) -> list[dict[str, Any]]:
+    def lister(self) -> list[TravailResume]:
         """Les resumes des travaux connus, le plus recent d'abord."""
         with self._verrou:
             return [travail.resume() for travail in reversed(self._travaux.values())]

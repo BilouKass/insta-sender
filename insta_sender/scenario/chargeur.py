@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import math
 from collections import Counter
-from collections.abc import Iterable, Iterator, Sequence
+from collections.abc import Collection, Iterable, Iterator, Sequence
 from dataclasses import dataclass, field
 from graphlib import CycleError, TopologicalSorter
 from pathlib import Path
@@ -26,7 +26,15 @@ from typing import Any
 from ruamel.yaml import YAML
 
 from insta_sender.scenario.programme import JourEffectif, resoudre_programme
-from insta_sender.scenario.schema import Activite, ErreurRegles, Noeud, ReglesWarmup
+from insta_sender.scenario.schema import (
+    Activite,
+    ErreurRegles,
+    Noeud,
+    Publication,
+    ReglesWarmup,
+    Rupture,
+    Trait,
+)
 
 _TOLERANCE = 1e-6
 
@@ -241,6 +249,19 @@ class _Verification:
         self.noms_traits = set(regles.personnalite.traits)
         self.interdites = set(regles.interdictions)
 
+    def inconnus(
+        self, noms: Iterable[str], connus: Collection[str], contexte: str, quoi: str
+    ) -> None:
+        """Note une erreur `contexte : quoi 'nom'` pour chaque nom absent de `connus`."""
+        for nom in noms:
+            if nom not in connus:
+                self.erreurs.append(f"{contexte} : {quoi} {nom!r}")
+
+    def reference_si_nommee(self, valeur: Any, contexte: str) -> None:
+        """Verifie la reference d'une valeur qui en porte une (`ref`) ; rien sinon."""
+        if valeur is not None and hasattr(valeur, "ref"):
+            self.reference(valeur.ref, contexte)
+
     def reference(self, ref: str, contexte: str) -> None:
         """Note une erreur si `ref` ne vise ni une distribution ni un modele connus."""
         tete, _, queue = ref.partition(".")
@@ -289,88 +310,90 @@ def _verifier_references(c: _Verification) -> None:
     # 2. References resolvables
     for nom_activite, activite in c.regles.activites.items():
         for noeud in noeuds_de(activite):
-            contexte = f"activites.{nom_activite}"
-            for champ in ("repetitions", "duree", "pause_apres", "delai_depuis_precedent_min"):
-                valeur = getattr(noeud, champ)
-                if valeur is not None and hasattr(valeur, "ref"):
-                    c.reference(valeur.ref, f"{contexte}.{champ}")
-            if noeud.probabilite is not None and hasattr(noeud.probabilite, "ref"):
-                c.reference(noeud.probabilite.ref, f"{contexte}.probabilite")
-            if noeud.boucle is not None and hasattr(noeud.boucle.nb_iterations, "ref"):
-                c.reference(noeud.boucle.nb_iterations.ref, f"{contexte}.boucle")
-            if noeud.sous_activite and noeud.sous_activite not in c.noms_activites:
-                c.erreurs.append(f"{contexte} : sous-activite inconnue {noeud.sous_activite!r}")
-            for quota in noeud.quotas:
-                if quota not in c.noms_quotas:
-                    c.erreurs.append(f"{contexte} : quota inconnu {quota!r}")
-
+            _verifier_references_du_noeud(c, noeud, f"activites.{nom_activite}")
     if c.regles.publication is not None:
-        publication = c.regles.publication
-        lois = {f"types.{t}.duree_s": p.duree_s for t, p in publication.types.items()}
-        lois["duree_epinglage_s"] = publication.duree_epinglage_s
-        lois["placement.consommation_avant_min"] = publication.placement.consommation_avant_min
-        lois["placement.consommation_apres_min"] = publication.placement.consommation_apres_min
-        if publication.consultation_stats is not None:
-            consultation = publication.consultation_stats
-            for champ in (
-                "ouverture_profil_s",
-                "par_publication_s",
-                "consommation_avant_min",
-                "consommation_apres_min",
-            ):
-                lois[f"consultation_stats.{champ}"] = getattr(consultation, champ)
-        for champ, loi in lois.items():
-            if hasattr(loi, "ref"):
-                c.reference(loi.ref, f"publication.{champ}")
+        for champ, loi in _lois_de_publication(c.regles.publication).items():
+            c.reference_si_nommee(loi, f"publication.{champ}")
+
+
+def _verifier_references_du_noeud(c: _Verification, noeud: Noeud, contexte: str) -> None:
+    for champ in ("repetitions", "duree", "pause_apres", "delai_depuis_precedent_min"):
+        c.reference_si_nommee(getattr(noeud, champ), f"{contexte}.{champ}")
+    c.reference_si_nommee(noeud.probabilite, f"{contexte}.probabilite")
+    if noeud.boucle is not None:
+        c.reference_si_nommee(noeud.boucle.nb_iterations, f"{contexte}.boucle")
+    if noeud.sous_activite:
+        c.inconnus([noeud.sous_activite], c.noms_activites, contexte, "sous-activite inconnue")
+    c.inconnus(noeud.quotas, c.noms_quotas, contexte, "quota inconnu")
+
+
+def _lois_de_publication(publication: Publication) -> dict[str, Any]:
+    """Les lois de la section publication, par champ, pour verifier leurs references."""
+    lois: dict[str, Any] = {
+        f"types.{t}.duree_s": p.duree_s for t, p in publication.types.items()
+    }
+    lois["duree_epinglage_s"] = publication.duree_epinglage_s
+    lois["placement.consommation_avant_min"] = publication.placement.consommation_avant_min
+    lois["placement.consommation_apres_min"] = publication.placement.consommation_apres_min
+    consultation = publication.consultation_stats
+    if consultation is not None:
+        for champ in (
+            "ouverture_profil_s",
+            "par_publication_s",
+            "consommation_avant_min",
+            "consommation_apres_min",
+        ):
+            lois[f"consultation_stats.{champ}"] = getattr(consultation, champ)
+    return lois
 
 
 def _verifier_personnalite(c: _Verification) -> None:
     """Chaque trait vise quelque chose qui existe ; la rupture aussi."""
     # 3. Personnalite : chaque trait vise quelque chose qui existe
     for nom, trait in c.regles.personnalite.traits.items():
-        contexte = f"personnalite.traits.{nom}"
-        for facteur in trait.facteurs:
-            if facteur not in c.noms_facteurs:
-                c.erreurs.append(f"{contexte} : facteur inconnu {facteur!r}")
-        cible = trait.cible
-        if cible.type == "loi" and cible.distribution not in c.noms_distributions:
-            c.erreurs.append(f"{contexte} : distribution inconnue {cible.distribution!r}")
-        elif cible.type == "modeles":
-            for modele in cible.modeles:
-                if modele not in c.noms_modeles:
-                    c.erreurs.append(f"{contexte} : modele de probabilite inconnu {modele!r}")
-        elif cible.type == "creneaux":
-            for creneau in cible.sensibilites:
-                if creneau not in c.noms_creneaux:
-                    c.erreurs.append(f"{contexte} : creneau inconnu {creneau!r}")
-
+        _verifier_trait(c, trait, f"personnalite.traits.{nom}")
     for nom_activite, activite in c.regles.activites.items():
         for noeud in noeuds_de(activite):
             if noeud.choix_pondere is None:
                 continue
             for branche in noeud.choix_pondere.branches:
-                for nom_trait in branche.sensibilites:
-                    if nom_trait not in c.noms_traits:
-                        c.erreurs.append(
-                            f"activites.{nom_activite}, branche {branche.nom!r} : "
-                            f"sensibilite a un trait inconnu {nom_trait!r}"
-                        )
+                c.inconnus(
+                    branche.sensibilites,
+                    c.noms_traits,
+                    f"activites.{nom_activite}, branche {branche.nom!r}",
+                    "sensibilite a un trait inconnu",
+                )
+    if c.regles.rupture is not None:
+        _verifier_rupture(c, c.regles.rupture)
 
-    rupture = c.regles.rupture
-    if rupture is not None:
-        _somme_vaut_un(
-            rupture.ancrage_week_end.values(), "rupture.ancrage_week_end", c.erreurs, c.donnees
+
+def _verifier_trait(c: _Verification, trait: Trait, contexte: str) -> None:
+    c.inconnus(trait.facteurs, c.noms_facteurs, contexte, "facteur inconnu")
+    cible = trait.cible
+    if cible.type == "loi":
+        c.inconnus(
+            [cible.distribution], c.noms_distributions, contexte, "distribution inconnue"
         )
-        if rupture.distribution_minutes not in c.noms_distributions:
-            c.erreurs.append(
-                f"rupture.distribution_minutes : distribution inconnue "
-                f"{rupture.distribution_minutes!r}"
-            )
-        for nom_trait in rupture.decalages_traits:
-            if nom_trait not in c.noms_traits:
-                c.erreurs.append(f"rupture.decalages_traits : trait inconnu {nom_trait!r}")
-        if hasattr(rupture.intensite, "ref"):
-            c.reference(rupture.intensite.ref, "rupture.intensite")
+    elif cible.type == "modeles":
+        c.inconnus(cible.modeles, c.noms_modeles, contexte, "modele de probabilite inconnu")
+    elif cible.type == "creneaux":
+        c.inconnus(cible.sensibilites, c.noms_creneaux, contexte, "creneau inconnu")
+
+
+def _verifier_rupture(c: _Verification, rupture: Rupture) -> None:
+    _somme_vaut_un(
+        rupture.ancrage_week_end.values(), "rupture.ancrage_week_end", c.erreurs, c.donnees
+    )
+    c.inconnus(
+        [rupture.distribution_minutes],
+        c.noms_distributions,
+        "rupture.distribution_minutes",
+        "distribution inconnue",
+    )
+    c.inconnus(
+        rupture.decalages_traits, c.noms_traits, "rupture.decalages_traits", "trait inconnu"
+    )
+    c.reference_si_nommee(rupture.intensite, "rupture.intensite")
 
 
 def _verifier_enchainements(c: _Verification) -> None:
@@ -390,31 +413,22 @@ def _verifier_enchainements(c: _Verification) -> None:
                 c.erreurs,
                 c.donnees,
             )
-            for arrivee in arrivees:
-                if arrivee not in c.noms_activites:
-                    c.erreurs.append(
-                        f"plans_journee.{nom}.transitions : activite inconnue {arrivee!r}"
-                    )
-        for etat in plan.enchainement.etat_initial:
-            if etat not in c.noms_activites:
-                c.erreurs.append(
-                    f"plans_journee.{nom}.etat_initial : activite inconnue {etat!r}"
-                )
-        for arrivee, sensibilites in plan.enchainement.sensibilites.items():
-            if arrivee not in c.noms_activites:
-                c.erreurs.append(
-                    f"plans_journee.{nom}.enchainement.sensibilites : "
-                    f"activite inconnue {arrivee!r}"
-                )
-            for nom_trait in sensibilites:
-                if nom_trait not in c.noms_traits:
-                    c.erreurs.append(
-                        f"plans_journee.{nom}.enchainement.sensibilites.{arrivee} : "
-                        f"trait inconnu {nom_trait!r}"
-                    )
-        for creneau in plan.creneaux_autorises:
-            if creneau not in c.noms_creneaux:
-                c.erreurs.append(f"plans_journee.{nom} : creneau inconnu {creneau!r}")
+            c.inconnus(
+                arrivees,
+                c.noms_activites,
+                f"plans_journee.{nom}.transitions",
+                "activite inconnue",
+            )
+        c.inconnus(
+            plan.enchainement.etat_initial,
+            c.noms_activites,
+            f"plans_journee.{nom}.etat_initial",
+            "activite inconnue",
+        )
+        _verifier_sensibilites_du_plan(c, nom, plan.enchainement.sensibilites)
+        c.inconnus(
+            plan.creneaux_autorises, c.noms_creneaux, f"plans_journee.{nom}", "creneau inconnu"
+        )
 
     if c.regles.variantes.actives and c.regles.variantes.bras:
         _somme_vaut_un(
@@ -423,6 +437,15 @@ def _verifier_enchainements(c: _Verification) -> None:
             c.erreurs,
             c.donnees,
         )
+
+
+def _verifier_sensibilites_du_plan(
+    c: _Verification, nom: str, sensibilites: dict[str, dict[str, float]]
+) -> None:
+    contexte = f"plans_journee.{nom}.enchainement.sensibilites"
+    for arrivee, traits in sensibilites.items():
+        c.inconnus([arrivee], c.noms_activites, contexte, "activite inconnue")
+        c.inconnus(traits, c.noms_traits, f"{contexte}.{arrivee}", "trait inconnu")
 
 
 def _verifier_programme(c: _Verification) -> None:
@@ -444,17 +467,18 @@ def _verifier_programme(c: _Verification) -> None:
                 )
 
     for jour in resolus.values():
-        if jour.plan_journee and jour.plan_journee not in c.noms_plans_journee:
-            c.erreurs.append(
-                f"jour {jour.jour} : plan de journee inconnu {jour.plan_journee!r}"
+        if jour.plan_journee:
+            c.inconnus(
+                [jour.plan_journee],
+                c.noms_plans_journee,
+                f"jour {jour.jour}",
+                "plan de journee inconnu",
             )
         for action in sorted(jour.interdits_explicites & jour.capacites):
             c.erreurs.append(
                 f"jour {jour.jour} : {action!r} est a la fois interdit et debloque ce jour-la"
             )
-        for quota in jour.quotas_actifs:
-            if quota not in c.noms_quotas:
-                c.erreurs.append(f"jour {jour.jour} : quota inconnu {quota!r}")
+        c.inconnus(jour.quotas_actifs, c.noms_quotas, f"jour {jour.jour}", "quota inconnu")
 
     c.erreurs.extend(_valider_publications(c.regles, resolus))
     c.erreurs.extend(_valider_actions_uniques(c.regles, resolus))
@@ -464,8 +488,7 @@ def _verifier_programme(c: _Verification) -> None:
         lois_uniques["consommation_avant_min"] = section.consommation_avant_min
         lois_uniques["consommation_apres_min"] = section.consommation_apres_min
         for champ, loi in lois_uniques.items():
-            if hasattr(loi, "ref"):
-                c.reference(loi.ref, f"actions_uniques.{champ}")
+            c.reference_si_nommee(loi, f"actions_uniques.{champ}")
 
 
 def _verifier_contraintes_et_gestes(c: _Verification) -> None:

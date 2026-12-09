@@ -40,6 +40,7 @@ from dataclasses import dataclass
 import numpy as np
 
 from insta_sender.perception.geometrie import Zone
+from insta_sender.perception.media import media_recadre
 from insta_sender.transport.modeles import Capture
 
 
@@ -227,21 +228,10 @@ def vignette_du_fichier(donnees: bytes, zone: Zone) -> tuple[float, ...]:
     Le selecteur montre chaque media rogne au centre a la forme de sa case ; on fait de
     meme avant de comparer, pour reconnaitre le media qu'ALI vient de deposer.
     """
-    from PIL import Image
-
+    largeur, hauteur = zone.x1 - zone.x0, zone.y1 - zone.y0
     # Le gris est la moyenne des canaux, comme pour la capture (2026-12-01).
-    image = Image.open(io.BytesIO(donnees)).convert("RGB")
-    largeur, hauteur = image.size
-    cible = (zone.x1 - zone.x0) / (zone.y1 - zone.y0)
-    if largeur / hauteur > cible:
-        garde = round(hauteur * cible)
-        image = image.crop(((largeur - garde) // 2, 0, (largeur + garde) // 2, hauteur))
-    else:
-        garde = round(largeur / cible)
-        image = image.crop((0, (hauteur - garde) // 2, largeur, (hauteur + garde) // 2))
-    image = image.resize((zone.x1 - zone.x0, zone.y1 - zone.y0))
-    gris = np.asarray(image).astype(float).mean(axis=2)
-    return vignette_de(gris, Zone(0, 0, zone.x1 - zone.x0, zone.y1 - zone.y0))
+    gris = media_recadre(donnees, largeur, hauteur).mean(axis=2)
+    return vignette_de(gris, Zone(0, 0, largeur, hauteur))
 
 
 def ecart_vignettes(avant: tuple[float, ...], apres: tuple[float, ...]) -> float:

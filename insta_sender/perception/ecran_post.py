@@ -38,6 +38,7 @@ from dataclasses import dataclass
 import numpy as np
 
 from insta_sender.perception.geometrie import Zone
+from insta_sender.perception.media import media_recadre
 from insta_sender.transport.modeles import Capture
 
 DECALAGES_EN_TETE = (0, 40)
@@ -443,38 +444,15 @@ def grille_de(gris: np.ndarray, zone: Zone) -> tuple[float, ...]:
 
 def grille_du_fichier(donnees: bytes, zone: Zone) -> tuple[float, ...]:
     """La grille qu'aurait un media dans `zone`, rogne au centre comme la galerie le fait."""
-    from PIL import Image
-
-    image = Image.open(io.BytesIO(donnees)).convert("RGB")
-    largeur, hauteur = image.size
-    cible = (zone.x1 - zone.x0) / (zone.y1 - zone.y0)
-    if largeur / hauteur > cible:
-        garde = round(hauteur * cible)
-        image = image.crop(((largeur - garde) // 2, 0, (largeur + garde) // 2, hauteur))
-    else:
-        garde = round(largeur / cible)
-        image = image.crop((0, (hauteur - garde) // 2, largeur, (hauteur + garde) // 2))
-    image = image.resize((zone.x1 - zone.x0, zone.y1 - zone.y0))
-    gris = np.asarray(image).astype(float).mean(axis=2)
-    return grille_de(gris, Zone(0, 0, zone.x1 - zone.x0, zone.y1 - zone.y0))
+    largeur, hauteur = zone.x1 - zone.x0, zone.y1 - zone.y0
+    gris = media_recadre(donnees, largeur, hauteur).mean(axis=2)
+    return grille_de(gris, Zone(0, 0, largeur, hauteur))
 
 
 def _image_dans_case(donnees: bytes, case: CaseGrille, mode: str) -> np.ndarray:
     """Le media rogne au centre et mis a la taille de la case, comme la galerie le montre."""
-    from PIL import Image
-
     complete = case.complete
-    image = Image.open(io.BytesIO(donnees)).convert(mode)
-    largeur, hauteur = image.size
-    cible = (complete.x1 - complete.x0) / (complete.y1 - complete.y0)
-    if largeur / hauteur > cible:
-        garde = round(hauteur * cible)
-        image = image.crop(((largeur - garde) // 2, 0, (largeur + garde) // 2, hauteur))
-    else:
-        garde = round(largeur / cible)
-        image = image.crop((0, (hauteur - garde) // 2, largeur, (hauteur + garde) // 2))
-    image = image.resize((complete.x1 - complete.x0, complete.y1 - complete.y0))
-    return np.asarray(image).astype(float)
+    return media_recadre(donnees, complete.x1 - complete.x0, complete.y1 - complete.y0, mode)
 
 
 def _visible_relative(case: CaseGrille) -> Zone:

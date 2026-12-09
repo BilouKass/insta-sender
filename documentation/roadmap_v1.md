@@ -182,6 +182,13 @@ fixe, joue exactement la même chose qu'avant (`uv run python outils/essai_reel.
     `scenario/chargeur.py`. Le clone `ecran_creation.vignette_du_fichier` /
     `ecran_post.grille_du_fichier`.
   - Pour la perception, le filet est le corpus de captures : sans lui, ne pas y toucher.
+  - **En partie fait le 2026-12-09, sans `captures/`** : le recadrage de media recopié trois fois
+    (`vignette_du_fichier`, `grille_du_fichier`, `_image_dans_case`) est dans
+    `perception/media.py` (extraction mécanique de code identique, tests verts) ;
+    `transport/capacites.py` `_refus` passe de 27 à 12 (un contrôle par primitive) ; les
+    contrôles de `scenario/chargeur.py` partagent `_Verification.inconnus` et passent sous 13,
+    sauf `_valider_publications` et `regles_depuis_donnees` (15). **Reste, avec `captures/`
+    complet** : `lire_ecran_post` et `lire_ecran_messages`.
 - [ ] **R7. Typage des réponses de l'interface** · C · 3 j · *facultatif avant la V1*
   - Environ 165 `dict[str, Any]`, surtout dans `interface/appareils.py` et les bilans. Des modèles
     de réponse typés, sérialisés au bord, pour toute la couche d'un coup, OpenAPI régénéré.

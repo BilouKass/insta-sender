@@ -24,10 +24,8 @@ from insta_sender.transport.modeles import (
     FermerApplication,
     OuvrirApplication,
     Primitive,
-    Recentrer,
     Tap,
     Texte,
-    Touche,
 )
 
 
@@ -97,41 +95,18 @@ class CapacitesAppareil:
             raise PrimitiveNonSupportee(f"{type(primitive).__name__} : {raison}")
 
     def _refus(self, primitive: Primitive) -> str | None:
+        """Pourquoi la primitive ne peut pas etre jouee ici ; None si elle le peut."""
         match primitive:
             case Tap(x, y, appui_ms):
-                if not self.dans_l_ecran(x, y):
-                    return f"({x}, {y}) hors de l'ecran"
-                if appui_ms is not None:
-                    if not self.appui_tap_reglable:
-                        return "duree d'appui non reglable"
-                    bas, haut = self.appui_tap_ms
-                    if not bas <= appui_ms <= haut:
-                        return f"appui de {appui_ms} ms hors de [{bas}, {haut}]"
+                return self._refus_tap(x, y, appui_ms)
             case AppuiLong(x, y, appui_ms):
-                if not self.dans_l_ecran(x, y):
-                    return f"({x}, {y}) hors de l'ecran"
-                bas, haut = self.appui_long_ms
-                if not bas <= appui_ms <= haut:
-                    return f"appui de {appui_ms} ms hors de [{bas}, {haut}]"
+                return self._refus_appui_long(x, y, appui_ms)
             case Balayage(x1, y1, x2, y2):
-                if not (self.dans_l_ecran(x1, y1) and self.dans_l_ecran(x2, y2)):
-                    return "extremite hors de l'ecran"
-                if (x1, y1) == (x2, y2):
-                    return "balayage de longueur nulle"
+                return self._refus_balayage(x1, y1, x2, y2)
             case Chemin(points, duree_ms):
-                if self.chemin_max_points == 0:
-                    return "pas de chemin sur cette plateforme"
-                if not 2 <= len(points) <= self.chemin_max_points:
-                    return f"{len(points)} points, attendu 2 a {self.chemin_max_points}"
-                if any(not self.dans_l_ecran(x, y) for x, y in points):
-                    return "point hors de l'ecran"
-                if duree_ms <= 0:
-                    return "duree nulle"
+                return self._refus_chemin(points, duree_ms)
             case Defilement(x, y, dy):
-                if not self.defilement:
-                    return "pas de defilement sur cette plateforme"
-                if not self.dans_l_ecran(x, y) or dy == 0:
-                    return "depart hors de l'ecran ou course nulle"
+                return self._refus_defilement(x, y, dy)
             case Texte(texte):
                 if not 0 < len(texte) <= self.texte_max:
                     return f"{len(texte)} caracteres, au plus {self.texte_max}"
@@ -141,6 +116,51 @@ class CapacitesAppareil:
             case FermerApplication():
                 if not self.fermeture_application:
                     return "pas de fermeture d'application sur cette plateforme"
-            case Touche() | Recentrer():
-                return None
         return None
+
+    def _refus_tap(self, x: int, y: int, appui_ms: int | None) -> str | None:
+        if not self.dans_l_ecran(x, y):
+            return f"({x}, {y}) hors de l'ecran"
+        if appui_ms is None:
+            return None
+        if not self.appui_tap_reglable:
+            return "duree d'appui non reglable"
+        return _hors_bornes(appui_ms, self.appui_tap_ms)
+
+    def _refus_appui_long(self, x: int, y: int, appui_ms: int) -> str | None:
+        if not self.dans_l_ecran(x, y):
+            return f"({x}, {y}) hors de l'ecran"
+        return _hors_bornes(appui_ms, self.appui_long_ms)
+
+    def _refus_balayage(self, x1: int, y1: int, x2: int, y2: int) -> str | None:
+        if not (self.dans_l_ecran(x1, y1) and self.dans_l_ecran(x2, y2)):
+            return "extremite hors de l'ecran"
+        if (x1, y1) == (x2, y2):
+            return "balayage de longueur nulle"
+        return None
+
+    def _refus_chemin(self, points: tuple[tuple[int, int], ...], duree_ms: int) -> str | None:
+        if self.chemin_max_points == 0:
+            return "pas de chemin sur cette plateforme"
+        if not 2 <= len(points) <= self.chemin_max_points:
+            return f"{len(points)} points, attendu 2 a {self.chemin_max_points}"
+        if any(not self.dans_l_ecran(x, y) for x, y in points):
+            return "point hors de l'ecran"
+        if duree_ms <= 0:
+            return "duree nulle"
+        return None
+
+    def _refus_defilement(self, x: int, y: int, dy: int) -> str | None:
+        if not self.defilement:
+            return "pas de defilement sur cette plateforme"
+        if not self.dans_l_ecran(x, y) or dy == 0:
+            return "depart hors de l'ecran ou course nulle"
+        return None
+
+
+def _hors_bornes(appui_ms: int, bornes: tuple[int, int]) -> str | None:
+    """Pourquoi la duree d'appui sort des bornes ; None si elle y est."""
+    bas, haut = bornes
+    if not bas <= appui_ms <= haut:
+        return f"appui de {appui_ms} ms hors de [{bas}, {haut}]"
+    return None

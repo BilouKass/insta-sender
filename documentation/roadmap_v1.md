@@ -129,10 +129,14 @@ fixe, joue exactement la même chose qu'avant (`uv run python outils/essai_reel.
     dossier_echecs, attendre, horloge, stabilisation_s)`, 8 paramètres. `Permissions`
     (`action/reel/permissions.py`) sert aussi à `PosteAppareil` ; les `Catalogues` sont copiés,
     deux exécutants ne se les partagent jamais. Rejeu identique.
-- [ ] **R2. Branches de surface restantes** · C · 0,5 j
+- [x] **R2. Branches de surface restantes** · C · 0,5 j
   - `action/reel/surfaces/reels.py` (4 branches) et `surfaces/signet.py` (2) testent encore la
     surface courante. Les inscrire dans la table `(nom, surface)` comme les autres.
   - Fini quand aucune surface ne teste plus `self._surface`.
+  - **Fait le 2026-12-09** : les trois refus en plein écran (remonter, repasser, ouvrir un profil)
+    sont dans la table de `PleinEcran` ; le retour depuis un profil a deux entrées,
+    `("revenir_en_arriere", FIL)` et `None` ; l'enregistrement est coupé en fil, plein écran et
+    Reels. Plus aucune surface ne teste la surface courante. Rejeu identique.
 - [ ] **R3. Les stats ALI en capacité** · C · 0,5 j
   - `interface/appareils.py` importe encore `PlateformeAli` pour le suivi Instagram. Même
     traitement que `consommation_agence` : une méthode du contrat `Plateforme`, implémentée par ALI

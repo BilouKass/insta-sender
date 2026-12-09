@@ -5,6 +5,8 @@ Surface d'`ExecutantReel` ; voir `action/reel/__init__.py`.
 
 from __future__ import annotations
 
+from collections.abc import Callable
+
 import structlog
 
 from insta_sender.action.executant import (
@@ -14,7 +16,6 @@ from insta_sender.action.executant import (
 )
 from insta_sender.action.reel.constantes import (
     COEUR_TOUJOURS_VIDE,
-    NON_JOUE_PLEIN_ECRAN,
     PUBLICITE,
     Actions,
     IssueEtRaison,
@@ -27,6 +28,7 @@ from insta_sender.perception.ecran_reels import (
 )
 from insta_sender.perception.ecrans import Ecran
 from insta_sender.transport.modeles import (
+    Capture,
     Tap,
 )
 
@@ -65,8 +67,6 @@ class Reels(Surface):
 
     def _remonter(self, demande: DemandeAction) -> IssueEtRaison:
         """Le reel qu'on vient de quitter : balayage vers le bas, et on doit y retomber."""
-        if self._n.surface is Ecran.REELS_PLEIN_ECRAN:
-            return IssueAction.ECHOUEE, NON_JOUE_PLEIN_ECRAN
         avant = self._n.lire_sur_les_reels()
         quitte = self._n.reel_quitte
         if quitte is None:
@@ -89,8 +89,6 @@ class Reels(Surface):
 
     def _repasser(self, demande: DemandeAction) -> IssueEtRaison:
         """Apres une remontee, le reel d'ou l'on venait : balayage vers le haut."""
-        if self._n.surface is Ecran.REELS_PLEIN_ECRAN:
-            return IssueAction.ECHOUEE, NON_JOUE_PLEIN_ECRAN
         avant = self._n.lire_sur_les_reels()
         cible = self._n.reel_a_repasser
         if cible is None:
@@ -111,8 +109,6 @@ class Reels(Surface):
 
     def _ouvrir_profil(self, demande: DemandeAction) -> IssueEtRaison:
         """Le profil de l'auteur : un tap sur le debut de son pseudo, lu sur l'image."""
-        if self._n.surface is Ecran.REELS_PLEIN_ECRAN:
-            return IssueAction.ECHOUEE, NON_JOUE_PLEIN_ECRAN
         avant = self._n.lire_sur_les_reels()
         if avant.est_pub:
             return IssueAction.ECHOUEE, PUBLICITE
@@ -128,22 +124,30 @@ class Reels(Surface):
             self._n.empiler("ouvrir_profil_auteur", Ecran.PROFIL_AUTRE)
         return issue, raison
 
-    def _revenir(self, demande: DemandeAction) -> IssueEtRaison:
-        """Du profil au reel d'ou on l'a ouvert : un tap sur le chevron, deux fois au plus.
-
-        Hors d'un profil, rien n'est touche. Un retour qui ne prend pas est retente
-        une fois, parce qu'un profil se quitte toujours par le meme chevron ; apres
-        deux echecs, la session s'arrete plutot que de jouer des gestes sur un ecran
-        ou l'on reste bloque.
-        """
+    def _revenir_aux_reels(self, demande: DemandeAction) -> IssueEtRaison:
+        """Du profil au reel d'ou on l'a ouvert."""
         lus: list[EcranReels] = []
 
         def revenu(ecran: EcranReels) -> bool:
             lus.append(ecran)
             return ecran.est_reels
 
-        depuis_le_fil = self._n.surface is Ecran.FIL
-        verifier = self._r.sur_le_fil if depuis_le_fil else self._r.sur_reels(revenu)
+        return self._revenir(self._r.sur_reels(revenu), lus)
+
+    def _revenir_au_fil(self, demande: DemandeAction) -> IssueEtRaison:
+        """Du profil au fil d'ou on l'a ouvert."""
+        return self._revenir(self._r.sur_le_fil, [])
+
+    def _revenir(
+        self, verifier: Callable[[Capture], bool], lus: list[EcranReels]
+    ) -> IssueEtRaison:
+        """Du profil a la surface d'ou on l'a ouvert : un tap sur le chevron, deux fois au plus.
+
+        Hors d'un profil, rien n'est touche. Un retour qui ne prend pas est retente
+        une fois, parce qu'un profil se quitte toujours par le meme chevron ; apres
+        deux echecs, la session s'arrete plutot que de jouer des gestes sur un ecran
+        ou l'on reste bloque.
+        """
         for tentative in range(2):
             if not self._r.sur_profil(self._p.capturer()):
                 if tentative == 0:
@@ -207,5 +211,6 @@ class Reels(Surface):
             ("scroller_reel_precedent", None): self._remonter,
             ("repasser_reel_deja_vu", None): self._repasser,
             ("ouvrir_profil_auteur", None): self._ouvrir_profil,
-            ("revenir_en_arriere", None): self._revenir,
+            ("revenir_en_arriere", None): self._revenir_aux_reels,
+            ("revenir_en_arriere", Ecran.FIL): self._revenir_au_fil,
         }

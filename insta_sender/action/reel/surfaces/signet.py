@@ -26,6 +26,7 @@ from insta_sender.perception.ecran_feuille import (
 from insta_sender.perception.ecran_fil import (
     rangee_courante,
 )
+from insta_sender.perception.ecran_reels import CatalogueReels, EcranReels
 from insta_sender.perception.ecrans import Ecran
 from insta_sender.perception.geometrie import Zone
 from insta_sender.transport.modeles import (
@@ -38,45 +39,59 @@ _journal = structlog.get_logger(sous_systeme="action.reel")
 class Signet(Surface):
     """L'enregistrement prive du contenu courant."""
 
-    def _sauvegarder(self, demande: DemandeAction) -> IssueEtRaison:
-        """Un tap sur le signet du contenu courant ; jamais sur un signet deja plein.
+    # Un tap sur le signet du contenu courant ; jamais sur un signet deja plein. Comme le
+    # like : un tap sur un signet plein retirerait l'enregistrement, on n'y touche pas ;
+    # un signet reste vide apres le tap est incertain, et compte.
 
-        Comme le like : un tap sur un signet plein retirerait l'enregistrement, on n'y
-        touche pas ; un signet reste vide apres le tap est incertain, et compte.
-        """
-        if self._n.surface is Ecran.FIL:
-            avant_fil = self._n.lire_sur_le_fil()
-            rangee = rangee_courante(
-                avant_fil, self._c.reels.zones_interdites, self._c.fil, cible="signet"
+    def _sauvegarder_dans_le_fil(self, demande: DemandeAction) -> IssueEtRaison:
+        """Le signet de la rangee courante du fil."""
+        avant_fil = self._n.lire_sur_le_fil()
+        rangee = rangee_courante(
+            avant_fil, self._c.reels.zones_interdites, self._c.fil, cible="signet"
+        )
+        if rangee is None:
+            return IssueAction.ECHOUEE, "signet introuvable"
+        if rangee.est_pub:
+            return IssueAction.ECHOUEE, PUBLICITE
+        if rangee.signet_enregistre:
+            return IssueAction.ECHOUEE, "deja enregistre"
+
+        def enregistre_fil(capture: Capture) -> bool:
+            return any(
+                abs(r.y - rangee.y) <= 20 and r.signet_enregistre
+                for r in self._r.fil(capture).rangees
             )
-            if rangee is None:
-                return IssueAction.ECHOUEE, "signet introuvable"
-            if rangee.est_pub:
-                return IssueAction.ECHOUEE, PUBLICITE
-            if rangee.signet_enregistre:
-                return IssueAction.ECHOUEE, "deja enregistre"
 
-            def enregistre_fil(capture: Capture) -> bool:
-                return any(
-                    abs(r.y - rangee.y) <= 20 and r.signet_enregistre
-                    for r in self._r.fil(capture).rangees
-                )
+        return self._taper_le_signet(rangee.signet, enregistre_fil)
 
-            return self._taper_le_signet(rangee.signet, enregistre_fil)
-        if self._n.surface is Ecran.REELS_PLEIN_ECRAN:
-            lu = self._n.lire_plein_ecran()
-            if lu is None:
-                return IssueAction.ECHOUEE, "signet introuvable"
-            avant, catalogue = lu
+    def _sauvegarder_en_plein_ecran(self, demande: DemandeAction) -> IssueEtRaison:
+        """Le signet d'un resultat de recherche ouvert en plein ecran."""
+        lu = self._n.lire_plein_ecran()
+        if lu is None:
+            return IssueAction.ECHOUEE, "signet introuvable"
+        avant, catalogue = lu
 
-            def enregistre_plein(capture: Capture) -> bool:
-                apres = self._r.plein_ecran(capture)
-                return apres is not None and apres[0].signet_enregistre
+        def enregistre_plein(capture: Capture) -> bool:
+            apres = self._r.plein_ecran(capture)
+            return apres is not None and apres[0].signet_enregistre
 
-            enregistre: Callable[[Capture], bool] = enregistre_plein
-        else:
-            avant, catalogue = self._n.lire_sur_les_reels(), self._c.reels
-            enregistre = self._r.sur_reels(lambda ecran: ecran.signet_enregistre)
+        return self._sauvegarder_la_colonne(avant, catalogue, enregistre_plein)
+
+    def _sauvegarder_sur_les_reels(self, demande: DemandeAction) -> IssueEtRaison:
+        """Le signet du reel courant."""
+        return self._sauvegarder_la_colonne(
+            self._n.lire_sur_les_reels(),
+            self._c.reels,
+            self._r.sur_reels(lambda ecran: ecran.signet_enregistre),
+        )
+
+    def _sauvegarder_la_colonne(
+        self,
+        avant: EcranReels,
+        catalogue: CatalogueReels,
+        enregistre: Callable[[Capture], bool],
+    ) -> IssueEtRaison:
+        """Le signet de la colonne de droite, a la place ou la colonne l'a mis."""
         if avant.est_pub:
             return IssueAction.ECHOUEE, PUBLICITE
         if avant.decalage_signet is None:
@@ -132,5 +147,7 @@ class Signet(Surface):
     def actions(self) -> Actions:
         """Les actions que cette surface joue, par nom et par surface."""
         return {
-            ("sauvegarder_contenu", None): self._sauvegarder,
+            ("sauvegarder_contenu", None): self._sauvegarder_sur_les_reels,
+            ("sauvegarder_contenu", Ecran.FIL): self._sauvegarder_dans_le_fil,
+            ("sauvegarder_contenu", Ecran.REELS_PLEIN_ECRAN): self._sauvegarder_en_plein_ecran,
         }

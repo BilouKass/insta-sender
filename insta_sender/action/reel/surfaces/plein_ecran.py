@@ -13,6 +13,7 @@ from insta_sender.action.executant import (
 )
 from insta_sender.action.reel.constantes import (
     COEUR_TOUJOURS_VIDE,
+    NON_JOUE_PLEIN_ECRAN,
     ORDRE_DU_COEUR,
     PUBLICITE,
     Actions,
@@ -96,4 +97,14 @@ class PleinEcran(Surface):
             ("aimer_contenu", Ecran.REELS_PLEIN_ECRAN): lambda _demande: (
                 self._aimer_plein_ecran()
             ),
+            # Pas encore joues depuis un resultat de recherche (2026-11-14) : echec sans
+            # geste, le moteur coupe l'activite.
+            ("scroller_reel_precedent", Ecran.REELS_PLEIN_ECRAN): _non_joue,
+            ("repasser_reel_deja_vu", Ecran.REELS_PLEIN_ECRAN): _non_joue,
+            ("ouvrir_profil_auteur", Ecran.REELS_PLEIN_ECRAN): _non_joue,
         }
+
+
+def _non_joue(_demande: DemandeAction) -> IssueEtRaison:
+    """Une action des Reels que le plein ecran ne joue pas encore."""
+    return IssueAction.ECHOUEE, NON_JOUE_PLEIN_ECRAN

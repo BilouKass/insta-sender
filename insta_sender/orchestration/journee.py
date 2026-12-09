@@ -35,12 +35,9 @@ from insta_sender.compte.etat import EtatCompte, nouvel_etat
 from insta_sender.persistance.affectations import Affectation
 from insta_sender.persistance.depot import DepotComptes
 from insta_sender.persistance.journees import (
-    EN_COURS,
-    FAITE,
-    MANQUEE,
-    PREVUE,
     JournalJournee,
     RegistreJournees,
+    StatutSession,
 )
 from insta_sender.scenario.niches import LexiqueNiches, RechercheNiche
 from insta_sender.scenario.placement_publications import PublicationAConsulter
@@ -136,9 +133,11 @@ def _ouvrir(
         return JourneeOuverte(vivant, en_cours, journal)
 
     en_cours = _reprendre(regles, depot, vivant, journal)
-    for session in journal.a_statut(EN_COURS):
-        journal.marquer(session.index, MANQUEE, COUPEE)
-    en_cours.ecartees |= {s.index for s in journal.a_statut(FAITE, MANQUEE)}
+    for session in journal.a_statut(StatutSession.EN_COURS):
+        journal.marquer(session.index, StatutSession.MANQUEE, COUPEE)
+    en_cours.ecartees |= {
+        s.index for s in journal.a_statut(StatutSession.FAITE, StatutSession.MANQUEE)
+    }
     journees.enregistrer(journal)
     return JourneeOuverte(vivant, en_cours, journal)
 
@@ -163,8 +162,8 @@ def _reprendre(
             )
     planifiees = list(en_cours.plan.sessions) if en_cours.plan is not None else []
     if planifiees != [s.planifiee for s in journal.sessions]:
-        for session in journal.a_statut(PREVUE):
-            journal.marquer(session.index, MANQUEE, REGLES_CHANGEES)
+        for session in journal.a_statut(StatutSession.PREVUE):
+            journal.marquer(session.index, StatutSession.MANQUEE, REGLES_CHANGEES)
         en_cours.ecartees |= {s.index for s in planifiees}
         return en_cours
     _restaurer_faites(en_cours, journal)
@@ -189,7 +188,7 @@ def jouer_session_notee(
     """
     journal = ouverte.journal
     session = journal.session(index)
-    journal.marquer(index, EN_COURS)
+    journal.marquer(index, StatutSession.EN_COURS)
     journees.enregistrer(journal)
     deja_emises = len(ouverte.en_cours.emises)
     deja_consultees = len(ouverte.en_cours.consultations)
@@ -200,7 +199,9 @@ def jouer_session_notee(
     except Exception as erreur:
         ouverte.en_cours.ecartees.add(index)
         depot.enregistrer(ouverte.etat)
-        journal.marquer(index, MANQUEE, f"{type(erreur).__name__} : {erreur}"[:300])
+        journal.marquer(
+            index, StatutSession.MANQUEE, f"{type(erreur).__name__} : {erreur}"[:300]
+        )
         journees.enregistrer(journal)
         raise
     depot.enregistrer(ouverte.etat)
@@ -213,7 +214,7 @@ def jouer_session_notee(
         for c in ouverte.en_cours.consultations[deja_consultees:]
     ]
     session.duree_jouee_minutes = simulee.session.duree_minutes
-    journal.marquer(index, FAITE, _resume(simulee))
+    journal.marquer(index, StatutSession.FAITE, _resume(simulee))
     journees.enregistrer(journal)
     return simulee
 
@@ -226,7 +227,7 @@ def _restaurer_faites(en_cours: JourneeEnCours, journal: JournalJournee) -> None
     """
     publications = {p.rang: p for p in en_cours.placement.publications}
     consultations = {c.session: c for c in en_cours.placement.consultations}
-    for session in journal.a_statut(FAITE):
+    for session in journal.a_statut(StatutSession.FAITE):
         en_cours.emises.extend(publications[r] for r in session.emises if r in publications)
         prevue = consultations.get(session.index)
         if prevue is None:
@@ -263,7 +264,7 @@ def manquer_session(
     journees: RegistreJournees, ouverte: JourneeOuverte, index: int, raison: str
 ) -> None:
     """Renonce a une session prevue : telephone pris trop longtemps, heure passee..."""
-    ouverte.journal.marquer(index, MANQUEE, raison)
+    ouverte.journal.marquer(index, StatutSession.MANQUEE, raison)
     ouverte.en_cours.ecartees.add(index)
     journees.enregistrer(ouverte.journal)
 
@@ -280,7 +281,7 @@ def clore_journee_notee(
     Avec un `contenu`, les publications emises sont conclues au registre et les
     sources des autres liberees (`simulation.parcours.clore_journee`).
     """
-    for session in ouverte.journal.a_statut(PREVUE):
+    for session in ouverte.journal.a_statut(StatutSession.PREVUE):
         manquer_session(journees, ouverte, session.index, PAS_JOUEE)
     journee = clore_journee(regles, ouverte.etat, ouverte.en_cours, contenu)
     depot.enregistrer(ouverte.etat)

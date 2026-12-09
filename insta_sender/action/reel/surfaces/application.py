@@ -5,12 +5,11 @@ Surface d'`ExecutantReel` ; voir `action/reel/__init__.py`.
 
 from __future__ import annotations
 
-import structlog
-
 from insta_sender.action.executant import (
     SessionInterrompue,
 )
 from insta_sender.action.reel.surfaces.base import Surface
+from insta_sender.configuration.journalisation import journal
 from insta_sender.geste.humain import GesteImpossible
 from insta_sender.perception.ecran_accueil_ios import (
     lire_accueil_ios,
@@ -27,7 +26,7 @@ from insta_sender.transport.modeles import (
     Touche,
 )
 
-_journal = structlog.get_logger(sous_systeme="action.reel")
+_journal = journal("action.reel")
 
 
 class Application(Surface):

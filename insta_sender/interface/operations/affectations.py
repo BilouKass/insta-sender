@@ -7,7 +7,7 @@ traduit.
 
 from __future__ import annotations
 
-from datetime import date
+from dataclasses import replace
 from typing import Any
 
 from insta_sender.interface.operations.contexte import Contexte
@@ -32,25 +32,19 @@ def lister_affectations(contexte: Contexte) -> list[dict[str, Any]]:
 
 
 def affecter_compte(
-    contexte: Contexte,
-    compte: str,
-    telephone: str,
-    pseudo: str,
-    fuseau: str = FUSEAU_PAR_DEFAUT,
-    debut: date | None = None,
-    remplacer: bool = False,
-    niche: str | None = None,
-    modele: str | None = None,
+    contexte: Contexte, affectation: Affectation, remplacer: bool = False
 ) -> dict[str, Any]:
-    """Place le compte sur un telephone ; son jour 0 est `debut`, aujourd'hui par defaut.
+    """Place le compte sur son telephone, a partir de son jour 0.
 
-    `niche` est une cle du vocabulaire des niches (`regles/niches.yaml`) ; `modele`, le
-    dossier du modele dans la bibliotheque de contenu (`INSTA_BIBLIOTHEQUE`).
+    La niche, si elle est donnee, doit etre une cle du vocabulaire des niches
+    (`regles/niches.yaml`) ; le modele est le dossier du compte dans la bibliotheque
+    de contenu (`INSTA_BIBLIOTHEQUE`). Une niche ou un modele vide vaut None.
 
     Raises:
         ErreurAffectation: champ impropre ou niche inconnue, compte ou pseudo deja
             affecte, telephone plein.
     """
+    niche = affectation.niche
     if niche:
         connues = charger_niches(contexte.parametres.fichier_niches).niches
         if niche.strip() not in connues:
@@ -58,8 +52,8 @@ def affecter_compte(
                 "affectation.invalide",
                 f"niche inconnue : {niche!r} (connues : {', '.join(sorted(connues))})",
             )
-    affectation = Affectation(
-        compte, telephone, pseudo, fuseau, debut or date.today(), niche or None, modele or None
+    affectation = replace(
+        affectation, niche=affectation.niche or None, modele=affectation.modele or None
     )
     return registre_affectations(contexte).affecter(affectation, remplacer).vers_dict()
 

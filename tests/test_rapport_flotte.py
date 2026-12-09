@@ -17,7 +17,7 @@ from insta_sender.interface import operations
 from insta_sender.interface.operations import Contexte
 from insta_sender.persistance.affectations import Affectation, RegistreAffectations
 from insta_sender.persistance.depot import DepotFichiers
-from insta_sender.persistance.journees import FAITE, MANQUEE, JournalJournee, RegistreJournees
+from insta_sender.persistance.journees import JournalJournee, RegistreJournees, StatutSession
 from insta_sender.scenario.plan_journee import SessionPlanifiee
 from insta_sender.transport import aliremote
 from insta_sender.transport.aliremote import depuis_options
@@ -43,12 +43,12 @@ def _journee(contexte: Contexte, close: bool = True) -> JournalJournee:
     sessions = [SessionPlanifiee(i, "matin", 420.0 + 180 * i, 8.0) for i in range(3)]
     journal = JournalJournee.depuis_plan("ava_1", TEL, JOUR, 37, {}, sessions)
     journal.marquer(0, "en_cours")
-    journal.marquer(0, FAITE, "40 actions faites")
+    journal.marquer(0, StatutSession.FAITE, "40 actions faites")
     journal.session(0).duree_jouee_minutes = 8.4
     journal.session(0).emises = [0]
-    journal.marquer(1, MANQUEE, "plafond de credits du jour atteint (5900 + 900)")
+    journal.marquer(1, StatutSession.MANQUEE, "plafond de credits du jour atteint (5900 + 900)")
     journal.marquer(2, "en_cours")
-    journal.marquer(2, FAITE, "31 actions faites")
+    journal.marquer(2, StatutSession.FAITE, "31 actions faites")
     journal.session(2).duree_jouee_minutes = 7.1
     journal.medias = {
         "0": {"source": "ava/post/03", "fichiers": ["a.jpg"], "references": ["r1"],
@@ -91,7 +91,7 @@ def test_un_compte_sans_journee_ce_jour_la_est_une_alerte(contexte: Contexte) ->
 
 def test_une_journee_propre_est_au_vert(contexte: Contexte) -> None:
     journal = _journee(contexte)
-    journal.sessions[1].statut = FAITE
+    journal.sessions[1].statut = StatutSession.FAITE
     journal.medias["1"]["retire"] = True
     RegistreJournees(contexte.parametres.dossier_journees).enregistrer(journal)
     rapport = operations.rapport_flotte(contexte, JOUR, reseau=False)

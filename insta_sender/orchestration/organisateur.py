@@ -51,11 +51,9 @@ from insta_sender.orchestration.journee import (
 from insta_sender.persistance.affectations import Affectation
 from insta_sender.persistance.depot import DepotComptes
 from insta_sender.persistance.journees import (
-    FAITE,
-    MANQUEE,
-    PREVUE,
     RegistreJournees,
     SessionDuJour,
+    StatutSession,
 )
 from insta_sender.scenario.niches import LexiqueNiches
 from insta_sender.scenario.partage_telephone import LOI_DEBORDEMENT, ordonner_sur_telephone
@@ -259,7 +257,9 @@ def organiser_jour(
     _placer_sur_telephone(t, jour)
 
     while True:
-        for compte in [c for c, o in t.ouvertes.items() if not o.journal.a_statut(PREVUE)]:
+        for compte in [
+            c for c, o in t.ouvertes.items() if not o.journal.a_statut(StatutSession.PREVUE)
+        ]:
             _clore(t, compte)
         prochaine = _prochaine(t)
         if prochaine is None:
@@ -271,7 +271,7 @@ def organiser_jour(
         if t.echecs_de_suite >= reglages.echecs_de_suite_max:
             t.bilan.arret = f"{TROP_D_ECHECS} ({t.echecs_de_suite})"
             for c, ouverte in t.ouvertes.items():
-                for restante in ouverte.journal.a_statut(PREVUE):
+                for restante in ouverte.journal.a_statut(StatutSession.PREVUE):
                     t.manquer(c, restante, TROP_D_ECHECS)
     return t.bilan
 
@@ -295,7 +295,7 @@ def _placer_sur_telephone(t: _Telephone, jour: date) -> None:
     for placee in ordonner_sur_telephone(t.regles, plans, jour.isoformat()):
         ouverte = t.ouvertes[placee.compte]
         session = ouverte.journal.session(placee.session.index)
-        if session.statut != PREVUE:
+        if session.statut != StatutSession.PREVUE:
             continue
         if placee.abandonnee:
             t.manquer(placee.compte, session, TELEPHONE_OCCUPE)
@@ -309,7 +309,7 @@ def _prochaine(t: _Telephone) -> tuple[str, SessionDuJour] | None:
     candidates = [
         (session.debut_effectif, compte, session)
         for compte, ouverte in t.ouvertes.items()
-        for session in ouverte.journal.a_statut(PREVUE)
+        for session in ouverte.journal.a_statut(StatutSession.PREVUE)
     ]
     if not candidates:
         return None
@@ -398,16 +398,16 @@ def _jouer(t: _Telephone, compte: str, session: SessionDuJour) -> None:
             erreur=str(erreur),
             exc_info=True,
         )
-        if session.statut == PREVUE:
+        if session.statut == StatutSession.PREVUE:
             t.manquer(compte, session, f"{type(erreur).__name__} : {erreur}"[:300])
         else:
             t.bilan.manquees[f"{compte}:{session.index}"] = session.detail
         return
     t.echecs_de_suite = 0
     t.bilan.credits_estimes += estimation
-    if session.statut == FAITE:
+    if session.statut == StatutSession.FAITE:
         t.bilan.faites.append(f"{compte}:{session.index}")
-    elif session.statut == MANQUEE:
+    elif session.statut == StatutSession.MANQUEE:
         t.bilan.manquees[f"{compte}:{session.index}"] = session.detail
 
 

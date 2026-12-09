@@ -58,6 +58,7 @@ from insta_sender.scenario.placement_publications import (
     PlacementJour,
     PublicationAConsulter,
     PublicationPrevue,
+    PublicationsDuJour,
     placer_publications,
 )
 from insta_sender.scenario.plan_journee import (
@@ -274,12 +275,14 @@ def preparer_journee(
     placement = placer_publications(
         regles,
         plan,
-        jour.publications,
-        jour.stories_a_la_une,
+        PublicationsDuJour(
+            types=jour.publications,
+            a_la_une=jour.stories_a_la_une,
+            a_consulter=etat.stats_a_consulter,
+            signature_veille=etat.signature_publications,
+            date_jour=date_jour,
+        ),
         alea_jour.derive("publications"),
-        etat.signature_publications,
-        etat.stats_a_consulter,
-        date_jour,
         regles.plans_journee[jour.plan_journee].duree_minimale_session_min,
     )
     if placement.signature is not None:

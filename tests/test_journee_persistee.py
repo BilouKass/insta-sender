@@ -24,12 +24,9 @@ from insta_sender.orchestration.journee import (
 from insta_sender.persistance.affectations import Affectation
 from insta_sender.persistance.depot import DepotFichiers
 from insta_sender.persistance.journees import (
-    EN_COURS,
-    FAITE,
-    MANQUEE,
-    PREVUE,
     JournalJournee,
     RegistreJournees,
+    StatutSession,
 )
 from insta_sender.scenario.schema import ReglesWarmup
 from insta_sender.session.parcours import SessionSimulee, derouler_journee
@@ -77,7 +74,7 @@ def test_ouvrir_prepare_une_fois_et_persiste_le_plan(
     assert journal is not None
     assert journal.etat_avant == avant.vers_dict()
     assert [s.planifiee for s in journal.sessions] == list(ouverte.en_cours.plan.sessions)
-    assert all(s.statut == PREVUE for s in journal.sessions)
+    assert all(s.statut == StatutSession.PREVUE for s in journal.sessions)
 
     prepare = depot.charger(COMPTE)
     assert prepare is not None and prepare.derniere_date == JOUR
@@ -124,7 +121,7 @@ def test_reprendre_apres_un_arret_rend_la_meme_journee(
     assert final.stats_a_consulter == temoin.stats_a_consulter
     journal = journees.charger(COMPTE, JOUR)
     assert journal is not None and journal.close
-    assert all(s.statut == FAITE for s in journal.sessions)
+    assert all(s.statut == StatutSession.FAITE for s in journal.sessions)
     assert [s.duree_jouee_minutes for s in journal.sessions] == [
         s.session.duree_minutes for s in attendue.sessions
     ]
@@ -136,15 +133,15 @@ def test_une_session_coupee_n_est_jamais_rejouee(
     ouverte = ouvrir_journee(regles, depot, journees, AFFECTATION, JOUR)
     assert ouverte is not None
     # Un arret pendant la session 0 : le journal la dit en cours.
-    ouverte.journal.marquer(0, EN_COURS)
+    ouverte.journal.marquer(0, StatutSession.EN_COURS)
     journees.enregistrer(ouverte.journal)
 
     reprise = ouvrir_journee(regles, depot, journees, AFFECTATION, JOUR)
     assert reprise is not None
-    assert reprise.journal.session(0).statut == MANQUEE
+    assert reprise.journal.session(0).statut == StatutSession.MANQUEE
     assert 0 not in [s.index for s in reprise.en_cours.a_jouer()]
     relu = journees.charger(COMPTE, JOUR)
-    assert relu is not None and relu.session(0).statut == MANQUEE
+    assert relu is not None and relu.session(0).statut == StatutSession.MANQUEE
 
 
 def test_un_arret_entre_le_journal_et_le_depot_ne_prepare_pas_deux_fois(
@@ -177,7 +174,7 @@ def test_clore_marque_les_sessions_restantes_manquees(
     journal = journees.charger(COMPTE, JOUR)
     assert journal is not None and journal.close
     assert journal.session(0).detail == "telephone occupe"
-    assert all(s.statut == MANQUEE for s in journal.sessions)
+    assert all(s.statut == StatutSession.MANQUEE for s in journal.sessions)
     assert ouvrir_journee(regles, depot, journees, AFFECTATION, JOUR) is None
 
 
@@ -211,10 +208,10 @@ def test_un_statut_ne_revient_pas_en_arriere() -> None:
                     "creneau": "matin",
                     "debut_minutes": 480.0,
                     "duree_minutes": 6.0,
-                    "statut": FAITE,
+                    "statut": StatutSession.FAITE,
                 }
             ],
         }
     )
     with pytest.raises(ValueError, match="ne peut pas devenir"):
-        journal.marquer(0, EN_COURS)
+        journal.marquer(0, StatutSession.EN_COURS)

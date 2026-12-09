@@ -21,7 +21,7 @@ from insta_sender.interface.operations import STATUT_HTTP, traduire_erreur
 from insta_sender.perception.perception import BesoinPerception, CapteurAppareil
 from insta_sender.transport import erreurs
 from insta_sender.transport.aliremote import PlateformeAli, depuis_options
-from insta_sender.transport.aliremote.flux import FluxAli
+from insta_sender.transport.aliremote.flux import FluxAli, ReglagesCanaux
 from insta_sender.transport.aliremote.live import CanalLiveAli
 from insta_sender.transport.aliremote.traduction import accuse_depuis
 from insta_sender.transport.consommation import Poste
@@ -260,8 +260,7 @@ def _flux(serveur: ServeurAli) -> FluxAli:
         750,
         1334,
         lambda _poste, _quantite: None,
-        fabrique_ws=serveur.fabrique_ws,
-        pause_reconnexion_s=0.01,
+        ReglagesCanaux(fabrique_ws=serveur.fabrique_ws, pause_reconnexion_s=0.01),
     )
 
 

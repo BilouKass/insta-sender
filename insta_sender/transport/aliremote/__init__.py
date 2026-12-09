@@ -14,7 +14,11 @@ import httpx
 
 from insta_sender.transport.aliremote.appareil import AppareilAli, PlateformeAli
 from insta_sender.transport.aliremote.client import URL_DEFAUT, ClientAli
-from insta_sender.transport.aliremote.flux import FabriqueWS, connexion_websockets
+from insta_sender.transport.aliremote.flux import (
+    FabriqueWS,
+    ReglagesCanaux,
+    connexion_websockets,
+)
 from insta_sender.transport.erreurs import AccesRefuse
 
 __all__ = ["AppareilAli", "ClientAli", "PlateformeAli", "depuis_options"]
@@ -41,7 +45,9 @@ def depuis_options(
     return PlateformeAli(
         client,
         plafond_credits=plafond_credits,
-        temps_reel=temps_reel,
-        fabrique_ws=fabrique_ws or connexion_websockets,
-        ips_flux=ips_flux,
+        canaux=ReglagesCanaux(
+            temps_reel=temps_reel,
+            ips_flux=ips_flux,
+            fabrique_ws=fabrique_ws or connexion_websockets,
+        ),
     )

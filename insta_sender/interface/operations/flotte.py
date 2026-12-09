@@ -27,12 +27,9 @@ from insta_sender.interface.operations.affectations import registre_affectations
 from insta_sender.interface.operations.contexte import Contexte
 from insta_sender.persistance.affectations import Affectation
 from insta_sender.persistance.journees import (
-    EN_COURS,
-    FAITE,
-    MANQUEE,
-    PREVUE,
     JournalJournee,
     RegistreJournees,
+    StatutSession,
 )
 from insta_sender.transport.consommation import ConsommationAgence
 from insta_sender.transport.erreurs import ErreurPlateforme
@@ -105,9 +102,9 @@ def _compte(
     if not journal.close:
         alertes.append(f"{compte} : journee pas close")
     for session in journal.sessions:
-        if session.statut == MANQUEE:
+        if session.statut == StatutSession.MANQUEE:
             alertes.append(f"{compte} : session {session.index} manquee ({session.detail})")
-        elif session.statut == EN_COURS:
+        elif session.statut == StatutSession.EN_COURS:
             alertes.append(f"{compte} : session {session.index} restee en cours")
     for rang, media in sorted(ligne["medias"].items()):
         if media["echec"]:
@@ -125,13 +122,15 @@ def _journee(journal: JournalJournee) -> dict[str, Any]:
         "journee": "close" if journal.close else "ouverte",
         "sessions": {
             "prevues": len(sessions),
-            "faites": sum(s.statut == FAITE for s in sessions),
-            "manquees": sum(s.statut == MANQUEE for s in sessions),
-            "a_venir": sum(s.statut == PREVUE for s in sessions),
+            "faites": sum(s.statut == StatutSession.FAITE for s in sessions),
+            "manquees": sum(s.statut == StatutSession.MANQUEE for s in sessions),
+            "a_venir": sum(s.statut == StatutSession.PREVUE for s in sessions),
         },
         "minutes_jouees": round(sum(s.duree_jouee_minutes or 0.0 for s in sessions), 1),
         "publications_emises": sum(len(s.emises) for s in sessions),
-        "manquees": {str(s.index): s.detail for s in sessions if s.statut == MANQUEE},
+        "manquees": {
+            str(s.index): s.detail for s in sessions if s.statut == StatutSession.MANQUEE
+        },
         "medias": {
             rang: {
                 "source": media.get("source"),

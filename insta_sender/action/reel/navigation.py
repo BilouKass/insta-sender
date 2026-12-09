@@ -8,8 +8,6 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
-import structlog
-
 from insta_sender.action.executant import (
     DemandeAction,
     IssueAction,
@@ -23,6 +21,7 @@ from insta_sender.action.reel.constantes import (
 )
 from insta_sender.action.reel.pilote import Pilote
 from insta_sender.action.reel.regard import Regard
+from insta_sender.configuration.journalisation import journal
 from insta_sender.perception.ecran_feuille import (
     lire_ecran_feuille,
 )
@@ -44,7 +43,7 @@ from insta_sender.transport.modeles import (
     Tap,
 )
 
-_journal = structlog.get_logger(sous_systeme="action.reel")
+_journal = journal("action.reel")
 
 
 class Navigation:

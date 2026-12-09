@@ -16,7 +16,6 @@ du telephone dans `GET /usage`, qui est gratuit.
 from __future__ import annotations
 
 import mimetypes
-import time
 from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
@@ -26,7 +25,7 @@ import httpx
 import structlog
 
 from insta_sender.transport.aliremote.client import ClientAli, reponse_lisible
-from insta_sender.transport.aliremote.flux import FabriqueWS, FluxAli, connexion_websockets
+from insta_sender.transport.aliremote.flux import FluxAli, ReglagesCanaux
 from insta_sender.transport.aliremote.instagram import SuiviInstagram
 from insta_sender.transport.aliremote.live import CADENCE_LIVE_HZ, CanalLiveAli
 from insta_sender.transport.aliremote.traduction import accuse_depuis, vers_action
@@ -82,19 +81,13 @@ class AppareilAli:
         capacites: CapacitesAppareil = CAPACITES_ALIREMOTE,
         modele_cout: ModeleCout = MODELE_COUT_ALIREMOTE,
         plafond_credits: float | None = None,
-        temps_reel: bool = False,
-        fabrique_ws: FabriqueWS = connexion_websockets,
-        horloge: Callable[[], float] = time.monotonic,
-        ips_flux: int = 2,
+        canaux: ReglagesCanaux | None = None,
     ) -> None:
         self._client = client
         self.modele_cout = modele_cout
         self.plafond_credits = plafond_credits
-        self.temps_reel = temps_reel
-        self._fabrique_ws = fabrique_ws
-        self._horloge = horloge
-        self.ips_flux = ips_flux
-        """Images par seconde du flux, 1 a 5 ; la minute coute le meme prix a 2 ou a 5."""
+        self._canaux = canaux if canaux is not None else ReglagesCanaux()
+        self._horloge = self._canaux.horloge
         self.estimation = Consommation()
         """Ce que cette instance a depense selon nos propres comptes."""
         description = self._appeler(Poste.REQUETE, "GET", f"/devices/{identifiant}").json()
@@ -173,10 +166,10 @@ class AppareilAli:
             json={"label": etiquette[:64]},
         )
         self.etiquette = etiquette
-        if not self.temps_reel:
+        if not self._canaux.temps_reel:
             return
         canal = CanalLiveAli(
-            self._client, self._identifiant, etiquette, self._debiter, self._fabrique_ws
+            self._client, self._identifiant, etiquette, self._debiter, self._canaux.fabrique_ws
         )
         self._garder(Poste.MINUTE_FLUX)
         try:
@@ -376,9 +369,7 @@ class AppareilAli:
                 self._capacites.largeur,
                 self._capacites.hauteur,
                 self._debiter,
-                ips=self.ips_flux,
-                fabrique_ws=self._fabrique_ws,
-                horloge=self._horloge,
+                self._canaux,
             )
         return self._flux
 
@@ -422,15 +413,11 @@ class PlateformeAli:
         client: ClientAli,
         *,
         plafond_credits: float | None = None,
-        temps_reel: bool = False,
-        fabrique_ws: FabriqueWS = connexion_websockets,
-        ips_flux: int = 2,
+        canaux: ReglagesCanaux | None = None,
     ) -> None:
         self.client = client
         self.plafond_credits = plafond_credits
-        self.temps_reel = temps_reel
-        self._fabrique_ws = fabrique_ws
-        self.ips_flux = ips_flux
+        self._canaux = canaux if canaux is not None else ReglagesCanaux()
         self._modele_cout: ModeleCout | None = None
 
     @property
@@ -499,9 +486,7 @@ class PlateformeAli:
             identifiant,
             modele_cout=self.modele_cout,
             plafond_credits=self.plafond_credits,
-            temps_reel=self.temps_reel,
-            fabrique_ws=self._fabrique_ws,
-            ips_flux=self.ips_flux,
+            canaux=self._canaux,
         )
 
     def suivi_instagram(self) -> SuiviInstagram:

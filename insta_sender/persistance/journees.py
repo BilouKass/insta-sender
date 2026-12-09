@@ -31,6 +31,7 @@ import json
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
+from enum import StrEnum
 from pathlib import Path
 from typing import Any
 
@@ -39,17 +40,25 @@ from insta_sender.scenario.plan_journee import SessionPlanifiee
 
 VERSION = 1
 
-PREVUE = "prevue"
-EN_COURS = "en_cours"
-FAITE = "faite"
-MANQUEE = "manquee"
-STATUTS = (PREVUE, EN_COURS, FAITE, MANQUEE)
 
-_SUIVANTS: dict[str, frozenset[str]] = {
-    PREVUE: frozenset({EN_COURS, MANQUEE}),
-    EN_COURS: frozenset({FAITE, MANQUEE}),
-    FAITE: frozenset(),
-    MANQUEE: frozenset(),
+class StatutSession(StrEnum):
+    """Ce qu'il est advenu d'une session du plan.
+
+    Les valeurs sont celles des journaux deja ecrits (chaines jusqu'au 2026-12-09) :
+    ne pas les changer.
+    """
+
+    PREVUE = "prevue"
+    EN_COURS = "en_cours"
+    FAITE = "faite"
+    MANQUEE = "manquee"
+
+
+_SUIVANTS: dict[StatutSession, frozenset[StatutSession]] = {
+    StatutSession.PREVUE: frozenset({StatutSession.EN_COURS, StatutSession.MANQUEE}),
+    StatutSession.EN_COURS: frozenset({StatutSession.FAITE, StatutSession.MANQUEE}),
+    StatutSession.FAITE: frozenset(),
+    StatutSession.MANQUEE: frozenset(),
 }
 
 
@@ -67,7 +76,7 @@ class SessionDuJour:
     debut_minutes: float
     """Minute de debut tiree par le compte, depuis minuit, heure locale du compte."""
     duree_minutes: float
-    statut: str = PREVUE
+    statut: StatutSession = StatutSession.PREVUE
     debut_sur_telephone: float | None = None
     """Minute de debut une fois le telephone partage, si elle a ete decalee."""
     commencee_le: str | None = None
@@ -106,7 +115,7 @@ class SessionDuJour:
             "creneau": self.creneau,
             "debut_minutes": self.debut_minutes,
             "duree_minutes": self.duree_minutes,
-            "statut": self.statut,
+            "statut": self.statut.value,
             "debut_sur_telephone": self.debut_sur_telephone,
             "commencee_le": self.commencee_le,
             "finie_le": self.finie_le,
@@ -119,9 +128,10 @@ class SessionDuJour:
     @classmethod
     def depuis_dict(cls, donnees: dict[str, Any]) -> SessionDuJour:
         """Relit la forme JSON."""
-        statut = str(donnees["statut"])
-        if statut not in STATUTS:
-            raise ValueError(f"statut de session inconnu : {statut!r}")
+        try:
+            statut = StatutSession(str(donnees["statut"]))
+        except ValueError:
+            raise ValueError(f"statut de session inconnu : {donnees['statut']!r}") from None
         debut_tel = donnees.get("debut_sur_telephone")
         return cls(
             index=int(donnees["index"]),
@@ -194,7 +204,7 @@ class JournalJournee:
                 return session
         raise KeyError(f"{self.compte} {self.date} : pas de session {index}")
 
-    def marquer(self, index: int, statut: str, detail: str = "") -> SessionDuJour:
+    def marquer(self, index: int, statut: StatutSession, detail: str = "") -> SessionDuJour:
         """Fait passer la session a `statut`, et date le passage.
 
         Raises:
@@ -210,7 +220,7 @@ class JournalJournee:
                 f" {session.statut} ne peut pas devenir {statut}"
             )
         session.statut = statut
-        if statut == EN_COURS:
+        if statut is StatutSession.EN_COURS:
             session.commencee_le = maintenant_iso()
         else:
             session.finie_le = maintenant_iso()
@@ -218,7 +228,7 @@ class JournalJournee:
             session.detail = detail
         return session
 
-    def a_statut(self, *statuts: str) -> list[SessionDuJour]:
+    def a_statut(self, *statuts: StatutSession) -> list[SessionDuJour]:
         """Les sessions qui ont l'un de ces statuts, dans l'ordre du plan."""
         return [s for s in self.sessions if s.statut in statuts]
 

@@ -704,15 +704,20 @@ class ConsultationPrevue:
     apres_min: float = 0.0
 
 
+@dataclass(frozen=True)
+class PublicationsDuJour:  # objet parametre depuis le 2026-12-09
+    types: Sequence[TypePublication] = ()
+    a_la_une: Sequence[TypePublication] = ()  # une entree par story a epingler
+    a_consulter: Sequence[PublicationAConsulter] = ()
+    signature_veille: str | None = None
+    date_jour: date | None = None
+
+
 def placer_publications(
     regles: ReglesWarmup,
     jour: JourPlanifie,
-    types: Sequence[TypePublication],
-    a_la_une: Sequence[TypePublication],  # une entree par story a epingler
+    publications: PublicationsDuJour,
     alea: Aleatoire,
-    signature_veille: str | None,
-    a_consulter: Sequence[PublicationAConsulter] = (),
-    date_jour: date | None = None,
     plancher_min: float = 3.0,
 ) -> PlacementJour:
     """PlacementJour porte les publications, les consultations, les `allongements`

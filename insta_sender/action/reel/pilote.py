@@ -10,8 +10,6 @@ from __future__ import annotations
 import time
 from collections.abc import Callable, Sequence
 
-import structlog
-
 from insta_sender.action.executant import (
     DemandeAction,
     IssueAction,
@@ -21,6 +19,7 @@ from insta_sender.action.reel.catalogues import Catalogues
 from insta_sender.action.reel.constantes import (
     IssueEtRaison,
 )
+from insta_sender.configuration.journalisation import journal
 from insta_sender.geste.humain import Cadre, MainHumaine
 from insta_sender.perception.geometrie import Zone
 from insta_sender.transport.appareil import Appareil
@@ -35,7 +34,7 @@ from insta_sender.transport.modeles import (
     Tap,
 )
 
-_journal = structlog.get_logger(sous_systeme="action.reel")
+_journal = journal("action.reel")
 
 
 def cadre(zone: Zone) -> Cadre:

@@ -521,15 +521,12 @@ DEROGATIONS_LIGNES: dict[str, tuple[int, str]] = {
     "transport/aliremote/appareil.py:AppareilAli": (339, "2026-12-09 : tout le contrat ALI"),
     "action/reel/navigation.py:Navigation": (303, "2026-12-09 : pile, onglets, retours"),
 }
-DEROGATIONS_CONSTRUCTEUR: dict[str, tuple[int, str]] = {
-    "transport/aliremote/flux.py:FluxAli": (10, "2026-12-09 : objet parametre a faire (R5)"),
-    "transport/aliremote/appareil.py:AppareilAli": (
-        9,
-        "2026-12-09 : objet parametre a faire (R5)",
-    ),
-}
+DEROGATIONS_CONSTRUCTEUR: dict[str, tuple[int, str]] = {}
 DEROGATIONS_IMPORTS: dict[str, tuple[int, str]] = {
-    "action/reel/executant.py": (22, "2026-12-09 : la facade compose toutes les surfaces"),
+    "action/reel/executant.py": (
+        23,
+        "2026-12-09 : la facade compose toutes les surfaces ; +1 pour configuration.journal",
+    ),
     "session/parcours.py": (19, "2026-12-09 : la journee assemble placement, moteur, contenu"),
     "interface/operations/organisation.py": (17, "2026-12-09 : racine de composition"),
 }

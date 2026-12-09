@@ -8,8 +8,6 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import replace
 
-import structlog
-
 from insta_sender.action.executant import (
     DemandeAction,
     IssueAction,
@@ -30,6 +28,7 @@ from insta_sender.action.reel.navigation import Navigation
 from insta_sender.action.reel.pilote import Pilote, cadre
 from insta_sender.action.reel.regard import Regard
 from insta_sender.action.reel.surfaces.base import Surface
+from insta_sender.configuration.journalisation import journal
 from insta_sender.perception import assistive
 from insta_sender.perception.ecran_creation import (
     case_du_media_story,
@@ -51,7 +50,7 @@ from insta_sender.transport.modeles import (
     Texte,
 )
 
-_journal = structlog.get_logger(sous_systeme="action.publication")
+_journal = journal("action.publication")
 
 
 def _pastilles_ok(ecran: EcranPost, rang: int, nombre: int) -> bool:

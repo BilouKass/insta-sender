@@ -21,6 +21,7 @@ import threading
 import time
 from collections.abc import Callable
 from contextlib import suppress
+from dataclasses import dataclass
 from typing import Protocol
 
 import structlog
@@ -66,6 +67,24 @@ def connexion_websockets(url: str, entetes: dict[str, str]) -> ConnexionWS:
     return connect(url, additional_headers=entetes, max_size=None, open_timeout=20, legacy=True)
 
 
+@dataclass(frozen=True)
+class ReglagesCanaux:
+    """Les canaux temps reel d'un telephone ALI : flux d'images, controle live, horloge.
+
+    Regroupes le 2026-12-09 : ils passaient un par un de la plateforme a l'appareil,
+    puis au flux.
+    """
+
+    temps_reel: bool = False
+    """Ouvrir le canal live a la prise de main, pour les gestes continus ; sinon, REST."""
+    ips_flux: int = 2
+    """Images par seconde du flux, 1 a 5 ; la minute coute le meme prix a 2 ou a 5."""
+    fabrique_ws: FabriqueWS = connexion_websockets
+    horloge: Callable[[], float] = time.monotonic
+    delai_premiere_trame_s: float = 10.0
+    pause_reconnexion_s: float = 1.0
+
+
 class FluxAli:
     """La derniere image de l'ecran, tenue a jour par un fil de lecture."""
 
@@ -76,22 +95,19 @@ class FluxAli:
         largeur: int,
         hauteur: int,
         debiter: Callable[[Poste, float], None],
-        ips: int = 2,
-        fabrique_ws: FabriqueWS = connexion_websockets,
-        horloge: Callable[[], float] = time.monotonic,
-        delai_premiere_trame_s: float = 10.0,
-        pause_reconnexion_s: float = 1.0,
+        reglages: ReglagesCanaux | None = None,
     ) -> None:
+        reglages = reglages if reglages is not None else ReglagesCanaux()
         self._client = client
         self._identifiant = identifiant
         self._largeur = largeur
         self._hauteur = hauteur
         self._debiter = debiter
-        self._ips = max(1, min(5, ips))
-        self._fabrique = fabrique_ws
-        self._horloge = horloge
-        self._delai = delai_premiere_trame_s
-        self._pause = pause_reconnexion_s
+        self._ips = max(1, min(5, reglages.ips_flux))
+        self._fabrique = reglages.fabrique_ws
+        self._horloge = reglages.horloge
+        self._delai = reglages.delai_premiere_trame_s
+        self._pause = reglages.pause_reconnexion_s
         self._verrou = threading.Lock()
         self._arret = threading.Event()
         self._premiere = threading.Event()

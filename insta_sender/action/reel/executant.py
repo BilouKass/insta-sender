@@ -7,8 +7,6 @@ from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
 
-import structlog
-
 from insta_sender.action.executant import (
     DemandeAction,
     IssueAction,
@@ -31,13 +29,14 @@ from insta_sender.action.reel.surfaces.publication import Publication
 from insta_sender.action.reel.surfaces.recherche import Recherche
 from insta_sender.action.reel.surfaces.reels import Reels
 from insta_sender.action.reel.surfaces.signet import Signet
+from insta_sender.configuration.journalisation import journal
 from insta_sender.geste.humain import GesteImpossible, MainHumaine
 from insta_sender.perception.ecrans import Ecran
 from insta_sender.transport.appareil import Appareil
 from insta_sender.transport.erreurs import ErreurPlateforme
 from insta_sender.transport.modeles import Primitive
 
-_journal = structlog.get_logger(sous_systeme="action.reel")
+_journal = journal("action.reel")
 
 
 class ExecutantReel:

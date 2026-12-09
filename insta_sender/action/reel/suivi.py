@@ -7,8 +7,6 @@ from __future__ import annotations
 
 from pathlib import Path
 
-import structlog
-
 from insta_sender.action.executant import (
     DemandeAction,
     IssueAction,
@@ -24,8 +22,9 @@ from insta_sender.action.reel.constantes import (
     RAISONS_CHOISIES,
 )
 from insta_sender.action.reel.pilote import Pilote
+from insta_sender.configuration.journalisation import journal
 
-_journal = structlog.get_logger(sous_systeme="action.reel")
+_journal = journal("action.reel")
 
 
 class Suivi:

@@ -155,7 +155,7 @@ fixe, joue exactement la même chose qu'avant (`uv run python outils/essai_reel.
     classe, 8 paramètres de constructeur, 15 modules internes importés. Dix dépassements
     d'aujourd'hui en dérogations datées, plafonnées à leur valeur du jour (cliquet) : grossir
     au-delà fait échouer la suite, une dérogation devenue inutile aussi.
-- [ ] **R5. Défauts relevés au graphe du 2026-12-06** · C · 2,5 j
+- [x] **R5. Défauts relevés au graphe du 2026-12-06** · C · 2,5 j
   - `MoteurSession` (`session/moteur.py`, ~590 lignes, 20 méthodes) mêle l'interprétation de
     l'arbre de comportement et l'ordonnancement de ce qui s'intercale entre deux activités
     (publications, consultations, actions uniques). Extraire ce second rôle dans son module.
@@ -168,6 +168,14 @@ fixe, joue exactement la même chose qu'avant (`uv run python outils/essai_reel.
   - Journalisation : `action/` appelle `structlog` directement (11 modules) au lieu de
     `configuration.journal` ; le journal du moteur s'appelle encore `simulation.moteur` (le garder
     comme alias si un outil le lit).
+  - **Reste fait le 2026-12-09** : `StatutSession` (`StrEnum`, mêmes valeurs dans les journaux) ;
+    `affecter_compte(contexte, affectation, remplacer)` reçoit une `Affectation` ;
+    `placer_publications` reçoit un `PublicationsDuJour` (et `_construire` un contexte interne,
+    4 paramètres au lieu de 9) ; `ReglagesCanaux` ramène `FluxAli` et `AppareilAli` à 6
+    paramètres, leurs dérogations au budget sont retirées ; `action/` passe par
+    `configuration.journal` ; le journal `simulation.moteur` n'existe plus (le moteur n'en a
+    plus depuis `900baa5`, aucun outil ne le lisait). Empreinte et rejeu identiques. Le clone de la perception
+    (`vignette_du_fichier` / `grille_du_fichier`) attend `captures/` (R6).
 - [ ] **R6. Fonctions encore denses** · C · 1,5 j, **avec `captures/` complet seulement** (DB7)
   - `perception/ecran_post.py` `lire_ecran_post` (complexité 36), `transport/capacites.py` `_refus`
     (30), `perception/ecran_messages.py` `lire_ecran_messages` (24), contrôles de

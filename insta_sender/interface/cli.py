@@ -38,6 +38,7 @@ from insta_sender.interface.operations import (
     construire_contexte,
     ouvrir_depot,
 )
+from insta_sender.persistance.affectations import Affectation
 
 __all__ = ["Contexte", "application", "ouvrir_depot"]
 
@@ -436,10 +437,9 @@ def affectation_ajouter(
     """Place un compte sur un telephone : cinq comptes au plus par telephone."""
 
     def commande(contexte: Contexte) -> Any:
-        jour_0 = _lire_date(debut) if debut is not None else None
-        return operations.affecter_compte(
-            contexte, compte, telephone, pseudo, fuseau, jour_0, remplacer, niche, modele
-        )
+        jour_0 = _lire_date(debut) if debut is not None else date.today()
+        affectation = Affectation(compte, telephone, pseudo, fuseau, jour_0, niche, modele)
+        return operations.affecter_compte(contexte, affectation, remplacer)
 
     _executer(ctx, commande)
 

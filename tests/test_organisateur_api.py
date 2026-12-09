@@ -27,6 +27,7 @@ from insta_sender.interface.organisateurs import (
     PiloteProcessus,
     PiloteSystemd,
 )
+from insta_sender.persistance.affectations import Affectation
 from tests.test_api import contexte, env  # noqa: F401 : fixtures
 
 ATTENTE = """
@@ -158,7 +159,9 @@ class FauxPilote:
 
 
 def test_les_routes_de_l_organisateur(contexte: Contexte, env: Path) -> None:  # noqa: F811
-    affecter_compte(contexte, "c1", "ph_1", "pseudo.un", "America/Chicago", date(2026, 11, 1))
+    affecter_compte(
+        contexte, Affectation("c1", "ph_1", "pseudo.un", "America/Chicago", date(2026, 11, 1))
+    )
     pilote = FauxPilote()
     application = creer_application(
         lambda: contexte, ConfigurationApi(fichier_env=env), organisateurs=pilote
@@ -183,7 +186,9 @@ def test_les_routes_de_l_organisateur(contexte: Contexte, env: Path) -> None:  #
 
 
 def test_sans_fin_seulement_en_reel(contexte: Contexte) -> None:  # noqa: F811
-    affecter_compte(contexte, "c1", "ph_1", "pseudo.un", "Europe/Paris", date(2026, 11, 1))
+    affecter_compte(
+        contexte, Affectation("c1", "ph_1", "pseudo.un", "Europe/Paris", date(2026, 11, 1))
+    )
     for options in (["--a-blanc"], ["--accelere"]):
         resultat = CliRunner().invoke(
             cli.application,

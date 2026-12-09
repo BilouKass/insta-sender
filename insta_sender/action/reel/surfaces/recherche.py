@@ -5,8 +5,6 @@ Surface d'`ExecutantReel` ; voir `action/reel/__init__.py`.
 
 from __future__ import annotations
 
-import structlog
-
 from insta_sender.action.executant import (
     DemandeAction,
     IssueAction,
@@ -18,6 +16,7 @@ from insta_sender.action.reel.constantes import (
 )
 from insta_sender.action.reel.pilote import cadre
 from insta_sender.action.reel.surfaces.base import Surface
+from insta_sender.configuration.journalisation import journal
 from insta_sender.perception.ecrans import Ecran, PileEcrans
 from insta_sender.transport.modeles import (
     Balayage,
@@ -27,7 +26,7 @@ from insta_sender.transport.modeles import (
     Touche,
 )
 
-_journal = structlog.get_logger(sous_systeme="action.reel")
+_journal = journal("action.reel")
 
 
 class Recherche(Surface):

@@ -8,12 +8,11 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
-import structlog
-
 from insta_sender.action.executant import (
     SessionInterrompue,
 )
 from insta_sender.action.reel.catalogues import Catalogues
+from insta_sender.configuration.journalisation import journal
 from insta_sender.perception.ecran_creation import (
     EcranCreation,
     lire_ecran_creation,
@@ -49,7 +48,7 @@ from insta_sender.transport.modeles import (
     Capture,
 )
 
-_journal = structlog.get_logger(sous_systeme="action.reel")
+_journal = journal("action.reel")
 
 
 class Regard:

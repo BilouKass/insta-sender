@@ -13,6 +13,7 @@ from fastapi import APIRouter, Response
 from insta_sender.interface import operations
 from insta_sender.interface.operations.affectations import FUSEAU_PAR_DEFAUT
 from insta_sender.interface.routes.commun import Corps, ServicesApi, repondre
+from insta_sender.persistance.affectations import Affectation
 
 routeur = APIRouter()
 
@@ -44,14 +45,16 @@ def affecter_compte(services: ServicesApi, compte: str, corps: CorpsAffectation)
         services.avec_contexte(
             lambda contexte: operations.affecter_compte(
                 contexte,
-                compte,
-                corps.telephone,
-                corps.pseudo,
-                corps.fuseau,
-                corps.debut,
+                Affectation(
+                    compte,
+                    corps.telephone,
+                    corps.pseudo,
+                    corps.fuseau,
+                    corps.debut or date.today(),
+                    corps.niche,
+                    corps.modele,
+                ),
                 corps.remplacer,
-                corps.niche,
-                corps.modele,
             )
         )
     )

@@ -206,15 +206,42 @@ class _Tirages:
     """Par session : consommation avant, apres, ouverture du profil, temps par cible."""
 
 
+@dataclass(frozen=True)
+class PublicationsDuJour:
+    """Ce que la journee publie et consulte, et la repartition a ne pas refaire.
+
+    Objet parametre de `placer_publications` depuis le 2026-12-09.
+    """
+
+    types: Sequence[TypePublication] = ()
+    """Une entree par publication du jour."""
+    a_la_une: Sequence[TypePublication] = ()
+    """Une entree par story a epingler : les N premieres stories de chaque type le sont."""
+    a_consulter: Sequence[PublicationAConsulter] = ()
+    """Publications des jours precedents dont les stats restent a voir."""
+    signature_veille: str | None = None
+    """La repartition de la veille, a ne pas reproduire."""
+    date_jour: date | None = None
+    """La date du jour, pour savoir si une story reportee se lit encore."""
+
+
+@dataclass(frozen=True)
+class _Donnees:
+    """Ce que chaque tentative de placement recoit, identique d'une tentative a l'autre."""
+
+    regles: ReglesWarmup
+    jour: JourPlanifie
+    types: Sequence[TypePublication]
+    tirages: _Tirages
+    reportees: tuple[PublicationAConsulter, ...]
+    plancher_min: float
+
+
 def placer_publications(
     regles: ReglesWarmup,
     jour: JourPlanifie,
-    types: Sequence[TypePublication],
-    a_la_une: Sequence[TypePublication],
+    publications: PublicationsDuJour,
     alea: Aleatoire,
-    signature_veille: str | None,
-    a_consulter: Sequence[PublicationAConsulter] = (),
-    date_jour: date | None = None,
     plancher_min: float = 3.0,
 ) -> PlacementJour:
     """Place les publications du jour et la consultation de leurs stats.
@@ -227,49 +254,40 @@ def placer_publications(
     Args:
         regles: le jeu de regles, avec sa section publication.
         jour: la journee planifiee, dont les sessions sont deja placees.
-        types: une entree par publication du jour.
-        a_la_une: une entree par story a epingler : les N premieres stories de
-            chaque type le sont.
+        publications: ce que la journee publie et consulte.
         alea: le sous-flux dedie au placement.
-        signature_veille: la repartition de la veille, a ne pas reproduire.
-        a_consulter: publications des jours precedents dont les stats restent a voir.
-        date_jour: la date du jour, pour savoir si une story reportee se lit encore.
         plancher_min: duree minimale d'une session, que la redistribution respecte.
 
     Raises:
         ErreurRegles: si le jour publie et que les regles n'ont pas de section
             publication.
     """
-    if not jour.sessions or (not types and not a_consulter):
+    types = publications.types
+    if not jour.sessions or (not types and not publications.a_consulter):
         return AUCUNE_PUBLICATION
     if regles.publication is None:
         raise ErreurRegles("des publications sont prevues sans section publication")
 
-    reportees, expirees = _trier_reportees(regles, a_consulter, jour.sessions[0], date_jour)
-    tirages = _tirer(regles, types, a_la_une, len(jour.sessions), len(reportees), alea)
+    reportees, expirees = _trier_reportees(
+        regles, publications.a_consulter, jour.sessions[0], publications.date_jour
+    )
+    tirages = _tirer(
+        regles, types, publications.a_la_une, len(jour.sessions), len(reportees), alea
+    )
+    donnees = _Donnees(regles, jour, types, tirages, reportees, plancher_min)
 
     retenu: _Candidat | None = None
     for mode in _MODES:
         meilleur: _Candidat | None = None
         for tentative in range(regles.publication.placement.tentatives):
             alea_tentative = alea.derive(f"tentative:{mode}:{tentative}")
-            candidat = _construire(
-                regles,
-                jour,
-                types,
-                tirages,
-                reportees,
-                alea_tentative,
-                mode,
-                None,
-                plancher_min,
-            )
+            candidat = _construire(donnees, alea_tentative, mode, None)
             if candidat is None:
                 continue
             candidat.repetition = (
                 regles.publication.placement.repartition_differente_de_la_veille
                 and candidat.signature is not None
-                and candidat.signature == signature_veille
+                and candidat.signature == publications.signature_veille
             )
             if meilleur is None or candidat.cle() < meilleur.cle():
                 meilleur = candidat
@@ -280,9 +298,7 @@ def placer_publications(
             break
 
     if retenu is None:
-        retenu = _placer_ce_qui_tient(
-            regles, jour, types, tirages, reportees, alea, plancher_min
-        )
+        retenu = _placer_ce_qui_tient(donnees, alea)
 
     return PlacementJour(
         publications=retenu.publications,
@@ -412,17 +428,11 @@ class _Bloc:
 
 
 def _construire(
-    regles: ReglesWarmup,
-    jour: JourPlanifie,
-    types: Sequence[TypePublication],
-    tirages: _Tirages,
-    reportees: tuple[PublicationAConsulter, ...],
-    alea: Aleatoire,
-    mode: str,
-    sous_ensemble: Sequence[int] | None,
-    plancher_min: float,
+    donnees: _Donnees, alea: Aleatoire, mode: str, sous_ensemble: Sequence[int] | None
 ) -> _Candidat | None:
     """Tire l'ordre et les sessions, puis place chaque element. None si rien ne tient."""
+    regles, jour, types = donnees.regles, donnees.jour, donnees.types
+    tirages, reportees, plancher_min = donnees.tirages, donnees.reportees, donnees.plancher_min
     assert regles.publication is not None
     placement = regles.publication.placement
     consultation = regles.publication.consultation_stats
@@ -679,15 +689,7 @@ def _minutes(debut: float, fin: float, blocs: list[_Bloc], alea: Aleatoire) -> l
     return minutes
 
 
-def _placer_ce_qui_tient(
-    regles: ReglesWarmup,
-    jour: JourPlanifie,
-    types: Sequence[TypePublication],
-    tirages: _Tirages,
-    reportees: tuple[PublicationAConsulter, ...],
-    alea: Aleatoire,
-    plancher_min: float,
-) -> _Candidat:
+def _placer_ce_qui_tient(donnees: _Donnees, alea: Aleatoire) -> _Candidat:
     """Rien ne tient, meme en allongeant : on retire des publications jusqu'a ce que ca tienne.
 
     Les retirees sont les dernieres dans l'ordre des types, carrousel et reel
@@ -695,6 +697,7 @@ def _placer_ce_qui_tient(
     sans minute ni session, et n'auront pas lieu : c'est journalise, jamais
     rattrape le lendemain.
     """
+    regles, types, tirages = donnees.regles, donnees.types, donnees.tirages
     assert regles.publication is not None
     retenus = list(range(len(types)))
     retires: list[int] = []
@@ -702,15 +705,7 @@ def _placer_ce_qui_tient(
         retires.append(retenus.pop())
         for tentative in range(regles.publication.placement.tentatives):
             candidat = _construire(
-                regles,
-                jour,
-                types,
-                tirages,
-                reportees,
-                alea.derive(f"reduit:{len(retires)}:{tentative}"),
-                _ALLONGER,
-                retenus,
-                plancher_min,
+                donnees, alea.derive(f"reduit:{len(retires)}:{tentative}"), _ALLONGER, retenus
             )
             if candidat is not None:
                 candidat.non_placees = _non_placees(types, tirages, retires)

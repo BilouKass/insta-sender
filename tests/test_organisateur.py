@@ -35,11 +35,9 @@ from insta_sender.orchestration.organisateur import (
 from insta_sender.persistance.affectations import Affectation
 from insta_sender.persistance.depot import DepotFichiers
 from insta_sender.persistance.journees import (
-    EN_COURS,
-    FAITE,
-    MANQUEE,
     RegistreJournees,
     SessionDuJour,
+    StatutSession,
 )
 from insta_sender.scenario.chargeur import charger_regles
 from insta_sender.scenario.restriction import charger_regles_restreintes
@@ -97,7 +95,7 @@ def test_une_journee_d_un_compte_se_joue_entiere(
 
     journal = journees.charger("solo", JOUR)
     assert journal is not None and journal.close
-    assert all(s.statut == FAITE for s in journal.sessions)
+    assert all(s.statut == StatutSession.FAITE for s in journal.sessions)
     assert bilan.faites == [f"solo:{s.index}" for s in journal.sessions]
     assert bilan.manquees == {}
     # Chaque session commence a son heure, pas avant.
@@ -151,7 +149,7 @@ def test_lance_tard_les_sessions_passees_sont_manquees(
     journal = journees.charger("tard", JOUR)
     assert journal is not None and journal.close
     assert bilan.faites == []
-    assert all(s.statut == MANQUEE for s in journal.sessions)
+    assert all(s.statut == StatutSession.MANQUEE for s in journal.sessions)
     assert set(bilan.manquees.values()) == {HEURE_PASSEE}
 
 
@@ -167,7 +165,7 @@ def test_un_arret_en_pleine_session_se_reprend_au_lancement_suivant(
         def seance(self, ouverte: JourneeOuverte, session: SessionDuJour) -> Iterator[None]:
             self.seances += 1
             if self.seances == 2:
-                ouverte.journal.marquer(session.index, EN_COURS)
+                ouverte.journal.marquer(session.index, StatutSession.EN_COURS)
                 journees.enregistrer(ouverte.journal)
                 raise KeyboardInterrupt
             with super().seance(ouverte, session) as executant:
@@ -179,14 +177,17 @@ def test_un_arret_en_pleine_session_se_reprend_au_lancement_suivant(
         organiser_jour(regles, depot, journees, coupe, PosteCoupe(horloge), horloge)
     journal = journees.charger("coupe", JOUR)
     assert journal is not None and not journal.close
-    assert [s.statut for s in journal.sessions[:2]] == [FAITE, EN_COURS]
+    assert [s.statut for s in journal.sessions[:2]] == [
+        StatutSession.FAITE,
+        StatutSession.EN_COURS,
+    ]
 
     reprise = HorlogeSimulee(horloge.maintenant())
     bilan = organiser_jour(regles, depot, journees, coupe, PosteSimule(reprise), reprise)
     journal = journees.charger("coupe", JOUR)
     assert journal is not None and journal.close
-    assert journal.sessions[0].statut == FAITE
-    assert journal.sessions[1].statut == MANQUEE
+    assert journal.sessions[0].statut == StatutSession.FAITE
+    assert journal.sessions[1].statut == StatutSession.MANQUEE
     assert "coupe:0" not in bilan.faites
 
 
@@ -279,7 +280,7 @@ def test_a_blanc_la_commande_joue_la_journee_sans_rien_ecrire(tmp_path: Path) ->
     assert sortie["donnees"]["mode"] == "a_blanc"
     assert jour["faites"] >= 1
     assert jour["comptes"]["c1"]["close"] is True
-    assert {s["statut"] for s in jour["comptes"]["c1"]["sessions"]} == {FAITE}
+    assert {s["statut"] for s in jour["comptes"]["c1"]["sessions"]} == {StatutSession.FAITE}
     # Les vraies donnees n'ont pas bouge.
     assert not (tmp_path / "journees").exists()
     assert not (tmp_path / "comptes" / "c1.json").exists()

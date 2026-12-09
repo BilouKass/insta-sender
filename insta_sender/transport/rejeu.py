@@ -239,6 +239,10 @@ class PlateformeRejeu:
         except KeyError:
             raise AppareilInconnu(f"aucun appareil {identifiant!r}") from None
 
+    def suivi_instagram(self) -> None:
+        """Le rejeu ne suit aucun compte Instagram."""
+        return
+
     def fermer(self) -> None:
         """Rien a rendre : le rejeu ne tient aucune connexion."""
 

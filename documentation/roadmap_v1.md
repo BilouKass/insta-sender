@@ -137,11 +137,16 @@ fixe, joue exactement la même chose qu'avant (`uv run python outils/essai_reel.
     sont dans la table de `PleinEcran` ; le retour depuis un profil a deux entrées,
     `("revenir_en_arriere", FIL)` et `None` ; l'enregistrement est coupé en fil, plein écran et
     Reels. Plus aucune surface ne teste la surface courante. Rejeu identique.
-- [ ] **R3. Les stats ALI en capacité** · C · 0,5 j
+- [x] **R3. Les stats ALI en capacité** · C · 0,5 j
   - `interface/appareils.py` importe encore `PlateformeAli` pour le suivi Instagram. Même
     traitement que `consommation_agence` : une méthode du contrat `Plateforme`, implémentée par ALI
     et par le rejeu.
   - Fini quand `interface` n'importe plus rien de `transport.aliremote` hors de la fabrique.
+  - **Fait le 2026-12-09** : `Plateforme.suivi_instagram()` rend un `SuiviComptes` (contrat
+    dans `transport/suivi.py`) ; ALI l'implémente, le rejeu rend `None`. Les stats restent lues
+    chez ALI quelle que soit `INSTA_PLATEFORME` (ce sont les chiffres de l'agence) : l'interface
+    ouvre `aliremote` par la fabrique au lieu d'importer l'adaptateur. Le test d'architecture
+    n'exempte plus l'interface : hors du transport, on n'importe que ses contrats.
 - [ ] **R4. Test de budget** dans `tests/test_architecture.py` · C · 0,5 j
   - Plafonds : lignes par classe, paramètres de constructeur, imports internes par module. Les
     dépassements actuels sont listés en dérogations datées, comme `EXCEPTIONS_DEPENDANCES`.

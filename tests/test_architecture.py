@@ -109,6 +109,7 @@ CONTRATS_TRANSPORT = {
     "insta_sender.transport.erreurs",
     "insta_sender.transport.appareil",
     "insta_sender.transport.fabrique",
+    "insta_sender.transport.suivi",
 }
 # Les paquets qui ne doivent jamais savoir sur quelle plateforme ils tournent.
 COUCHES_NEUTRES = (
@@ -249,13 +250,14 @@ def test_seuls_les_adaptateurs_de_plateforme_parlent_au_reseau() -> None:
 def test_hors_du_transport_on_n_importe_que_ses_contrats() -> None:
     """Le metier ne connait ni le rejeu, ni les profils, ni un adaptateur.
 
-    Seule l'interface, racine de composition, peut choisir une implementation ;
-    les autres, simulation comprise, recoivent un `Appareil` deja construit.
+    L'interface, racine de composition, choisit une implementation par son nom, par la
+    fabrique (`transport.fabrique`), sans l'importer (2026-12-09) ; les autres,
+    simulation comprise, recoivent un `Appareil` deja construit.
     """
     fautes: list[str] = []
     for fichier in _fichiers_python():
         relatif = _chemin_relatif(fichier)
-        if relatif.split("/")[0] in {"transport", "interface"}:
+        if relatif.split("/")[0] == "transport":
             continue
         arbre = ast.parse(fichier.read_text(encoding="utf-8"))
         for ligne, module in _imports(arbre):

@@ -24,7 +24,7 @@ qui relève de l'administration de l'agence reste chez ALI.
 | `insta_sender/transport/aliremote/traduction.py` | Fonctions pures : nos primitives vers le corps de `POST /actions`, la réponse vers un `Accuse`. |
 | `insta_sender/transport/aliremote/flux.py` | `FluxAli` : le WebSocket d'images `GET /devices/{id}/stream`. |
 | `insta_sender/transport/aliremote/live.py` | `CanalLiveAli` : la session live et son WebSocket de contrôle. |
-| `insta_sender/transport/aliremote/instagram.py` | `SuiviInstagram` : les stats des comptes que le suivi Instagram d'ALI lit chaque jour (2026-11-30). |
+| `insta_sender/transport/aliremote/instagram.py` | `SuiviInstagram` : les stats des comptes que le suivi Instagram d'ALI lit chaque jour (2026-11-30). Il satisfait le contrat `SuiviComptes` (`transport/suivi.py`, 2026-12-09), rendu par `Plateforme.suivi_instagram()`. |
 | `insta_sender/transport/profils.py` | `CAPACITES_ALIREMOTE` et `MODELE_COUT_ALIREMOTE` : ce que sait faire un iPhone ALI et ce qu'il coûte. |
 | `insta_sender/transport/erreurs.py` | Les erreurs du projet, à code stable, vers lesquelles les codes ALI sont traduits. |
 | `insta_sender/interface/appareils.py` | `plateforme_depuis(parametres)` : la racine de composition qui lit `.env` et ouvre la plateforme. |

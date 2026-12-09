@@ -31,7 +31,7 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager, suppress
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 from insta_sender.configuration.journalisation import journal
 from insta_sender.configuration.parametres import Parametres
@@ -48,10 +48,7 @@ from insta_sender.transport.modeles import (
     MediaSurAppareil,
     Primitive,
 )
-
-if TYPE_CHECKING:
-    from insta_sender.transport.aliremote import PlateformeAli
-    from insta_sender.transport.aliremote.instagram import SuiviInstagram
+from insta_sender.transport.suivi import SuiviComptes
 
 _journal = journal("interface.appareils")
 
@@ -169,20 +166,27 @@ def decrire_depot(media: MediaEnvoye) -> dict[str, Any]:
     return {"reference": media.reference, "fichier": media.nom_fichier, "octets": media.octets}
 
 
-def _suivi_instagram(contexte: Contexte) -> tuple[PlateformeAli, SuiviInstagram]:
-    """Le suivi Instagram d'ALI, quelle que soit `INSTA_PLATEFORME` : ce sont les chiffres
-    de l'agence, pas un telephone. Il faut la cle ALI."""
-    from insta_sender.transport import aliremote
-
+def _ouvrir_ali(contexte: Contexte) -> Plateforme:
+    """ALI Remote, quelle que soit `INSTA_PLATEFORME` : ses chiffres sont ceux de l'agence,
+    pas d'un telephone. Il faut la cle ALI."""
     cle = contexte.parametres.aliremote_cle
     if cle is None:
         raise ErreurOperation(
             "argument", "les stats viennent d'ALI Remote : il faut ALIREMOTE_APIKEY dans .env"
         )
-    plateforme = aliremote.depuis_options(
-        cle=cle.get_secret_value(), url=contexte.parametres.aliremote_url
+    return ouvrir_plateforme(
+        "aliremote", cle=cle.get_secret_value(), url=contexte.parametres.aliremote_url
     )
-    return plateforme, plateforme.suivi_instagram()
+
+
+def _suivi_instagram(contexte: Contexte) -> tuple[Plateforme, SuiviComptes]:
+    """La plateforme ALI ouverte et son suivi Instagram ; a fermer par l'appelant."""
+    plateforme = _ouvrir_ali(contexte)
+    suivi = plateforme.suivi_instagram()
+    if suivi is None:
+        plateforme.fermer()
+        raise ErreurOperation("argument", f"{plateforme.nom} ne suit aucun compte Instagram")
+    return plateforme, suivi
 
 
 def stats_comptes(contexte: Contexte, fenetre: str = "7d") -> list[dict[str, Any]]:

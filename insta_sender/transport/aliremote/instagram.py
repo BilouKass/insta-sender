@@ -15,86 +15,15 @@ changent la configuration de l'agence, et se font dans le tableau de bord d'ALI.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from typing import Any
 
 from insta_sender.transport.aliremote.client import ClientAli, reponse_lisible
+from insta_sender.transport.suivi import CompteSuivi, PublicationSuivie
 
 FENETRES = ("24h", "7d", "30d", "90d", "all")
 """Jusqu'ou les variations comptent : abonnes gagnes, nouvelles vues, nouveaux posts."""
 TRIS = ("newest", "views", "new_views", "engagement")
 LIMITE_MAX = 200
-
-
-@dataclass(frozen=True)
-class CompteSuivi:
-    """Un compte Instagram suivi par ALI, sur un de nos telephones."""
-
-    identifiant: str
-    pseudo: str
-    statut: str
-    """`pending` avant la premiere lecture, `active`, ou `unavailable`."""
-    suivi: bool
-    abonnes: int
-    variation_abonnes: int
-    """Abonnes gagnes dans la fenetre, negatif pour perdus."""
-    publications: int
-    vues: int
-    nouvelles_vues: int
-    appareil: str | None
-    """Le `public_id` du telephone ou le compte est connecte."""
-    lu_le: str | None
-    """La derniere lecture par ALI (ISO 8601)."""
-
-    def vers_dict(self) -> dict[str, Any]:
-        """Pour la ligne de commande et l'API."""
-        return {
-            "identifiant": self.identifiant,
-            "pseudo": self.pseudo,
-            "statut": self.statut,
-            "suivi": self.suivi,
-            "abonnes": self.abonnes,
-            "variation_abonnes": self.variation_abonnes,
-            "publications": self.publications,
-            "vues": self.vues,
-            "nouvelles_vues": self.nouvelles_vues,
-            "appareil": self.appareil,
-            "lu_le": self.lu_le,
-        }
-
-
-@dataclass(frozen=True)
-class PublicationSuivie:
-    """Un post ou un reel d'un compte suivi, et ses chiffres."""
-
-    identifiant: str
-    code: str
-    genre: str
-    """`post` ou `reel`."""
-    url: str
-    pseudo: str
-    legende: str | None
-    publiee_le: str | None
-    vues: int | None
-    likes: int | None
-    commentaires: int | None
-    nouvelles_vues: int
-
-    def vers_dict(self) -> dict[str, Any]:
-        """Pour la ligne de commande et l'API."""
-        return {
-            "identifiant": self.identifiant,
-            "code": self.code,
-            "genre": self.genre,
-            "url": self.url,
-            "pseudo": self.pseudo,
-            "legende": self.legende,
-            "publiee_le": self.publiee_le,
-            "vues": self.vues,
-            "likes": self.likes,
-            "commentaires": self.commentaires,
-            "nouvelles_vues": self.nouvelles_vues,
-        }
 
 
 def _entier(valeur: Any) -> int | None:

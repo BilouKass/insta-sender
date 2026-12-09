@@ -147,3 +147,11 @@ def test_sans_cle_ali_pas_de_stats() -> None:
     with pytest.raises(ErreurOperation) as erreur:
         appareils.stats_comptes(contexte)
     assert erreur.value.code == "argument"
+
+
+def test_le_suivi_est_une_capacite_du_contrat() -> None:
+    """ALI suit les comptes ; le rejeu, non : l'interface le lit par le contrat."""
+    from insta_sender.transport.fabrique import ouvrir_plateforme
+
+    assert ouvrir_plateforme("rejeu").suivi_instagram() is None
+    assert depuis_options(cle=CLE).suivi_instagram() is not None

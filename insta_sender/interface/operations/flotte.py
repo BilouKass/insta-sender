@@ -34,7 +34,9 @@ from insta_sender.persistance.journees import (
     JournalJournee,
     RegistreJournees,
 )
+from insta_sender.transport.consommation import ConsommationAgence
 from insta_sender.transport.erreurs import ErreurPlateforme
+from insta_sender.transport.fabrique import ouvrir_plateforme
 
 ECHECS_ALERTE = 5
 """Au-dela de tant de captures d'echecs gardees dans la journee d'un compte : alerte."""
@@ -150,6 +152,27 @@ def _echecs(dossier_donnees: Path, affectation: Affectation, jour: date) -> int:
     return sum(1 for f in dossier.glob("*.jpg") if not f.name.endswith("_avant.jpg"))
 
 
+def _noter_agence(
+    agence: ConsommationAgence | None,
+    plateforme: str,
+    rapport: dict[str, Any],
+    alertes: list[str],
+) -> None:
+    """Les credits de toute l'agence, et l'alerte si le forfait inclus est depasse."""
+    if agence is None:
+        rapport["erreurs"].append(f"credits de l'agence : {plateforme} ne les donne pas")
+        return
+    rapport["agence"] = {
+        "credits_du_jour": round(agence.utilises),
+        "forfait_inclus": round(agence.inclus),
+        "remise_a_zero": agence.remise_a_zero,
+    }
+    if agence.utilises > agence.inclus:
+        alertes.append(
+            f"agence : {agence.utilises:.0f} credits, au-dela du forfait de {agence.inclus:.0f}"
+        )
+
+
 def _depuis_ali(
     contexte: Contexte,
     affectations: list[Affectation],
@@ -157,12 +180,10 @@ def _depuis_ali(
     alertes: list[str],
 ) -> None:
     """Credits du jour et suivi Instagram ; une panne est notee, jamais levee."""
-    from insta_sender.transport import aliremote
-
     cle = contexte.parametres.aliremote_cle
     assert cle is not None
-    plateforme = aliremote.depuis_options(
-        cle=cle.get_secret_value(), url=contexte.parametres.aliremote_url
+    plateforme = ouvrir_plateforme(
+        "aliremote", cle=cle.get_secret_value(), url=contexte.parametres.aliremote_url
     )
     try:
         telephones = sorted({a.telephone for a in affectations})
@@ -175,20 +196,16 @@ def _depuis_ali(
                 rapport["erreurs"].append(f"credits de {telephone} : {erreur}")
         try:
             agence = plateforme.appareil(telephones[0]).consommation_agence()
-            rapport["agence"] = {
-                "credits_du_jour": round(agence.utilises),
-                "forfait_inclus": round(agence.inclus),
-                "remise_a_zero": agence.remise_a_zero,
-            }
-            if agence.utilises > agence.inclus:
-                alertes.append(
-                    f"agence : {agence.utilises:.0f} credits, au-dela du forfait"
-                    f" de {agence.inclus:.0f}"
-                )
         except ErreurPlateforme as erreur:
             rapport["erreurs"].append(f"credits de l'agence : {erreur}")
+        else:
+            _noter_agence(agence, plateforme.nom, rapport, alertes)
+        suivi_instagram = plateforme.suivi_instagram()
+        if suivi_instagram is None:
+            rapport["erreurs"].append(f"suivi Instagram : {plateforme.nom} n'en a pas")
+            return
         try:
-            suivis = {c.pseudo: c for c in plateforme.suivi_instagram().comptes("24h")}
+            suivis = {c.pseudo: c for c in suivi_instagram.comptes("24h")}
         except ErreurPlateforme as erreur:
             rapport["erreurs"].append(f"suivi Instagram : {erreur}")
             return

@@ -29,6 +29,7 @@ from insta_sender.transport.modeles import (
     MediaSurAppareil,
     Primitive,
 )
+from insta_sender.transport.suivi import SuiviComptes
 
 
 class SourceTrames(Protocol):
@@ -163,6 +164,10 @@ class Plateforme(Protocol):
 
     def appareil(self, identifiant: str) -> Appareil:
         """L'appareil designe ; leve une `ErreurPlateforme` s'il est inconnu."""
+        ...
+
+    def suivi_instagram(self) -> SuiviComptes | None:
+        """Le suivi des comptes Instagram par la plateforme ; None si elle n'en a pas."""
         ...
 
     def fermer(self) -> None:

@@ -142,8 +142,8 @@ fixe, joue exactement la même chose qu'avant (`uv run python outils/essai_reel.
   - `MoteurSession` (`session/moteur.py`, ~590 lignes, 20 méthodes) mêle l'interprétation de
     l'arbre de comportement et l'ordonnancement de ce qui s'intercale entre deux activités
     (publications, consultations, actions uniques). Extraire ce second rôle dans son module.
-    **En cours le 2026-12-09** dans le dossier de travail, pas encore commité :
-    `session/intercalaires.py`, `session/quotas.py`, `session/fil.py`.
+    **Fait le 2026-12-09** (`900baa5`) : `session/intercalaires.py`, `session/quotas.py`,
+    `session/fil.py`. Le reste de R5 est à faire.
   - Statuts de session de `persistance/journees.py` (`PREVUE`, `EN_COURS`, `FAITE`, `MANQUEE`) en
     `StrEnum`, aux mêmes valeurs, pour ne rien changer aux journaux écrits.
   - Objets paramètres pour `placer_publications` et `affecter_compte` (9 paramètres), et pour les

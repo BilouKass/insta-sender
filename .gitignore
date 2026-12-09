@@ -11,3 +11,6 @@ __pycache__/
 donnees/
 # captures d'ecran des telephones reels, corpus de C2 : contenu Instagram, hors depot
 captures/
+
+# graphify : le graphe de connaissance du code, local (2026-12-05)
+graphify-out/

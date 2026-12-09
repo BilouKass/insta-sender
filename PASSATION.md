@@ -16,6 +16,10 @@ et signalé ci-dessous par « 2026-11-30 ».
 commitée (`660e4fb`), l'étape de composition est faite ensuite. Ce qui a été fait, ce qui a
 changé de place et ce qui reste sont en section 7.7.
 
+**Mise à jour du 2026-12-09.** Ce qu'il reste à faire jusqu'à la V1 tient désormais dans une seule
+liste, la ligne directrice : `documentation/roadmap_v1.md` (phases, tâches détaillées, critères de fin,
+décisions qui débloquent). La section 7 ci-dessous garde le détail de ce qui a été fait.
+
 Les documents de fond restent la source de vérité ; cette passation les résume et y renvoie :
 `README.md`, `documentation/roadmap_technique.md`, `documentation/decisions.md`,
 `documentation/conception/*`, `documentation/exploitation/mode_distant.md`.
@@ -419,6 +423,9 @@ statistiques et choix du contenu.
 ---
 
 ## 7. Ce qu'il reste à faire, en détail
+
+La liste à jour et ordonnée est `documentation/roadmap_v1.md` ; cette section garde l'historique et
+le détail technique de chaque chantier.
 
 ### 7.1 Valider en réel les corrections du 16 au 20 novembre (bloqué : attend le VPS)
 

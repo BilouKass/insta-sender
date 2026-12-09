@@ -1,5 +1,9 @@
 # insta-sender : état d'avancement et reste à faire jusqu'à la V1
 
+> **Archive.** Depuis le 2026-12-09, la liste à suivre est `documentation/roadmap_v1.md`, qui
+> reprend ces tâches avec leurs identifiants. Ce document reste la photographie du 2026-11-30 au
+> 2026-12-02.
+
 Écrit le 2026-11-30 au soir, sur `main` au commit `df89b7c` ; mis à jour le 2026-12-01 (A1,
 B1, B5, D5, D8) et le 2026-12-02 (D6 tranchée, T1). Sources : le code, `PASSATION.md`,
 `documentation/roadmap.md`, `documentation/roadmap_technique.md`, `documentation/decisions.md`,

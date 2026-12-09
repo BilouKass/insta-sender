@@ -606,6 +606,7 @@ numérotées, se choisit par `INSTA_DEPOT=sqlite`.
 | Fichier | Contenu |
 |---|---|
 | `documentation/decisions.md` | ce qui est tranché, ce qui reste ouvert |
+| `documentation/roadmap_v1.md` | **la ligne directrice jusqu'à la V1** : décisions qui débloquent, phases, tâches détaillées, critères de fin |
 | `documentation/roadmap.md` | V0 à V7, jalons visibles, chemin critique |
 | `documentation/roadmap_technique.md` | la vue de l'ingénieur : état réel du code, chantiers, dépendances, tests d'acceptation, risques |
 | `documentation/conception/architecture.md` | couches, modèle de données, cycle d'une session, coûts |

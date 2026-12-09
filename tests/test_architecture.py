@@ -498,3 +498,100 @@ def test_except_exception_seulement_aux_frontieres() -> None:
     perimees = sorted(set(FRONTIERES_EXCEPTION) - trouves)
     assert not fautes, "Exception attrapee hors d'une frontiere listee :\n" + "\n".join(fautes)
     assert not perimees, "Derogations qui n'ont plus lieu d'etre :\n" + "\n".join(perimees)
+
+
+# ---------------------------------------------------------------------------
+# Le budget de taille (2026-12-09, roadmap V1 R4) : une classe, un constructeur ou un
+# module qui grossit sans bruit finit en objet a tout faire. Les depassements d'aujourd'hui
+# sont des derogations datees, plafonnees a leur valeur du jour : un cliquet. Grossir au-dela
+# fait echouer la suite ; une derogation devenue inutile aussi, pour qu'on la retire.
+# ---------------------------------------------------------------------------
+
+LIGNES_PAR_CLASSE_MAX = 300
+PARAMETRES_DE_CONSTRUCTEUR_MAX = 8
+IMPORTS_INTERNES_MAX = 15
+
+DEROGATIONS_LIGNES: dict[str, tuple[int, str]] = {
+    "action/reel/surfaces/publication.py:Publication": (
+        569,
+        "2026-12-09 : story, post et carrousel ; a couper par genre",
+    ),
+    "session/moteur.py:MoteurSession": (464, "2026-12-09 : apres le decoupage de 900baa5"),
+    "interface/appareils.py:RegistreAppareils": (340, "2026-12-09 : flux, sessions, medias"),
+    "transport/aliremote/appareil.py:AppareilAli": (339, "2026-12-09 : tout le contrat ALI"),
+    "action/reel/navigation.py:Navigation": (303, "2026-12-09 : pile, onglets, retours"),
+}
+DEROGATIONS_CONSTRUCTEUR: dict[str, tuple[int, str]] = {
+    "transport/aliremote/flux.py:FluxAli": (10, "2026-12-09 : objet parametre a faire (R5)"),
+    "transport/aliremote/appareil.py:AppareilAli": (
+        9,
+        "2026-12-09 : objet parametre a faire (R5)",
+    ),
+}
+DEROGATIONS_IMPORTS: dict[str, tuple[int, str]] = {
+    "action/reel/executant.py": (22, "2026-12-09 : la facade compose toutes les surfaces"),
+    "session/parcours.py": (19, "2026-12-09 : la journee assemble placement, moteur, contenu"),
+    "interface/operations/organisation.py": (17, "2026-12-09 : racine de composition"),
+}
+
+
+def _mesures() -> tuple[dict[str, int], dict[str, int], dict[str, int]]:
+    """Lignes par classe, parametres de constructeur, modules internes importes."""
+    lignes: dict[str, int] = {}
+    parametres: dict[str, int] = {}
+    imports: dict[str, int] = {}
+    for fichier in _fichiers_python():
+        relatif = _chemin_relatif(fichier)
+        arbre = ast.parse(fichier.read_text(encoding="utf-8"), filename=str(fichier))
+        imports[relatif] = len(
+            {module for _, module in _imports(arbre) if module.startswith("insta_sender")}
+        )
+        for classe in (n for n in ast.walk(arbre) if isinstance(n, ast.ClassDef)):
+            nom = f"{relatif}:{classe.name}"
+            assert classe.end_lineno is not None
+            lignes[nom] = classe.end_lineno - classe.lineno + 1
+            init = next(
+                (
+                    m
+                    for m in classe.body
+                    if isinstance(m, ast.FunctionDef) and m.name == "__init__"
+                ),
+                None,
+            )
+            if init is not None:
+                parametres[nom] = len(init.args.args) + len(init.args.kwonlyargs) - 1
+    return lignes, parametres, imports
+
+
+def _hors_budget(
+    mesures: dict[str, int], plafond: int, derogations: dict[str, tuple[int, str]], quoi: str
+) -> list[str]:
+    fautes = []
+    for nom, valeur in sorted(mesures.items()):
+        if nom in derogations:
+            plafond_deroge = derogations[nom][0]
+            if valeur > plafond_deroge:
+                fautes.append(
+                    f"{nom} : {valeur} {quoi}, au-dela de sa derogation ({plafond_deroge})"
+                )
+            elif valeur <= plafond:
+                fautes.append(f"{nom} : {valeur} {quoi}, la derogation n'a plus lieu d'etre")
+        elif valeur > plafond:
+            fautes.append(f"{nom} : {valeur} {quoi}, au-dela de {plafond}")
+    fautes += [
+        f"{nom} : derogation sur un nom disparu" for nom in set(derogations) - set(mesures)
+    ]
+    return fautes
+
+
+def test_le_budget_de_taille_est_tenu() -> None:
+    """Classes, constructeurs et modules restent sous leur plafond, ou sous leur derogation."""
+    lignes, parametres, imports = _mesures()
+    fautes = (
+        _hors_budget(lignes, LIGNES_PAR_CLASSE_MAX, DEROGATIONS_LIGNES, "lignes")
+        + _hors_budget(
+            parametres, PARAMETRES_DE_CONSTRUCTEUR_MAX, DEROGATIONS_CONSTRUCTEUR, "parametres"
+        )
+        + _hors_budget(imports, IMPORTS_INTERNES_MAX, DEROGATIONS_IMPORTS, "imports internes")
+    )
+    assert not fautes, "Budget de taille depasse :\n" + "\n".join(fautes)

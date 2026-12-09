@@ -147,10 +147,14 @@ fixe, joue exactement la même chose qu'avant (`uv run python outils/essai_reel.
     chez ALI quelle que soit `INSTA_PLATEFORME` (ce sont les chiffres de l'agence) : l'interface
     ouvre `aliremote` par la fabrique au lieu d'importer l'adaptateur. Le test d'architecture
     n'exempte plus l'interface : hors du transport, on n'importe que ses contrats.
-- [ ] **R4. Test de budget** dans `tests/test_architecture.py` · C · 0,5 j
+- [x] **R4. Test de budget** dans `tests/test_architecture.py` · C · 0,5 j
   - Plafonds : lignes par classe, paramètres de constructeur, imports internes par module. Les
     dépassements actuels sont listés en dérogations datées, comme `EXCEPTIONS_DEPENDANCES`.
   - Fini quand un nouveau dépassement fait échouer la suite.
+  - **Fait le 2026-12-09** : `test_le_budget_de_taille_est_tenu`, plafonds de 300 lignes par
+    classe, 8 paramètres de constructeur, 15 modules internes importés. Dix dépassements
+    d'aujourd'hui en dérogations datées, plafonnées à leur valeur du jour (cliquet) : grossir
+    au-delà fait échouer la suite, une dérogation devenue inutile aussi.
 - [ ] **R5. Défauts relevés au graphe du 2026-12-06** · C · 2,5 j
   - `MoteurSession` (`session/moteur.py`, ~590 lignes, 20 méthodes) mêle l'interprétation de
     l'arbre de comportement et l'ordonnancement de ce qui s'intercale entre deux activités

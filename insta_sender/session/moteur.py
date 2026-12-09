@@ -24,19 +24,13 @@ probabilites decalees sur l'echelle logit, poids de branches et d'activites
 multiplies par les sensibilites declarees, table de vitesse inclinee. Elle ne
 touche ni aux capacites, ni aux quotas, ni aux interdictions.
 
-Les publications du jour, et la visite du profil qui consulte leurs stats,
-arrivent deja placees, voir `placement_publications`. Le moteur les emet a la
-premiere fin d'activite qui suit leur echeance : leur minute visee, et au moins
-leur temps de consommation exige depuis le debut de la session ou l'element
-precedent. Jamais en premiere action, jamais deux de suite. Une activite en
-cours s'arrete a l'echeance, comme elle s'arrete a la fin de la session.
-
-Publier passe avant la duree de la session. Si une activite a deborde, et qu'un
-element attendu n'est pas encore parti a la fin prevue, la session continue
-jusqu'a lui, puis garantit la consommation qui doit le suivre. Ces minutes en
-plus sont visibles dans le journal et comptees par l'estimation du cout. Seul
-le garde-fou `max_activites` peut laisser un element en plan : il est alors
-journalise `prevue mais non emise`, jamais perdu en silence.
+Entre deux activites, il laisse passer ce qui s'intercale : publications,
+consultation des stats, actions uniques (`session.intercalaires`). Publier passe
+avant la duree de la session : un element en retard la prolonge. Seul le garde-fou
+`max_activites` peut laisser un element en plan : il est alors journalise `prevue
+mais non emise`, jamais perdu en silence. L'heure, l'activite en cours et le journal
+sont dans le fil de la session (`session.fil`), les quotas dans `session.quotas`
+(decoupage du 2026-12-09).
 
 Pour derouler un compte sur plusieurs jours, passer par `simuler_compte`, dans
 `insta_sender.session.parcours`.
@@ -44,44 +38,41 @@ Pour derouler un compte sur plusieurs jours, passer par `simuler_compte`, dans
 
 from __future__ import annotations
 
-import math
 from collections.abc import Collection, Sequence
-from dataclasses import dataclass, field
-from enum import StrEnum
+from dataclasses import dataclass
 from typing import Any
 
 from insta_sender.action.executant import (
     DemandeAction,
     Executant,
-    IssueAction,
     SessionInterrompue,
 )
 from insta_sender.comportement.aleatoire import Aleatoire
-from insta_sender.comportement.contraintes import tirer_sous_contrainte
-from insta_sender.compte.etat import HistoriqueQuotas
-from insta_sender.configuration.journalisation import journal
 from insta_sender.perception.perception import Perception
-from insta_sender.scenario.actions_uniques import ActionUniquePrevue
 from insta_sender.scenario.modeles import ModeleBase, Reference, decaler_logit, expression
 from insta_sender.scenario.niches import RechercheNiche, TermeTire, TypeTerme, tirer_terme
 from insta_sender.scenario.personnalite import AjustementsJour
 from insta_sender.scenario.placement_publications import (
-    ConsultationPrevue,
-    ElementPlace,
-    PublicationAConsulter,
     PublicationPrevue,
 )
-from insta_sender.scenario.plan_journee import SessionPlanifiee, contrainte_scalaire
+from insta_sender.scenario.plan_journee import SessionPlanifiee
 from insta_sender.scenario.programme import JourEffectif
 from insta_sender.scenario.schema import (
     Activite,
     Noeud,
     ReglesWarmup,
-    resoudre_loi,
     resoudre_modele,
 )
-
-_journal = journal("simulation.moteur")
+from insta_sender.session.fil import (
+    ISSUE_DE,
+    ConsultationEmise,
+    ElementSession,
+    Evenement,
+    FilSession,
+    Issue,
+)
+from insta_sender.session.intercalaires import Intercalaires
+from insta_sender.session.quotas import CompteurQuotas
 
 # Duree d'une action sans duree declaree : un appui, un retour en arriere.
 _DUREE_ACTION_MIN_S = 0.7
@@ -99,90 +90,6 @@ _ETAT_PAR_CONTENU: dict[str, bool] = {
     "stories_a_la_une_vues": False,
     "posts_recents_vus": False,
 }
-
-
-class Issue(StrEnum):
-    """Pourquoi une action a eu lieu, ou n'a pas eu lieu."""
-
-    FAITE = "faite"
-    SANS_CAPACITE = "capacite non debloquee"
-    GARDE_FAUSSE = "garde fausse"
-    QUOTA_SATURE = "quota sature"
-    DELAI_NON_ECOULE = "delai non ecoule"
-    TIRAGE_DEFAVORABLE = "tirage defavorable"
-    SANS_SOURCE = "aucune source disponible"
-    NON_EMISE = "prevue mais non emise"
-    RIEN_A_CONSULTER = "rien a consulter"
-    ECHOUEE = "echouee"
-    """L'executant a tente l'action, elle n'a pas eu lieu : ni quota ni effet."""
-    INCERTAINE = "effet incertain"
-    """Partie sans preuve d'effet : comptee comme faite pour les quotas et les effets."""
-    INTERROMPUE = "session interrompue"
-    """L'executant a arrete la session ; ce qui restait est journalise non emis."""
-    ACTIVITE_COUPEE = "activite coupee"
-    """Une action de l'entree a echoue : on n'est pas sur l'ecran de l'activite, son
-    corps et sa sortie ne sont pas joues. Le detail nomme l'action echouee."""
-
-
-ISSUES_ENVOYEES = frozenset({Issue.FAITE, Issue.ECHOUEE, Issue.INCERTAINE})
-"""Les issues d'une action envoyee au telephone : elle prend du temps et se paie."""
-
-_ISSUE_DE: dict[IssueAction, Issue] = {
-    IssueAction.FAITE: Issue.FAITE,
-    IssueAction.ECHOUEE: Issue.ECHOUEE,
-    IssueAction.INCERTAINE: Issue.INCERTAINE,
-}
-
-
-ACTIVITE_PUBLICATION = "publication"
-"""Nom d'activite porte par les evenements de publication dans le journal."""
-
-ACTIVITE_STATS = "stats"
-"""Nom d'activite porte par la visite du profil qui consulte les stats."""
-
-ACTIVITE_ACTION_UNIQUE = "action_unique"
-"""Nom d'activite porte par une action unique du programme : pseudo, bio..."""
-
-ElementSession = ElementPlace | ActionUniquePrevue
-"""Ce qui s'intercale entre deux activites : publication, consultation, action unique."""
-
-LIBELLE_CONSULTATION = "consulter_stats"
-
-_ACTIVITES_INTERCALEES = frozenset(
-    {ACTIVITE_PUBLICATION, ACTIVITE_STATS, ACTIVITE_ACTION_UNIQUE}
-)
-"""Ce qui n'est pas de la consommation : rien de tout cela ne compte comme tel."""
-
-
-def libelle_publication(prevue: PublicationPrevue) -> str:
-    """Libelle d'une publication dans le journal, par exemple `publier_post`."""
-    return f"publier_{prevue.type.value}"
-
-
-@dataclass(frozen=True)
-class ConsultationEmise:
-    """Une visite du profil faite, et ce qu'elle a vraiment consulte."""
-
-    prevue: ConsultationPrevue
-    rangs_du_jour: tuple[int, ...]
-    """Publications du jour consultees : celles de la liste qui ont bien ete emises."""
-    reportees: tuple[PublicationAConsulter, ...]
-
-
-@dataclass(frozen=True)
-class Evenement:
-    """Une ligne du journal de session."""
-
-    minute: float
-    profondeur: int
-    activite: str
-    libelle: str
-    issue: Issue
-    duree_s: float = 0.0
-    detail: str = ""
-    temps_consomme: bool = True
-    """Faux quand la valeur tiree decrit le CONTENU et non le comportement,
-    par exemple la longueur d'un reel qui se charge."""
 
 
 @dataclass(frozen=True)
@@ -203,145 +110,6 @@ class ResultatSession:
     """Les actions uniques faites ou d'effet incertain ; une ratee reste due."""
     termes_cherches: tuple[str, ...]
     """Les termes vraiment tapes, pour l'historique de recherche du compte."""
-
-
-@dataclass
-class CompteurQuotas:
-    """Decide si un quota, ou un delai, autorise encore une action.
-
-    La fenetre d'un quota se compte de deux facons, selon l'unite declaree.
-
-    En jours et en semaines, elle compte des JOURS DU PROTOCOLE : "1d" est la
-    journee du compte, "1w" les sept derniers jours, aujourd'hui compris. C'est le
-    sens des consignes du client, "1 a 3 abonnements par jour".
-
-    En heures et en minutes, elle compte du TEMPS : "24h" bloque jusqu'a vingt-quatre
-    heures apres la derniere consommation, meme a cheval sur deux jours. C'est ce
-    qu'il faut pour une note, qui vit exactement 24 heures.
-
-    Le plafond est TIRE et non fixe, parce qu'un plafond toujours identique est un
-    motif reconnaissable. Une fenetre "1d" le tire une fois par journee. Toute autre
-    fenetre le tire une fois par tranche de sa longueur, avec l'aleatoire du compte.
-
-    Sans `historique`, rien ne survit a la journee : suffisant pour un quota
-    quotidien, faux pour les autres. `derouler_journee` le passe toujours, depuis
-    l'etat du compte. `HistoriqueQuotas` vit dans `insta_sender.compte.etat`.
-    """
-
-    regles: ReglesWarmup
-    alea: Aleatoire
-    jour: int = 0
-    historique: HistoriqueQuotas | None = None
-    plafonds: dict[str, int] = field(default_factory=dict)
-    """Plafonds des fenetres d'un jour, tires pour cette journee."""
-    consommes: dict[str, int] = field(default_factory=dict)
-    """Consommations de la journee, pour les bilans. Les decisions lisent la fenetre."""
-    contraintes_relachees: list[str] = field(default_factory=list)
-    """Quotas dont la non-repetition du plafond n'a pas pu etre tenue aujourd'hui."""
-    _memoire: HistoriqueQuotas = field(init=False, repr=False)
-
-    def __post_init__(self) -> None:
-        self._memoire = self.historique or HistoriqueQuotas(self.alea)
-
-    def _instant(self, minute: float) -> float:
-        return self.jour * _MINUTES_PAR_JOUR + minute
-
-    def _tirer_plafond(self, nom: str, alea: Aleatoire) -> int:
-        declaration = self.regles.quotas[nom].maximum
-        if isinstance(declaration, int):
-            return declaration
-        return max(0, resoudre_loi(self.regles, declaration).tirer_entier(alea))
-
-    def _tirer_plafond_journalier(self, nom: str, alea: Aleatoire) -> int:
-        """Le plafond d'un quota a fenetre d'un jour, sous contrainte de non-repetition.
-
-        Le fichier de regles declare la contrainte sur le nom de la distribution que
-        le quota reference, `follows_par_jour` pour `follows_jour`. Les plafonds des
-        jours precedents sont ceux que l'etat du compte a retenus, cle (quota, jour),
-        et les plus anciens sont oublies au-dela de la fenetre d'historique. Sans
-        contrainte declaree, le tirage est celui d'avant, a l'identique.
-        """
-        declaration = self.regles.quotas[nom].maximum
-        contrainte = (
-            contrainte_scalaire(self.regles, declaration.ref.partition(".")[2])
-            if isinstance(declaration, Reference)
-            else None
-        )
-        if isinstance(declaration, int) or contrainte is None:
-            plafond = self._tirer_plafond(nom, alea)
-        else:
-            historique = [
-                float(self._memoire.plafonds[(nom, jour)])
-                for jour in range(self.jour - contrainte.fenetre_jours, self.jour)
-                if (nom, jour) in self._memoire.plafonds
-            ]
-            tirage = tirer_sous_contrainte(
-                resoudre_loi(self.regles, declaration),
-                alea,
-                contrainte,
-                historique,
-                entier=True,
-            )
-            plafond = max(0, int(tirage.valeur))
-            if tirage.contrainte_relachee:
-                self.contraintes_relachees.append(nom)
-        self._memoire.plafonds[(nom, self.jour)] = plafond
-        for cle in [c for c in self._memoire.plafonds if c[0] == nom and c[1] < self.jour - 30]:
-            del self._memoire.plafonds[cle]
-        return plafond
-
-    def plafond(self, nom: str, minute: float = 0.0) -> int:
-        """Plafond du quota pour la fenetre qui contient l'instant donne."""
-        quota = self.regles.quotas[nom]
-        jours = quota.en_jours()
-        if jours == 1:
-            if nom not in self.plafonds:
-                alea = self.alea.derive(f"quota:{nom}")
-                self.plafonds[nom] = self._tirer_plafond_journalier(nom, alea)
-            return self.plafonds[nom]
-        if jours is not None:
-            tranche = self.jour // jours
-        else:
-            tranche = int(self._instant(minute) // quota.duree_minutes())
-        cle = (nom, tranche)
-        if cle not in self._memoire.plafonds:
-            alea = self._memoire.alea.derive(f"quota:{nom}:{tranche}")
-            self._memoire.plafonds[cle] = self._tirer_plafond(nom, alea)
-        return self._memoire.plafonds[cle]
-
-    def consommes_sur_fenetre(self, nom: str, minute: float = 0.0) -> int:
-        """Consommations comptees sur la fenetre glissante qui se termine a cet instant."""
-        quota = self.regles.quotas[nom]
-        instants = self._memoire.horodatages.get(nom, [])
-        jours = quota.en_jours()
-        if jours is not None:
-            premier = self.jour - jours
-            return sum(1 for t in instants if premier < t // _MINUTES_PAR_JOUR <= self.jour)
-        fin = self._instant(minute)
-        return sum(1 for t in instants if fin - quota.duree_minutes() < t <= fin)
-
-    def restant(self, nom: str, minute: float = 0.0) -> int:
-        """Nombre d'actions encore autorisees sur la fenetre."""
-        if nom not in self.regles.quotas:
-            return 0
-        return max(0, self.plafond(nom, minute) - self.consommes_sur_fenetre(nom, minute))
-
-    def sature(self, nom: str, minute: float = 0.0) -> bool:
-        """Vrai si le quota est atteint."""
-        return self.restant(nom, minute) <= 0
-
-    def consommer(self, nom: str, minute: float = 0.0) -> None:
-        """Enregistre une consommation a l'instant donne."""
-        self.consommes[nom] = self.consommes.get(nom, 0) + 1
-        self._memoire.horodatages.setdefault(nom, []).append(self._instant(minute))
-
-    def delai_ecoule(self, action: str, minute: float = 0.0) -> bool:
-        """Vrai si l'action peut se reproduire a cet instant."""
-        return self._instant(minute) >= self._memoire.reprises.get(action, -math.inf)
-
-    def imposer_delai(self, action: str, minute: float, delai_min: float) -> None:
-        """Bloque l'action pendant `delai_min` minutes a partir de cet instant."""
-        self._memoire.reprises[action] = self._instant(minute) + delai_min
 
 
 class MoteurSession:
@@ -381,18 +149,8 @@ class MoteurSession:
             "precedent_temps_visionnage_s": 0.0,
         }
         self.memoire_vitesse: dict[str, str] = {}
-        self._evenements: list[Evenement] = []
-        self._minute = 0.0
-        self._fin = 0.0
-        self._activite = ""
-        self._en_attente: list[ElementSession] = []
-        self._a_consomme = False
-        self._fin_dernier_element = 0.0
-        self._apres_dernier_element = 0.0
-        self._publications_emises: list[PublicationPrevue] = []
-        self._consultations_emises: list[ConsultationEmise] = []
-        self._elements_non_emis: list[ElementSession] = []
-        self._actions_uniques_faites: list[str] = []
+        self._fil = FilSession()
+        self._intercalaires = Intercalaires(self._fil, executant, jour.jour)
         self._derniere_echouee = ""
         """La derniere action que l'executant a rendue echouee, pour couper une entree."""
         self._echecs = 0
@@ -405,10 +163,10 @@ class MoteurSession:
         fonctions = getattr(self, "_fonctions_memo", None)
         if fonctions is None:
             fonctions = {
-                "quota_restant": lambda nom: self.quotas.restant(nom, self._minute),
-                "quota_sature": lambda nom: self.quotas.sature(nom, self._minute),
+                "quota_restant": lambda nom: self.quotas.restant(nom, self._fil.minute),
+                "quota_sature": lambda nom: self.quotas.sature(nom, self._fil.minute),
                 "capacite_active": self.jour.autorise,
-                "heure": lambda: self._minute / 60.0,
+                "heure": lambda: self._fil.minute / 60.0,
             }
             self._fonctions_memo = fonctions
         return fonctions
@@ -444,16 +202,12 @@ class MoteurSession:
         if self.jour.plan_journee is None:
             raise ValueError(f"jour {self.jour.jour} : aucun plan de journee a derouler")
         plan = self.regles.plans_journee[self.jour.plan_journee]
-        self._minute = session.debut_minutes
-        self._fin = session.fin_minutes
+        self._fil.minute = session.debut_minutes
+        self._fil.fin = session.fin_minutes
         self.contexte["creneau_horaire"] = session.creneau
-
-        self._en_attente = sorted(elements, key=lambda e: e.minute_visee)
-        self._a_consomme = False
-        self._fin_dernier_element = session.debut_minutes
-        self._apres_dernier_element = 0.0
-        manquantes = frozenset(sans_source)
-        publiees = set(publiees_du_jour)
+        self._intercalaires.commencer(
+            session.debut_minutes, elements, sans_source, publiees_du_jour
+        )
 
         alea_plan = self.alea.derive("enchainement")
         enchainement = plan.enchainement
@@ -467,22 +221,10 @@ class MoteurSession:
         # qu'un garde-fou contre une chaine d'activites qui ne consommerait rien.
         try:
             for _ in range(plan.enchainement.max_activites):
-                if (
-                    self._en_attente
-                    and self._a_consomme
-                    and self._minute >= self._echeance(self._en_attente[0])
-                ):
-                    element = self._en_attente.pop(0)
-                    if isinstance(element, PublicationPrevue):
-                        self._publier(element, element.rang in manquantes)
-                        publiees.update(p.rang for p in self._publications_emises)
-                    elif isinstance(element, ActionUniquePrevue):
-                        self._action_unique(element)
-                    else:
-                        self._consulter(element, publiees)
+                self._intercalaires.emettre_si_du()
                 # Un element encore attendu garde la session ouverte : publier passe
                 # avant la duree prevue.
-                if self._minute >= self._fin and not self._en_attente:
+                if self._fil.minute >= self._fil.fin and not self._intercalaires.en_attente:
                     break
                 # La memoire du retour arriere est celle de la SURFACE, pas de la
                 # session. En arrivant sur l'onglet Reels, le contenu precedent n'est
@@ -497,135 +239,20 @@ class MoteurSession:
                 courant = alea_plan.choisir(suivants, self._poids_activites(transitions))
         except SessionInterrompue as arret:
             # Quelqu'un a pris la main, ou le canal a lache : on ne continue pas.
-            self._noter("session", Issue.INTERROMPUE, 0, str(arret))
+            self._fil.noter("session", Issue.INTERROMPUE, 0, str(arret))
 
         # Le garde-fou a coupe avant la fin : ce qui reste est journalise, et rendu
         # a l'appelant, qui libere les sources reservees.
-        for element in self._en_attente:
-            self._noter_non_emis(element)
-        self._en_attente = []
+        self._intercalaires.abandonner_le_reste()
+        intercalaires = self._intercalaires
         return ResultatSession(
-            tuple(self._evenements),
-            tuple(self._publications_emises),
-            tuple(self._consultations_emises),
-            tuple(self._elements_non_emis),
-            tuple(self._actions_uniques_faites),
+            self._fil.journal(),
+            tuple(intercalaires.publications_emises),
+            tuple(intercalaires.consultations_emises),
+            tuple(intercalaires.elements_non_emis),
+            tuple(intercalaires.actions_uniques_faites),
             tuple(self._termes_cherches),
         )
-
-    def _echeance(self, element: ElementSession) -> float:
-        """Instant a partir duquel un element peut partir.
-
-        Sa minute visee, et au moins la consommation exigee depuis le debut de la
-        session ou l'element precedent : le plus grand du temps demande apres le
-        precedent et avant celui-ci. Une activite qui a deborde repousse donc
-        l'element, elle ne raccourcit jamais la consommation qui le precede.
-        """
-        ecart = max(element.avant_min, self._apres_dernier_element)
-        return max(element.minute_visee, self._fin_dernier_element + ecart)
-
-    def _borne(self) -> float:
-        """Instant ou l'activite en cours s'arrete : fin de session, ou element du."""
-        if self._en_attente:
-            return self._echeance(self._en_attente[0])
-        return self._fin
-
-    def _apres_element(self, apres_min: float) -> None:
-        """Retient la fin d'un element et garantit la consommation qui doit le suivre."""
-        self._a_consomme = False
-        self._fin_dernier_element = self._minute
-        self._apres_dernier_element = apres_min
-        self._fin = max(self._fin, self._minute + apres_min)
-
-    def _publier(self, prevue: PublicationPrevue, sans_source: bool) -> None:
-        """Emet une publication entre deux activites, puis garantit la consommation qui suit."""
-        precedente, self._activite = self._activite, ACTIVITE_PUBLICATION
-        detail = f"rang {prevue.rang}" + (", epinglee a la une" if prevue.a_la_une else "")
-        if sans_source:
-            self._noter(libelle_publication(prevue), Issue.SANS_SOURCE, 0, detail)
-        else:
-            libelle = libelle_publication(prevue)
-            resultat = self.executant.executer(
-                DemandeAction(libelle, prevue.duree_s, detail, rang=prevue.rang)
-            )
-            issue = _ISSUE_DE[resultat.issue]
-            self._noter(libelle, issue, 0, detail, resultat.duree_s)
-            if issue is Issue.ECHOUEE:
-                # Rien n'a ete publie : la source reservee est rendue a l'appelant.
-                self._elements_non_emis.append(prevue)
-            else:
-                self._publications_emises.append(prevue)
-            self._minute += resultat.duree_s / 60.0
-            self._apres_element(prevue.apres_min)
-        self._activite = precedente
-
-    def _action_unique(self, prevue: ActionUniquePrevue) -> None:
-        """Emet une action unique entre deux activites ; ratee, elle reste due."""
-        precedente, self._activite = self._activite, ACTIVITE_ACTION_UNIQUE
-        resultat = self.executant.executer(DemandeAction(prevue.action, prevue.duree_s, ""))
-        issue = _ISSUE_DE[resultat.issue]
-        self._noter(prevue.action, issue, 0, resultat.raison, resultat.duree_s)
-        if issue is Issue.ECHOUEE:
-            # Decide le 2026-11-30 : retentee le lendemain, et le ratage journalise.
-            _journal.warning(
-                "moteur.action_unique_ratee",
-                action=prevue.action,
-                jour=self.jour.jour,
-                raison=resultat.raison,
-            )
-        else:
-            self._actions_uniques_faites.append(prevue.action)
-        self._minute += resultat.duree_s / 60.0
-        self._apres_element(prevue.apres_min)
-        self._activite = precedente
-
-    def _consulter(self, prevue: ConsultationPrevue, publiees: set[int]) -> None:
-        """Va sur son profil et lit les chiffres de ce qui a vraiment ete publie."""
-        precedente, self._activite = self._activite, ACTIVITE_STATS
-        nb_du_jour = len(prevue.cibles_du_jour)
-        gardees = [
-            (rang, duree)
-            for rang, duree in zip(
-                prevue.cibles_du_jour, prevue.durees_cibles_s[:nb_du_jour], strict=True
-            )
-            if rang in publiees
-        ]
-        duree_reportees = sum(prevue.durees_cibles_s[nb_du_jour:])
-        if not gardees and not prevue.reportees:
-            self._noter(LIBELLE_CONSULTATION, Issue.RIEN_A_CONSULTER, 0)
-        else:
-            duree = prevue.ouverture_s + sum(d for _, d in gardees) + duree_reportees
-            morceaux = [f"rang {rang}" for rang, _ in gardees]
-            morceaux += [f"{r.type.value} du {r.date.isoformat()}" for r in prevue.reportees]
-            detail = ", ".join(morceaux)
-            resultat = self.executant.executer(
-                DemandeAction(LIBELLE_CONSULTATION, duree, detail)
-            )
-            issue = _ISSUE_DE[resultat.issue]
-            self._noter(LIBELLE_CONSULTATION, issue, 0, detail, resultat.duree_s)
-            if issue is not Issue.ECHOUEE:
-                self._consultations_emises.append(
-                    ConsultationEmise(prevue, tuple(r for r, _ in gardees), prevue.reportees)
-                )
-            self._minute += resultat.duree_s / 60.0
-            self._apres_element(prevue.apres_min)
-        self._activite = precedente
-
-    def _noter_non_emis(self, element: ElementSession) -> None:
-        precedente = self._activite
-        if isinstance(element, ActionUniquePrevue):
-            self._activite = ACTIVITE_ACTION_UNIQUE
-            libelle, detail = element.action, ""
-        elif isinstance(element, PublicationPrevue):
-            self._activite = ACTIVITE_PUBLICATION
-            libelle = libelle_publication(element)
-            detail = f"rang {element.rang}"
-        else:
-            self._activite = ACTIVITE_STATS
-            libelle, detail = LIBELLE_CONSULTATION, ""
-        self._noter(libelle, Issue.NON_EMISE, 0, detail)
-        self._elements_non_emis.append(element)
-        self._activite = precedente
 
     def _poids_activites(self, table: dict[str, float]) -> list[float]:
         """Poids d'une table d'activites, penches par les sensibilites declarees."""
@@ -643,7 +270,10 @@ class MoteurSession:
         return self.ajustements.loi(self.regles, valeur)
 
     def _executer_activite(self, activite: Activite, nom: str, profondeur: int = 0) -> None:
-        precedente, self._activite = self._activite, nom
+        with self._fil.dans(nom):
+            self._jouer_activite(activite, nom, profondeur)
+
+    def _jouer_activite(self, activite: Activite, nom: str, profondeur: int) -> None:
         # L'entree amene sur l'ecran de l'activite. Si l'executant dit qu'elle a
         # echoue, on n'y est pas : le corps et la sortie se joueraient sur le mauvais
         # ecran (s'abonner depuis un reel, revenir en arriere hors de l'onglet). On
@@ -653,22 +283,20 @@ class MoteurSession:
         for noeud in activite.entree:
             self._executer(noeud, profondeur)
             if self._echecs > echecs:
-                self._noter(nom, Issue.ACTIVITE_COUPEE, profondeur, self._derniere_echouee)
-                self._activite = precedente
+                self._fil.noter(nom, Issue.ACTIVITE_COUPEE, profondeur, self._derniere_echouee)
                 return
         if activite.corps is not None:
             self._executer(activite.corps, profondeur)
         for noeud in activite.sortie:
             self._executer(noeud, profondeur)
-        self._activite = precedente
 
     def _executer(self, noeud: Noeud, profondeur: int) -> None:
-        if profondeur > _PROFONDEUR_MAX or self._minute >= self._borne():
+        if profondeur > _PROFONDEUR_MAX or self._fil.minute >= self._intercalaires.borne():
             return
         refus = self._refus(noeud)
         if refus is not None:
             issue, detail = refus
-            self._noter(self._libelle(noeud), issue, profondeur, detail)
+            self._fil.noter(self._libelle(noeud), issue, profondeur, detail)
             return
         self._jouer_forme(noeud, profondeur)
         for enfant in noeud.enchainer:
@@ -690,13 +318,13 @@ class MoteurSession:
             return Issue.GARDE_FAUSSE, noeud.si
         # 3. Le quota.
         for quota in noeud.quotas:
-            if self.quotas.sature(quota, self._minute):
+            if self.quotas.sature(quota, self._fil.minute):
                 return Issue.QUOTA_SATURE, quota
         # 4. Le delai depuis la derniere fois que l'action a eu lieu.
         if (
             noeud.delai_depuis_precedent_min is not None
             and noeud.action is not None
-            and not self.quotas.delai_ecoule(noeud.action, self._minute)
+            and not self.quotas.delai_ecoule(noeud.action, self._fil.minute)
         ):
             return Issue.DELAI_NON_ECOULE, noeud.action
         # 5. La probabilite.
@@ -714,7 +342,7 @@ class MoteurSession:
         elif noeud.boucle is not None:
             loi = self._loi(noeud.boucle.nb_iterations)
             for _ in range(max(0, loi.tirer_entier(self.alea.derive("boucles")))):
-                if self._minute >= self._borne():
+                if self._fil.minute >= self._intercalaires.borne():
                     break
                 self._executer(noeud.boucle.iteration, profondeur)
         elif noeud.choix_pondere is not None:
@@ -775,7 +403,7 @@ class MoteurSession:
             self._apres_emission(noeud, durees)
         if noeud.pause_apres is not None:
             loi = self._loi(noeud.pause_apres)
-            self._minute += self.executant.attendre(loi.tirer(alea_durees)) / 60.0
+            self._fil.avancer(self.executant.attendre(loi.tirer(alea_durees)))
 
     def _tirer_durees(self, noeud: Noeud, alea_durees: Aleatoire) -> tuple[int, list[float]]:
         """Le nombre de repetitions annonce, et la duree tiree de chacune."""
@@ -835,22 +463,22 @@ class MoteurSession:
                 vitesse,
             )
         )
-        issue = _ISSUE_DE[resultat.issue]
+        issue = ISSUE_DE[resultat.issue]
         if terme is not None and issue is not Issue.ECHOUEE:
             self._termes_cherches.append(terme.terme)
         # `consomme_du_temps` ne gouverne QUE l'horloge. La valeur tiree reste
         # disponible pour le contexte, ce qui permet a une action de poser la
         # longueur d'un reel sans faire avancer le temps.
         duree = resultat.duree_s if noeud.consomme_du_temps else tirage
-        self._noter(libelle, issue, profondeur, detail, duree, noeud.consomme_du_temps)
+        self._fil.noter(libelle, issue, profondeur, detail, duree, noeud.consomme_du_temps)
         if noeud.consomme_du_temps:
-            self._minute += duree / 60.0
+            self._fil.minute += duree / 60.0
         if issue is Issue.ECHOUEE:
             self._echecs += 1
             self._derniere_echouee = noeud.action
             return None
         for quota in noeud.quotas:
-            self.quotas.consommer(quota, self._minute)
+            self.quotas.consommer(quota, self._fil.minute)
         return duree
 
     def _apres_emission(self, noeud: Noeud, durees: list[float]) -> None:
@@ -861,7 +489,7 @@ class MoteurSession:
         if noeud.delai_depuis_precedent_min is not None:
             loi = self._loi(noeud.delai_depuis_precedent_min)
             delai = loi.tirer(self.alea.derive("delais"))
-            self.quotas.imposer_delai(noeud.action, self._minute, delai)
+            self.quotas.imposer_delai(noeud.action, self._fil.minute, delai)
         self._mettre_a_jour_contexte(noeud, sum(durees))
 
     def _tirer_terme(self) -> TermeTire | None:
@@ -948,27 +576,3 @@ class MoteurSession:
                 self.alea.derive("vitesse"), self.contexte, self.memoire_vitesse
             )
         return f"{noeud.geste.type_geste} / {categorie}", str(categorie)
-
-    def _noter(
-        self,
-        libelle: str,
-        issue: Issue,
-        profondeur: int,
-        detail: str = "",
-        duree: float = 0.0,
-        temps_consomme: bool = True,
-    ) -> None:
-        if issue in ISSUES_ENVOYEES and temps_consomme and duree > 0:
-            self._a_consomme = self._activite not in _ACTIVITES_INTERCALEES
-        self._evenements.append(
-            Evenement(
-                minute=self._minute,
-                profondeur=profondeur,
-                activite=self._activite,
-                libelle=libelle,
-                issue=issue,
-                duree_s=duree,
-                detail=detail,
-                temps_consomme=temps_consomme,
-            )
-        )

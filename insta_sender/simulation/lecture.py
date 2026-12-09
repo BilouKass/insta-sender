@@ -11,7 +11,7 @@ from __future__ import annotations
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 
-from insta_sender.session.moteur import Evenement, Issue
+from insta_sender.session.fil import Evenement, Issue
 
 AFFICHAGES: dict[str, str] = {
     "charger_reel": "reel",

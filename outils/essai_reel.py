@@ -73,8 +73,10 @@ from insta_sender.scenario.programme import (
     resoudre_programme,
 )
 from insta_sender.scenario.schema import ReglesWarmup
-from insta_sender.session.moteur import CompteurQuotas, Evenement, Issue, MoteurSession
+from insta_sender.session.fil import Evenement, Issue
+from insta_sender.session.moteur import MoteurSession
 from insta_sender.session.perception_simulee import PerceptionSimulee
+from insta_sender.session.quotas import CompteurQuotas
 from insta_sender.transport.appareil import Appareil, Plateforme, session_appareil
 from insta_sender.transport.capacites import CapacitesAppareil
 from insta_sender.transport.consommation import Consommation, ConsommationAgence

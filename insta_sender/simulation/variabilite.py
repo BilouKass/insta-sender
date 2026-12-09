@@ -53,7 +53,7 @@ import numpy.typing as npt
 from insta_sender.comportement.aleatoire import graine_compte
 from insta_sender.scenario.partage_telephone import ordonner_sur_telephone
 from insta_sender.scenario.schema import ReglesWarmup
-from insta_sender.session.moteur import Issue
+from insta_sender.session.fil import Issue
 from insta_sender.session.parcours import JourneeSimulee, simuler_compte
 from insta_sender.simulation.lecture import contenus_du_journal
 

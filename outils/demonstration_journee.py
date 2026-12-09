@@ -95,12 +95,7 @@ from insta_sender.scenario.chargeur import charger_regles
 from insta_sender.scenario.personnalite import AjustementsJour, valeurs_traits
 from insta_sender.scenario.programme import JourEffectif
 from insta_sender.scenario.schema import ReglesWarmup
-from insta_sender.session.moteur import (
-    ACTIVITE_PUBLICATION,
-    ACTIVITE_STATS,
-    Evenement,
-    Issue,
-)
+from insta_sender.session.fil import ACTIVITE_PUBLICATION, ACTIVITE_STATS, Evenement, Issue
 from insta_sender.session.parcours import (
     ChaineContenu,
     JourneeSimulee,

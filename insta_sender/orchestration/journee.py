@@ -45,7 +45,7 @@ from insta_sender.persistance.journees import (
 from insta_sender.scenario.niches import LexiqueNiches, RechercheNiche
 from insta_sender.scenario.placement_publications import PublicationAConsulter
 from insta_sender.scenario.schema import ReglesWarmup
-from insta_sender.session.moteur import CompteurQuotas, ConsultationEmise, Issue
+from insta_sender.session.fil import ConsultationEmise, Issue
 from insta_sender.session.parcours import (
     ChaineContenu,
     JourneeEnCours,
@@ -55,6 +55,7 @@ from insta_sender.session.parcours import (
     jouer_session,
     preparer_journee,
 )
+from insta_sender.session.quotas import CompteurQuotas
 
 COUPEE = "coupee par un arret de l'organisateur"
 REGLES_CHANGEES = "les regles ont change depuis la preparation du jour"

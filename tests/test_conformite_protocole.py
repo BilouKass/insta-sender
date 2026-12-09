@@ -28,7 +28,7 @@ from insta_sender.comportement.aleatoire import Aleatoire, graine_compte
 from insta_sender.scenario.personnalite import AjustementsJour
 from insta_sender.scenario.plan_journee import planifier_journee
 from insta_sender.scenario.schema import ReglesWarmup
-from insta_sender.session.moteur import Issue
+from insta_sender.session.fil import Issue
 from insta_sender.session.parcours import simuler_compte
 from insta_sender.simulation.lecture import ContenuVu, contenus_du_journal
 

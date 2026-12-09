@@ -313,10 +313,17 @@ insta_sender/
     rapport.py               etat de la flotte en une commande                   [a venir]
 
   session/                                                          [ecrit]
-    moteur.py                MoteurSession : execution de l'arbre de comportement, perception
-                             simulee, quotas et delais du compte, journal des raisons ; lit les
-                             AjustementsJour (lois deplacees, logits decales, branches et
-                             activites penchees, table de vitesse inclinee)
+    moteur.py                MoteurSession : execution de l'arbre de comportement, journal des
+                             raisons ; lit les AjustementsJour (lois deplacees, logits decales,
+                             branches et activites penchees, table de vitesse inclinee) ; recoit
+                             son Executant et sa Perception de l'appelant
+    fil.py                   FilSession : heure, activite en cours et journal de la session ;
+                             vocabulaire du journal (Issue, Evenement)
+    intercalaires.py         publications, consultation des stats et actions uniques, emises
+                             entre deux activites a leur echeance
+    quotas.py                CompteurQuotas : quotas et delais du compte (decoupage du
+                             2026-12-09)
+    perception_simulee.py    PerceptionSimulee : les caracteristiques du contenu, tirees
     parcours.py              derouler_journee : le seul pas quotidien, met l'EtatCompte a jour
                              en place, place les publications et, avec une ChaineContenu, leur
                              trouve une source et les publie ; simuler_compte l'enchaine sur un
@@ -369,7 +376,7 @@ tests/
 Le code écrit s'écarte du découpage initial sur quelques points. Le placement des sessions vit dans
 `scenario/plan_journee.py`. Les capacités et les interdits du jour sont résolus par `programme.py`. Les
 interdictions absolues sont vérifiées au chargement par `chargeur.py`. Les quotas sont déclarés dans le
-schéma et comptés dans `session/moteur.py`, qui exécute aussi l'arbre de comportement. Leur mémoire
+schéma et comptés dans `session/quotas.py`, que le moteur consulte avant chaque action. Leur mémoire
 d'un jour sur l'autre, `HistoriqueQuotas`, vit dans `compte/etat.py`.
 
 La simulation n'est pas une couche de la pile. Elle déroule le scénario sans téléphone : perception

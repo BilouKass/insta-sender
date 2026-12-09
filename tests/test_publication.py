@@ -14,7 +14,7 @@ from itertools import pairwise
 import pytest
 
 from insta_sender.scenario.schema import ReglesWarmup, TypePublication, types_epinglables
-from insta_sender.session.moteur import (
+from insta_sender.session.fil import (
     ACTIVITE_ACTION_UNIQUE,
     ACTIVITE_PUBLICATION,
     ACTIVITE_STATS,

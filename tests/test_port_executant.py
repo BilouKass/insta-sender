@@ -23,7 +23,7 @@ from insta_sender.compte.etat import EtatCompte, nouvel_etat
 from insta_sender.perception.perception import CaracteristiquesContenu, Perception
 from insta_sender.scenario.expressions import VARIABLES_CONNUES
 from insta_sender.scenario.schema import ReglesWarmup
-from insta_sender.session.moteur import ISSUES_ENVOYEES, Issue
+from insta_sender.session.fil import ISSUES_ENVOYEES, Issue
 from insta_sender.session.parcours import JourneeSimulee, derouler_journee
 from insta_sender.session.perception_simulee import PerceptionSimulee
 from insta_sender.simulation.cout import estimer_cout

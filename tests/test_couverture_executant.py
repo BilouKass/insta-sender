@@ -13,7 +13,7 @@ from __future__ import annotations
 from insta_sender.action.reel import ExecutantReel
 from insta_sender.scenario.chargeur import noeuds_de
 from insta_sender.scenario.schema import ReglesWarmup, TypePublication
-from insta_sender.session.moteur import LIBELLE_CONSULTATION
+from insta_sender.session.fil import LIBELLE_CONSULTATION
 from insta_sender.transport.profils import CAPACITES_ALIREMOTE, MODELE_COUT_ALIREMOTE
 from insta_sender.transport.rejeu import AppareilRejeu
 

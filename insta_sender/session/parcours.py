@@ -73,14 +73,10 @@ from insta_sender.scenario.programme import (
     resoudre_programme,
 )
 from insta_sender.scenario.schema import ReglesWarmup
-from insta_sender.session.moteur import (
-    CompteurQuotas,
-    ConsultationEmise,
-    Evenement,
-    Issue,
-    MoteurSession,
-)
+from insta_sender.session.fil import ConsultationEmise, Evenement, Issue
+from insta_sender.session.moteur import MoteurSession
 from insta_sender.session.perception_simulee import PerceptionSimulee
+from insta_sender.session.quotas import CompteurQuotas
 
 ACTION_SUIVRE = "suivre_compte"
 """L'action du fichier de regles qui consomme le quota `follows_jour`."""

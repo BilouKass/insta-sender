@@ -43,7 +43,7 @@ from insta_sender.scenario.schema import (
     ReglesWarmup,
     TypePublication,
 )
-from insta_sender.session.moteur import CompteurQuotas
+from insta_sender.session.quotas import CompteurQuotas
 
 NEUTRE = AjustementsJour.neutre()
 

@@ -120,6 +120,7 @@ d'echecs) et une surface par module de `surfaces/`. Chaque surface declare ses
 actions ; la facade les range par nom et par surface courante.
 """
 
+from insta_sender.action.reel.catalogues import Catalogues
 from insta_sender.action.reel.constantes import (
     ATTENTES_TRANSITION,
     COEUR_TOUJOURS_VIDE,
@@ -152,6 +153,7 @@ from insta_sender.action.reel.constantes import (
     IssueEtRaison,
 )
 from insta_sender.action.reel.executant import ExecutantReel
+from insta_sender.action.reel.permissions import Permissions
 
 __all__ = [
     "ATTENTES_TRANSITION",
@@ -182,6 +184,8 @@ __all__ = [
     "Action",
     "Actions",
     "AssistiveBloque",
+    "Catalogues",
     "ExecutantReel",
     "IssueEtRaison",
+    "Permissions",
 ]

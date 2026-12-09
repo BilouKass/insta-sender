@@ -120,11 +120,15 @@ Filet commun à chaque tâche : ruff, format, mypy et pytest verts ; l'essai du 
 fixe, joue exactement la même chose qu'avant (`uv run python outils/essai_reel.py --rejeu --moteur
 --graine 7 --plafond-credits 5000 --minutes 6`) ; l'empreinte du simulateur inchangée.
 
-- [ ] **R1. Constructeur d'`ExecutantReel`** (20 paramètres) · C · 1 j
+- [x] **R1. Constructeur d'`ExecutantReel`** (20 paramètres) · C · 1 j
   - Regrouper en une dataclass `Catalogues` et une petite dataclass de permissions (`publier`,
     `publication_a_blanc`, `partager_les_notes`, `note_a_blanc`, `musique_post`).
   - Mettre à jour les 23 constructions des tests, et les 3 du code et des outils.
   - Fini quand le constructeur prend au plus 8 paramètres et que le rejeu est identique.
+  - **Fait le 2026-12-09** : `ExecutantReel(appareil, catalogues, *, permissions, main,
+    dossier_echecs, attendre, horloge, stabilisation_s)`, 8 paramètres. `Permissions`
+    (`action/reel/permissions.py`) sert aussi à `PosteAppareil` ; les `Catalogues` sont copiés,
+    deux exécutants ne se les partagent jamais. Rejeu identique.
 - [ ] **R2. Branches de surface restantes** · C · 0,5 j
   - `action/reel/surfaces/reels.py` (4 branches) et `surfaces/signet.py` (2) testent encore la
     surface courante. Les inscrire dans la table `(nom, surface)` comme les autres.

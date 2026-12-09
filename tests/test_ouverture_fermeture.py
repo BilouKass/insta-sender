@@ -12,7 +12,7 @@ from pathlib import Path
 import pytest
 from PIL import Image, ImageDraw
 
-from insta_sender.action.reel import ExecutantReel
+from insta_sender.action.reel import Catalogues, ExecutantReel
 from insta_sender.interface.actions import primitive_depuis
 from insta_sender.perception.ecran_accueil_ios import lire_accueil_ios
 from insta_sender.perception.ecrans import Ecran
@@ -122,7 +122,7 @@ def _executant(*captures: Capture, humain: bool = False) -> tuple[ExecutantReel,
     horloge = Horloge()
     executant = ExecutantReel(
         appareil,  # type: ignore[arg-type]
-        CATALOGUE,
+        Catalogues(reels=CATALOGUE),
         attendre=horloge.attendre,
         horloge=horloge,
         main=_main() if humain else None,

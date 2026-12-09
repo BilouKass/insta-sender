@@ -13,7 +13,7 @@ import pytest
 from PIL import Image, ImageDraw
 
 from insta_sender.action.executant import DemandeAction, IssueAction, SessionInterrompue
-from insta_sender.action.reel import ECHECS_SANS_PROGRES_MAX, ExecutantReel
+from insta_sender.action.reel import ECHECS_SANS_PROGRES_MAX, Catalogues, ExecutantReel
 from insta_sender.perception.ecran_recherche import CATALOGUE_VISIONNEUSE_750X1334
 from insta_sender.transport.modeles import Capture, Tap
 from tests.test_ecran_fil import fil_synthetique
@@ -44,7 +44,7 @@ def _executant(*captures: Capture) -> tuple[ExecutantReel, object]:
     horloge = Horloge()
     executant = ExecutantReel(
         appareil,  # type: ignore[arg-type]
-        CATALOGUE,
+        Catalogues(reels=CATALOGUE),
         attendre=horloge.attendre,
         horloge=horloge,
     )
@@ -183,7 +183,7 @@ def test_la_capture_d_un_echec_est_gardee_pas_celle_d_une_reussite(tmp_path: Pat
     horloge = Horloge()
     executant = ExecutantReel(
         appareil,  # type: ignore[arg-type]
-        CATALOGUE,
+        Catalogues(reels=CATALOGUE),
         attendre=horloge.attendre,
         horloge=horloge,
         dossier_echecs=tmp_path / "echecs",

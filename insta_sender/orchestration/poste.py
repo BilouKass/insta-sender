@@ -11,13 +11,12 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
-from insta_sender.action.reel import ExecutantReel
+from insta_sender.action.reel import Catalogues, ExecutantReel, Permissions
 from insta_sender.configuration.journalisation import journal
 from insta_sender.geste.configuration_humaine import ConfigGestesHumains
 from insta_sender.orchestration.contenu import medias_pour_executant
 from insta_sender.orchestration.journee import JourneeOuverte
 from insta_sender.orchestration.main import main_de_session
-from insta_sender.perception.ecran_reels import CATALOGUE_REELS_750X1334
 from insta_sender.persistance.affectations import Affectation
 from insta_sender.persistance.journees import SessionDuJour
 from insta_sender.transport.appareil import Appareil, session_appareil
@@ -43,21 +42,15 @@ class PosteAppareil:
         appareil: Appareil,
         config: ConfigGestesHumains,
         dossier_echecs: Path | None = None,
-        partager_les_notes: bool = False,
-        publier: bool = False,
-        publication_a_blanc: bool = False,
+        permissions: Permissions | None = None,
     ) -> None:
         self._appareil = appareil
-        self._publier = publier
-        """Toucher « Your story » ou « Share » (INSTA_PUBLIER)."""
-        self._publication_a_blanc = publication_a_blanc
-        """Jouer chaque publication jusqu'au bouton qui publie, sans le toucher."""
         self._config = config
-        self._partager_les_notes = partager_les_notes
-        """Taper « Share » sur une note prete (INSTA_PARTAGER_LES_NOTES)."""
+        self._permissions = permissions if permissions is not None else Permissions()
+        """Publier, partager les notes : ce que Baptiste a permis (`INSTA_PUBLIER`...)."""
         self._dossier_echecs = dossier_echecs
         """Ou garder les captures des echecs, par jour et par compte ; None : nulle part."""
-        self._catalogue = CATALOGUE_REELS_750X1334
+        self._catalogues = Catalogues()
 
     def occupe(self) -> str | None:
         """Hors ligne, sans recopie d'ecran, ou tenu par quelqu'un : on ne prend pas la main."""
@@ -84,7 +77,7 @@ class PosteAppareil:
         session suivante sur l'ecran d'accueil. Une fermeture ratee se rabat sur la
         remise en ordre vers les Reels.
         """
-        catalogue = self._catalogue
+        catalogue = self._catalogues.reels
         main = main_de_session(
             ouverte.etat,
             self._config,
@@ -101,12 +94,10 @@ class PosteAppareil:
         )
         executant = ExecutantReel(
             self._appareil,
-            catalogue,
+            self._catalogues,
             main=main,
             dossier_echecs=dossier,
-            partager_les_notes=self._partager_les_notes,
-            publier=self._publier,
-            publication_a_blanc=self._publication_a_blanc,
+            permissions=self._permissions,
         )
         # Les medias deposes ce matin et leurs legendes, par rang (2026-12-01).
         executant.publication.recevoir(*medias_pour_executant(ouverte))

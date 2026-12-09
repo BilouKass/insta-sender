@@ -26,6 +26,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+from insta_sender.action.reel import Permissions
 from insta_sender.contenu.bibliotheque import ErreurBibliotheque
 from insta_sender.geste.configuration_humaine import charger_config_gestes
 from insta_sender.interface.appareils import plateforme_depuis
@@ -207,9 +208,11 @@ def _reel(
                 plateforme.appareil(telephone),
                 config,
                 dossier_echecs=contexte.parametres.dossier_donnees / "echecs" / telephone,
-                partager_les_notes=contexte.parametres.partager_les_notes,
-                publier=contexte.parametres.publier,
-                publication_a_blanc=contexte.parametres.publication_a_blanc,
+                permissions=Permissions(
+                    publier=contexte.parametres.publier,
+                    publication_a_blanc=contexte.parametres.publication_a_blanc,
+                    partager_les_notes=contexte.parametres.partager_les_notes,
+                ),
             )
             bilan = organiser_jour(
                 regles, contexte.depot, journees, affectations, poste, horloge, reglages

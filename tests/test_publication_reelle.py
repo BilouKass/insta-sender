@@ -21,6 +21,7 @@ from insta_sender.action.reel import (
     PUBLICATION_DESACTIVEE,
     AssistiveBloque,
     ExecutantReel,
+    Permissions,
 )
 from insta_sender.perception.ecran_creation import CATALOGUE_CREATION_750X1334 as CREATION
 from insta_sender.perception.ecran_fil import CATALOGUE_FIL_750X1334 as FIL
@@ -233,7 +234,7 @@ def _executant(telephone: TelephoneDuReleve, **options: bool) -> ExecutantReel:
         telephone,  # type: ignore[arg-type]
         attendre=horloge.attendre,
         horloge=horloge,
-        **options,
+        permissions=Permissions(**options),
     )
     executant._n.surface = Ecran.FIL  # le releve n'a pas d'ecran des Reels
     executant.publication.medias_publication = {

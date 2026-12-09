@@ -11,7 +11,7 @@ from dataclasses import replace
 import pytest
 
 from insta_sender.action.executant import DemandeAction, IssueAction, SessionInterrompue
-from insta_sender.action.reel import ExecutantReel
+from insta_sender.action.reel import Catalogues, ExecutantReel
 from insta_sender.perception.ecran_fil import CATALOGUE_FIL_750X1334
 from insta_sender.perception.ecran_profil import CATALOGUE_PROFIL_750X1334
 from insta_sender.perception.ecrans import Ecran
@@ -44,7 +44,7 @@ def _executant(
     horloge = Horloge()
     executant = ExecutantReel(
         appareil,
-        CATALOGUE,
+        Catalogues(reels=CATALOGUE),
         attendre=horloge.attendre,
         horloge=horloge,
         main=_main(graine) if humain else None,
@@ -148,7 +148,7 @@ def test_un_coeur_sous_assistivetouch_n_est_pas_tape() -> None:
     horloge = Horloge()
     executant = ExecutantReel(
         appareil,
-        replace(CATALOGUE, zones_interdites=(Zone(0, 735, 130, 865),)),
+        Catalogues(reels=replace(CATALOGUE, zones_interdites=(Zone(0, 735, 130, 865),))),
         attendre=horloge.attendre,
         horloge=horloge,
     )

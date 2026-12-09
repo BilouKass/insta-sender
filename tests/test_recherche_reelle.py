@@ -13,7 +13,7 @@ import pytest
 from PIL import Image, ImageDraw
 
 from insta_sender.action.executant import DemandeAction, IssueAction, SessionInterrompue
-from insta_sender.action.reel import NON_JOUE_PLEIN_ECRAN, ExecutantReel
+from insta_sender.action.reel import NON_JOUE_PLEIN_ECRAN, Catalogues, ExecutantReel
 from insta_sender.perception.ecran_recherche import (
     CATALOGUE_RECHERCHE_750X1334,
     CATALOGUE_VISIONNEUSE_750X1334,
@@ -161,7 +161,7 @@ def _executant(*captures: Capture, humain: bool = False) -> tuple[ExecutantReel,
     horloge = Horloge()
     executant = ExecutantReel(
         appareil,  # type: ignore[arg-type]
-        CATALOGUE,
+        Catalogues(reels=CATALOGUE),
         attendre=horloge.attendre,
         horloge=horloge,
         main=_main() if humain else None,
@@ -363,7 +363,7 @@ def test_un_like_incertain_garde_aussi_l_ecran_d_avant(tmp_path: Path) -> None:
     appareil = _appareil(*(capture_synthetique() for _ in range(3)))
     executant = ExecutantReel(
         appareil,  # type: ignore[arg-type]
-        CATALOGUE,
+        Catalogues(reels=CATALOGUE),
         attendre=Horloge().attendre,
         dossier_echecs=tmp_path,
     )

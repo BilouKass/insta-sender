@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import time
 from collections.abc import Callable
+from dataclasses import replace
 from pathlib import Path
 
 import structlog
@@ -17,6 +18,7 @@ from insta_sender.action.executant import (
 from insta_sender.action.reel.catalogues import Catalogues
 from insta_sender.action.reel.constantes import DEBORDEMENT_MAX_S, INTERRUPTIONS, Actions
 from insta_sender.action.reel.navigation import Navigation
+from insta_sender.action.reel.permissions import Permissions
 from insta_sender.action.reel.pilote import Pilote
 from insta_sender.action.reel.regard import Regard
 from insta_sender.action.reel.suivi import Suivi
@@ -30,27 +32,6 @@ from insta_sender.action.reel.surfaces.recherche import Recherche
 from insta_sender.action.reel.surfaces.reels import Reels
 from insta_sender.action.reel.surfaces.signet import Signet
 from insta_sender.geste.humain import GesteImpossible, MainHumaine
-from insta_sender.perception.ecran_accueil_ios import (
-    CATALOGUE_ACCUEIL_IOS_750X1334,
-    CatalogueAccueilIos,
-)
-from insta_sender.perception.ecran_creation import (
-    CATALOGUE_CREATION_750X1334,
-    CatalogueCreation,
-)
-from insta_sender.perception.ecran_feuille import CATALOGUE_FEUILLE_750X1334, CatalogueFeuille
-from insta_sender.perception.ecran_fil import CATALOGUE_FIL_750X1334, CatalogueFil
-from insta_sender.perception.ecran_messages import (
-    CATALOGUE_MESSAGES_750X1334,
-    CatalogueMessages,
-)
-from insta_sender.perception.ecran_post import CATALOGUE_POST_750X1334, CataloguePost
-from insta_sender.perception.ecran_profil import CATALOGUE_PROFIL_750X1334, CatalogueProfil
-from insta_sender.perception.ecran_recherche import (
-    CATALOGUE_RECHERCHE_750X1334,
-    CatalogueRecherche,
-)
-from insta_sender.perception.ecran_reels import CATALOGUE_REELS_750X1334, CatalogueReels
 from insta_sender.perception.ecrans import Ecran
 from insta_sender.transport.appareil import Appareil
 from insta_sender.transport.erreurs import ErreurPlateforme
@@ -65,37 +46,25 @@ class ExecutantReel:
     def __init__(
         self,
         appareil: Appareil,
-        catalogue: CatalogueReels = CATALOGUE_REELS_750X1334,
+        catalogues: Catalogues | None = None,
+        *,
+        permissions: Permissions | None = None,
+        main: MainHumaine | None = None,
+        dossier_echecs: Path | None = None,
         attendre: Callable[[float], None] = time.sleep,
         horloge: Callable[[], float] = time.monotonic,
         stabilisation_s: float = 0.5,
-        main: MainHumaine | None = None,
-        profil: CatalogueProfil = CATALOGUE_PROFIL_750X1334,
-        feuille: CatalogueFeuille = CATALOGUE_FEUILLE_750X1334,
-        fil: CatalogueFil = CATALOGUE_FIL_750X1334,
-        accueil: CatalogueAccueilIos = CATALOGUE_ACCUEIL_IOS_750X1334,
-        recherche: CatalogueRecherche = CATALOGUE_RECHERCHE_750X1334,
-        dossier_echecs: Path | None = None,
-        messages: CatalogueMessages = CATALOGUE_MESSAGES_750X1334,
-        partager_les_notes: bool = False,
-        note_a_blanc: bool = False,
-        creation: CatalogueCreation = CATALOGUE_CREATION_750X1334,
-        publier: bool = False,
-        publication_a_blanc: bool = False,
-        post: CataloguePost = CATALOGUE_POST_750X1334,
-        musique_post: bool = False,
     ) -> None:
-        self._c = Catalogues(
-            reels=catalogue,
-            profil=profil,
-            feuille=feuille,
-            fil=fil,
-            accueil=accueil,
-            recherche=recherche,
-            messages=messages,
-            creation=creation,
-            post=post,
-        )
+        """Compose le pilote, le regard, la navigation et les surfaces.
+
+        Args:
+            catalogues: les ecrans du modele de telephone ; 750 x 1334 par defaut. Copie :
+                la publication y remplace le catalogue des Reels, et deux executants ne
+                doivent jamais se le partager.
+            permissions: ce qui engage le compte ; rien par defaut.
+        """
+        self._c = replace(catalogues) if catalogues is not None else Catalogues()
+        permis = permissions if permissions is not None else Permissions()
         self._p = Pilote(appareil, self._c, main, attendre, horloge, stabilisation_s)
         self._r = Regard(self._c)
         self._n = Navigation(self._p, self._r, self._c)
@@ -106,9 +75,9 @@ class ExecutantReel:
             self._n,
             self._r,
             self._c,
-            publier=publier,
-            publication_a_blanc=publication_a_blanc,
-            musique_post=musique_post,
+            publier=permis.publier,
+            publication_a_blanc=permis.publication_a_blanc,
+            musique_post=permis.musique_post,
         )
         """La surface de publication : l'appelant y depose medias et legendes du jour."""
         outils = (self._p, self._n, self._r, self._c)
@@ -120,7 +89,11 @@ class ExecutantReel:
             Fil(*outils),
             Signet(*outils),
             Recherche(*outils),
-            Messages(*outils, partager_les_notes=partager_les_notes, note_a_blanc=note_a_blanc),
+            Messages(
+                *outils,
+                partager_les_notes=permis.partager_les_notes,
+                note_a_blanc=permis.note_a_blanc,
+            ),
             self.publication,
         ):
             self._actions.update(surface.actions())

@@ -55,7 +55,7 @@ from insta_sender.action.executant import (
     ResultatAction,
     SessionInterrompue,
 )
-from insta_sender.action.reel import ExecutantReel
+from insta_sender.action.reel import ExecutantReel, Permissions
 from insta_sender.comportement.aleatoire import Aleatoire
 from insta_sender.configuration.journalisation import configurer_journal
 from insta_sender.configuration.parametres import charger_parametres
@@ -847,7 +847,11 @@ def principal(argv: list[str] | None = None) -> int:
             journal["geste"] = {"style": _style_lisible(main.style)}
             # La note se joue a blanc : jusqu'a « Share », puis abandonnee (2026-11-16).
             executant = ExecutantReel(
-                enregistre, attendre=attendre, horloge=horloge, main=main, note_a_blanc=True
+                enregistre,
+                attendre=attendre,
+                horloge=horloge,
+                main=main,
+                permissions=Permissions(note_a_blanc=True),
             )
             with session_appareil(enregistre, ETIQUETTE):
                 if regles is not None and jour is not None and not arguments.rejeu:

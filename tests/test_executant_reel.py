@@ -13,7 +13,7 @@ from pathlib import Path
 import pytest
 
 from insta_sender.action.executant import DemandeAction, IssueAction, SessionInterrompue
-from insta_sender.action.reel import PUBS_GARDEES_MAX, ExecutantReel
+from insta_sender.action.reel import PUBS_GARDEES_MAX, Catalogues, ExecutantReel
 from insta_sender.comportement.aleatoire import Aleatoire
 from insta_sender.geste.configuration_humaine import charger_config_gestes
 from insta_sender.geste.humain import MainHumaine, tirer_style
@@ -69,7 +69,7 @@ def _executant(appareil: object, horloge: Horloge | None = None) -> ExecutantRee
     horloge = horloge or Horloge()
     return ExecutantReel(
         appareil,  # type: ignore[arg-type]
-        CATALOGUE,
+        Catalogues(reels=CATALOGUE),
         attendre=horloge.attendre,
         horloge=horloge,
     )
@@ -150,7 +150,9 @@ def test_un_coeur_remonte_par_une_banniere_est_tape_la_ou_il_est() -> None:
     appareil = _appareil(
         capture_synthetique(decalage=-60), capture_synthetique(decalage=-60, coeur_rouge=True)
     )
-    executant = ExecutantReel(appareil, sans_zone, attendre=Horloge().attendre)
+    executant = ExecutantReel(
+        appareil, Catalogues(reels=sans_zone), attendre=Horloge().attendre
+    )
     resultat = executant.executer(AIMER)
     assert resultat.issue is IssueAction.FAITE
     assert appareil.primitives == [Tap(*CATALOGUE.point_coeur_a(-60))]
@@ -169,7 +171,9 @@ def test_sur_une_pub_on_n_aime_n_enregistre_ni_n_ouvre_rien(demande: DemandeActi
     # qui ne compte pas comme un echec.
     sans_zone = replace(CATALOGUE, zones_interdites=())
     appareil = _appareil(capture_synthetique(decalage=-71, pub=True))
-    executant = ExecutantReel(appareil, sans_zone, attendre=Horloge().attendre)
+    executant = ExecutantReel(
+        appareil, Catalogues(reels=sans_zone), attendre=Horloge().attendre
+    )
     resultat = executant.executer(demande)
     assert resultat.issue is IssueAction.ECHOUEE and resultat.raison == "publicite"
     assert appareil.primitives == []
@@ -180,7 +184,7 @@ def test_les_pubs_refusees_gardent_leur_capture_cinq_fois_au_plus(tmp_path: Path
     appareil = _appareil(capture_synthetique(decalage=-71, pub=True))
     executant = ExecutantReel(
         appareil,
-        replace(CATALOGUE, zones_interdites=()),
+        Catalogues(reels=replace(CATALOGUE, zones_interdites=())),
         attendre=Horloge().attendre,
         dossier_echecs=tmp_path,
     )
@@ -196,7 +200,9 @@ def test_un_defilement_vers_une_carte_sans_colonne_est_un_reel_suivant() -> None
     # reels, sans colonne ni pseudo, etait lue « meme reel ».
     appareil = _appareil(capture_synthetique(), capture_synthetique(decalage=None))
     executant = ExecutantReel(
-        appareil, replace(CATALOGUE, zones_interdites=()), attendre=Horloge().attendre
+        appareil,
+        Catalogues(reels=replace(CATALOGUE, zones_interdites=())),
+        attendre=Horloge().attendre,
     )
     resultat = executant.executer(DemandeAction("scroller_reel_suivant", 1.0))
     assert resultat.issue is IssueAction.FAITE
@@ -210,7 +216,9 @@ def test_la_carte_d_interets_relevee_est_un_reel_suivant() -> None:
     carte = Capture((CARTE / "carte_interets.jpg").read_bytes(), 750, 1334, 0.0)
     appareil = _appareil(capture_synthetique(), carte)
     executant = ExecutantReel(
-        appareil, replace(CATALOGUE, zones_interdites=()), attendre=Horloge().attendre
+        appareil,
+        Catalogues(reels=replace(CATALOGUE, zones_interdites=())),
+        attendre=Horloge().attendre,
     )
     resultat = executant.executer(DemandeAction("scroller_reel_suivant", 1.0))
     assert resultat.issue is IssueAction.FAITE
@@ -221,7 +229,7 @@ def test_un_coeur_sous_assistivetouch_n_est_jamais_tape() -> None:
     # alors en haut a droite ; le taper ouvrirait son menu. On saute le like.
     ancien = replace(CATALOGUE, zones_interdites=(Zone(628, 297, 745, 415),))
     appareil = _appareil(capture_synthetique(decalage=-96))
-    executant = ExecutantReel(appareil, ancien, attendre=Horloge().attendre)
+    executant = ExecutantReel(appareil, Catalogues(reels=ancien), attendre=Horloge().attendre)
     resultat = executant.executer(AIMER)
     assert resultat.issue is IssueAction.ECHOUEE
     assert resultat.raison == "geste dans une zone interdite"
@@ -240,7 +248,7 @@ def test_aucun_geste_ne_part_dans_une_zone_interdite() -> None:
     x, y = CATALOGUE.point_onglet_reels
     bouchee = replace(CATALOGUE, zones_interdites=(Zone(x - 5, y - 5, x + 5, y + 5),))
     appareil = _appareil(capture_synthetique(**FIL))
-    executant = ExecutantReel(appareil, bouchee, attendre=Horloge().attendre)
+    executant = ExecutantReel(appareil, Catalogues(reels=bouchee), attendre=Horloge().attendre)
     resultat = executant.executer(DemandeAction("aller_onglet_reels", 1.0))
     assert resultat.issue is IssueAction.ECHOUEE
     assert resultat.raison == "geste dans une zone interdite"
@@ -457,7 +465,7 @@ def test_une_attente_qui_deborde_de_loin_arrete_la_session() -> None:
 
     executant = ExecutantReel(
         _appareil(),  # type: ignore[arg-type]
-        CATALOGUE,
+        Catalogues(reels=CATALOGUE),
         attendre=attendre_et_dormir,
         horloge=horloge,
     )
@@ -573,7 +581,7 @@ def _humain(
     horloge = Horloge()
     executant = ExecutantReel(
         appareil,  # type: ignore[arg-type]
-        catalogue,
+        Catalogues(reels=catalogue),
         attendre=horloge.attendre,
         horloge=horloge,
         main=_main(graine),
@@ -862,11 +870,10 @@ def test_sans_balayage_sur_dans_la_liste_on_ne_defile_pas_et_on_revient() -> Non
     horloge = Horloge()
     executant = ExecutantReel(
         appareil,  # type: ignore[arg-type]
-        CATALOGUE,
+        Catalogues(reels=CATALOGUE, profil=profil_etroit),
         attendre=horloge.attendre,
         horloge=horloge,
         main=_main(),
-        profil=profil_etroit,
     )
     assert executant.executer(ABONNEMENTS).issue is IssueAction.FAITE
     assert [type(p) for p in appareil.primitives] == [Tap, Tap]
@@ -878,7 +885,7 @@ def test_un_geste_impossible_rend_l_action_echouee_sans_rien_toucher() -> None:
     etroit = replace(CATALOGUE, zone_balayage=Zone(300, 300, 310, 1100))
     executant = ExecutantReel(
         appareil,  # type: ignore[arg-type]
-        etroit,
+        Catalogues(reels=etroit),
         attendre=horloge.attendre,
         horloge=horloge,
         main=_main(),
@@ -977,3 +984,13 @@ def test_sur_l_ecran_d_accueil_la_remise_en_ordre_ne_touche_rien() -> None:
     appareil = _appareil(accueil_synthetique(), accueil_synthetique())
     assert not _executant(appareil).ramener_aux_reels()
     assert appareil.primitives == []
+
+
+def test_deux_executants_ne_partagent_jamais_leurs_catalogues() -> None:
+    """La publication remplace le catalogue des Reels : chaque executant a sa copie."""
+    catalogues = Catalogues(reels=CATALOGUE)
+    premier = ExecutantReel(_appareil(), catalogues)  # type: ignore[arg-type]
+    second = ExecutantReel(_appareil(), catalogues)  # type: ignore[arg-type]
+    premier._c.reels = replace(CATALOGUE, zones_interdites=())
+    assert catalogues.reels is CATALOGUE
+    assert second._c.reels is CATALOGUE

@@ -18,7 +18,7 @@ from pathlib import Path
 import pytest
 
 from insta_sender.action.executant import DemandeAction, IssueAction
-from insta_sender.action.reel import PUBLICATION_A_BLANC, ExecutantReel
+from insta_sender.action.reel import PUBLICATION_A_BLANC, ExecutantReel, Permissions
 from insta_sender.perception.ecran_creation import CATALOGUE_CREATION_750X1334 as CREATION
 from insta_sender.perception.ecran_post import CATALOGUE_POST_750X1334 as POST
 from insta_sender.perception.ecran_post import decalee
@@ -130,7 +130,7 @@ def _executant(telephone: TelephoneCarrousel, **options: bool) -> ExecutantReel:
         telephone,  # type: ignore[arg-type]
         attendre=horloge.attendre,
         horloge=horloge,
-        **options,
+        permissions=Permissions(**options),
     )
     executant._n.surface = Ecran.FIL
     executant.publication.medias_publication = {

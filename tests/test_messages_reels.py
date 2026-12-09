@@ -14,7 +14,7 @@ import pytest
 from PIL import Image, ImageDraw
 
 from insta_sender.action.executant import DemandeAction, IssueAction, SessionInterrompue
-from insta_sender.action.reel import PARTAGE_DESACTIVE, ExecutantReel
+from insta_sender.action.reel import PARTAGE_DESACTIVE, Catalogues, ExecutantReel, Permissions
 from insta_sender.perception.ecran_messages import (
     CATALOGUE_MESSAGES_750X1334,
     lire_ecran_messages,
@@ -199,12 +199,11 @@ def _executant(
     horloge = Horloge()
     executant = ExecutantReel(
         appareil,
-        CATALOGUE,
+        Catalogues(reels=CATALOGUE),
         attendre=horloge.attendre,
         horloge=horloge,
         main=_main() if humain else None,
-        partager_les_notes=partager,
-        note_a_blanc=a_blanc,
+        permissions=Permissions(partager_les_notes=partager, note_a_blanc=a_blanc),
     )
     return executant, appareil
 
@@ -266,7 +265,7 @@ def test_sans_partage_permis_la_note_ne_s_ouvre_meme_pas(tmp_path: Path) -> None
     horloge = Horloge()
     executant = ExecutantReel(
         appareil,
-        CATALOGUE,
+        Catalogues(reels=CATALOGUE),
         attendre=horloge.attendre,
         horloge=horloge,
         dossier_echecs=tmp_path,

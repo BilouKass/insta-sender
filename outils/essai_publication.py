@@ -36,7 +36,7 @@ from pathlib import Path
 from typing import Any
 
 from insta_sender.action.executant import DemandeAction
-from insta_sender.action.reel import ExecutantReel
+from insta_sender.action.reel import ExecutantReel, Permissions
 from insta_sender.configuration.parametres import charger_parametres
 from insta_sender.transport.aliremote import depuis_options
 from insta_sender.transport.appareil import Appareil, session_appareil
@@ -144,8 +144,7 @@ def principal(argv: list[str] | None = None) -> int:
         gardees = CapturesGardees(appareil, dossier)
         executant = ExecutantReel(
             gardees,
-            publication_a_blanc=True,
-            musique_post=arguments.musique,
+            permissions=Permissions(publication_a_blanc=True, musique_post=arguments.musique),
         )
         executant.publication.medias_publication = {
             0: tuple(m.read_bytes() for m in arguments.media)

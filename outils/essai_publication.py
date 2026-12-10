@@ -1,4 +1,4 @@
-"""Essai a blanc d'une story ou d'un post sur un vrai telephone : rien n'est publie.
+"""Essai d'une story, d'un post ou d'un carrousel sur un vrai telephone ; a blanc par defaut.
 
     uv run python outils/essai_publication.py --appareil ph_7868eba358664b45ba99 \\
         --media captures/releve_publication/medias/neutre_a.jpg [--genre post]
@@ -17,10 +17,18 @@ l'executant reel joue en mode a blanc :
 
 Instagram se ferme, et le media est retire de la galerie, quoi qu'il arrive.
 
-Cet outil ne sait pas publier : `publication_a_blanc` est force, et l'executant ne
-touche « Your story » ni « Share » que si `publier` est vrai, ce qu'il n'est jamais ici. Chaque
-capture est gardee dans `--dossier` (sous `captures/`, hors depot), avec un
-`journal.json`. Le telephone doit etre libre : on ne prend jamais la main a quelqu'un.
+Sans `--publier`, rien n'est publie : `publication_a_blanc` est force, et l'executant ne
+touche ni « Your story » ni « Share ». Chaque capture est gardee dans `--dossier` (sous
+`captures/`, hors depot), avec un `journal.json`. Le telephone doit etre libre : on ne
+prend jamais la main a quelqu'un.
+
+**`--publier` publie pour de vrai** (roadmap V1, B8), sur accord explicite de Baptiste
+seulement. Il exige `--compte`, le compte connecte sur le telephone, et ce nom tape a
+nouveau au clavier avant tout depot : dans un vrai terminal, jamais par un tube, pour
+qu'aucun script ni agent ne puisse publier seul. Apres « Your story » ou « Share »,
+l'outil garde une capture toutes les `PAS_RELEVE_S` secondes pendant
+`--attente-apres-partage` (l'envoi en cours, puis le succes) : fermer Instagram tout de
+suite risquerait de couper l'envoi. A verifier ensuite dans `insta stats publications`.
 
 Hors de la ligne de commande `insta` : c'est un essai, pas une operation du produit.
 """
@@ -29,20 +37,25 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import sys
 import time
+from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from insta_sender.action.executant import DemandeAction
+from insta_sender.action.executant import DemandeAction, IssueAction
 from insta_sender.action.reel import ExecutantReel, Permissions
+from insta_sender.action.reel.constantes import PUBLICATION_A_BLANC
 from insta_sender.configuration.parametres import charger_parametres
 from insta_sender.transport.aliremote import depuis_options
 from insta_sender.transport.appareil import Appareil, session_appareil
 from insta_sender.transport.modeles import Capture, Controle
 
 ETIQUETTE = "insta-sender essai publication (Claude)"
+PAS_RELEVE_S = 3.0
+"""L'ecart entre deux captures du releve d'apres la publication."""
 RACINE = Path(__file__).resolve().parent.parent
 
 
@@ -97,12 +110,58 @@ def analyser(argv: list[str] | None) -> argparse.Namespace:
     analyseur.add_argument(
         "--plafond-credits", type=float, default=400.0, help="depense maximale de l'essai"
     )
+    analyseur.add_argument(
+        "--publier",
+        action="store_true",
+        help="PUBLIE pour de vrai, apres confirmation tapee du nom du compte",
+    )
+    analyseur.add_argument(
+        "--compte", default=None, help="avec --publier : le compte connecte sur le telephone"
+    )
+    analyseur.add_argument(
+        "--attente-apres-partage",
+        type=float,
+        default=30.0,
+        help="avec --publier : secondes de releve apres le partage, avant de fermer",
+    )
     return analyseur.parse_args(argv)
+
+
+def confirmer_publication(
+    compte: str | None,
+    genre: str,
+    entree: Callable[[str], str] = input,
+    terminal: Callable[[], bool] = sys.stdin.isatty,
+) -> str | None:
+    """Fait taper le nom du compte avant une vraie publication ; None si c'est confirme.
+
+    Rend la raison du refus : pas de compte, pas de terminal (un tube ou un agent ne
+    confirme rien), ou un nom qui ne correspond pas.
+    """
+    if not compte:
+        return "--publier demande --compte, le compte connecte sur le telephone"
+    if not terminal():
+        return "--publier se confirme au clavier, dans un terminal : refuse sans terminal"
+    try:
+        tape = entree(
+            f"Publication REELLE ({genre}) sur {compte}. Tapez le nom du compte pour publier : "
+        )
+    except EOFError:
+        return "confirmation interrompue"
+    if tape.strip() != compte:
+        return f"confirmation refusee : {tape.strip()!r} n'est pas {compte!r}"
+    return None
 
 
 def principal(argv: list[str] | None = None) -> int:
     """Depose, joue a blanc, ferme, retire ; ecrit le journal. 0 si tout est rendu propre."""
     arguments = analyser(argv)
+    if arguments.publier:
+        # Avant tout : ni depot, ni credit, ni telephone pris sans confirmation.
+        refus = confirmer_publication(arguments.compte, arguments.genre)
+        if refus is not None:
+            print(refus, file=sys.stderr)
+            return 4
     parametres = charger_parametres()
     if parametres.aliremote_cle is None:
         print("aucune cle ALI dans .env", file=sys.stderr)
@@ -114,6 +173,8 @@ def principal(argv: list[str] | None = None) -> int:
         "debut": horodatage,
         "media": [str(m) for m in arguments.media],
         "genre": arguments.genre,
+        "publier": arguments.publier,
+        "compte": arguments.compte,
     }
     plateforme = depuis_options(
         cle=parametres.aliremote_cle.get_secret_value(),
@@ -144,7 +205,11 @@ def principal(argv: list[str] | None = None) -> int:
         gardees = CapturesGardees(appareil, dossier)
         executant = ExecutantReel(
             gardees,
-            permissions=Permissions(publication_a_blanc=True, musique_post=arguments.musique),
+            permissions=Permissions(
+                publier=arguments.publier,
+                publication_a_blanc=not arguments.publier,
+                musique_post=arguments.musique,
+            ),
         )
         executant.publication.medias_publication = {
             0: tuple(m.read_bytes() for m in arguments.media)
@@ -169,12 +234,19 @@ def principal(argv: list[str] | None = None) -> int:
                         "raison": resultat.raison,
                         "duree_s": round(time.monotonic() - debut, 1),
                     }
+                    if arguments.publier and resultat.issue is not IssueAction.ECHOUEE:
+                        journal["releve_apres_partage"] = relever(
+                            gardees, arguments.attente_apres_partage
+                        )
             finally:
                 # Meme bloque dans la creation, Instagram est au premier plan : le
                 # selecteur d'apps le ferme, et le telephone revient a l'ecran d'accueil.
                 journal["fermeture"] = executant.fermer_instagram()
-        raison = journal.get(arguments.genre, {}).get("raison")
-        code = 0 if raison == "publication a blanc" else 1
+        resultat_essai = journal.get(arguments.genre, {})
+        if arguments.publier:
+            code = 0 if resultat_essai.get("issue") == IssueAction.FAITE.value else 1
+        else:
+            code = 0 if resultat_essai.get("raison") == PUBLICATION_A_BLANC else 1
     except Exception as erreur:
         journal["erreur"] = f"{type(erreur).__name__} : {erreur}"
     finally:
@@ -203,6 +275,20 @@ def principal(argv: list[str] | None = None) -> int:
         )
         print(json.dumps(journal, ensure_ascii=False))
     return code
+
+
+def relever(
+    gardees: CapturesGardees,
+    secondes: float,
+    dormir: Callable[[float], None] = time.sleep,
+) -> list[int]:
+    """Une capture toutes les `PAS_RELEVE_S` secondes ; rend leurs rangs dans le dossier."""
+    rangs = []
+    for _ in range(math.ceil(max(0.0, secondes) / PAS_RELEVE_S)):
+        dormir(PAS_RELEVE_S)
+        gardees.capture()
+        rangs.append(gardees.rang)
+    return rangs
 
 
 if __name__ == "__main__":

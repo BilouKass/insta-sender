@@ -14,6 +14,7 @@ from datetime import date, timedelta
 from insta_sender.action.executant import (
     DemandeAction,
     IssueAction,
+    NatureInterruption,
     ResultatAction,
     SessionInterrompue,
 )
@@ -59,7 +60,9 @@ class FauxExecutant:
     def executer(self, demande: DemandeAction) -> ResultatAction:
         self.appels += 1
         if self.appels == self.interrompre_au:
-            raise SessionInterrompue("quelqu'un a pris la main")
+            raise SessionInterrompue(
+                "quelqu'un a pris la main", nature=NatureInterruption.CANAL
+            )
         issue = self.issues.get(demande.nom, IssueAction.FAITE)
         return ResultatAction(issue, demande.duree_prevue_s)
 

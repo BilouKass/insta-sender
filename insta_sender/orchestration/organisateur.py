@@ -3,6 +3,8 @@
 Chantier du 2026-11-12 (sessions reelles par compte, etape B4). Un processus par
 telephone. Pour la journee courante, il :
 
+0. repare ce qu'un arret brutal a pu laisser : Instagram ouvert, medias d'un jour
+   passe dans la galerie (`menage`, 2026-12-10) ;
 1. ouvre (ou reprend) la journee de chaque compte du telephone ;
 2. les fait passer une par une sur le telephone (`ordonner_sur_telephone`) : une
    session qui tombe sur le telephone occupe attend, plus un ecart tire par compte ;
@@ -31,7 +33,6 @@ from pathlib import Path
 from typing import Protocol
 
 from insta_sender.action.executant import Executant
-from insta_sender.comportement.aleatoire import Aleatoire, graine_session
 from insta_sender.configuration.journalisation import journal
 from insta_sender.orchestration.contenu import (
     ContenuDuJour,
@@ -40,6 +41,7 @@ from insta_sender.orchestration.contenu import (
     retirer_medias,
 )
 from insta_sender.orchestration.horloges import HorlogeSimulee
+from insta_sender.orchestration.incidents import SEUIL_PAR_DEFAUT, SuiviIncidents
 from insta_sender.orchestration.journee import (
     JourneeOuverte,
     clore_journee_notee,
@@ -48,15 +50,17 @@ from insta_sender.orchestration.journee import (
     manquer_session,
     ouvrir_journee,
 )
+from insta_sender.orchestration.menage import faire_le_menage
 from insta_sender.persistance.affectations import Affectation
 from insta_sender.persistance.depot import DepotComptes
 from insta_sender.persistance.journees import (
+    FinSession,
     RegistreJournees,
     SessionDuJour,
     StatutSession,
 )
 from insta_sender.scenario.niches import LexiqueNiches
-from insta_sender.scenario.partage_telephone import LOI_DEBORDEMENT, ordonner_sur_telephone
+from insta_sender.scenario.partage_telephone import debordement_tire, ordonner_sur_telephone
 from insta_sender.scenario.schema import ReglesWarmup
 from insta_sender.session.parcours import ChaineContenu
 from insta_sender.transport.consommation import ConsommationAgence
@@ -119,6 +123,10 @@ class Poste(Protocol):
         """Retire de la galerie un fichier que nous y avons depose."""
         ...
 
+    def remettre_en_ordre(self) -> str | None:
+        """Ferme Instagram apres un arret brutal ; None si c'est fait, sinon pourquoi."""
+        ...
+
 
 @dataclass(frozen=True)
 class ReglagesOrganisateur:
@@ -141,6 +149,12 @@ class ReglagesOrganisateur:
     contenu: ContenuDuJour | None = None
     """La bibliotheque, son registre et le publicateur (2026-12-01) ; None, rien n'est
     publie. Un compte sans modele a son affectation ne publie rien non plus."""
+    dossier_incidents: Path | None = None
+    """Le registre des incidents et des quarantaines (D7, 2026-12-10) : un compte en
+    quarantaine ne joue rien, et chaque fin de session y est notee. None : ni l'un ni
+    l'autre (essais, tests)."""
+    incidents_avant_quarantaine: int = SEUIL_PAR_DEFAUT
+    """Les incidents de suite qui mettent un compte en quarantaine."""
 
 
 @dataclass
@@ -155,6 +169,10 @@ class BilanTelephone:
     """`compte:rang` -> raison."""
     credits_estimes: float = 0.0
     arret: str | None = None
+    menage: list[str] = field(default_factory=list)
+    """Ce que le lancement a repare apres un arret brutal (`menage.faire_le_menage`)."""
+    quarantaines: dict[str, str] = field(default_factory=dict)
+    """Les comptes mis en quarantaine ce jour-la -> raison (D7)."""
 
 
 def verifier_telephone(affectations: Sequence[Affectation]) -> str:
@@ -199,10 +217,17 @@ class _Telephone:
     contenus: dict[str, ChaineContenu] = field(default_factory=dict)
     fins_creneaux: dict[str, float] = field(default_factory=dict)
     echecs_de_suite: int = 0
+    incidents: SuiviIncidents | None = None
 
-    def manquer(self, compte: str, session: SessionDuJour, raison: str) -> None:
+    def manquer(
+        self,
+        compte: str,
+        session: SessionDuJour,
+        raison: str,
+        fin: FinSession = FinSession.NON_JOUEE,
+    ) -> None:
         """Renonce a la session, au journal et au bilan."""
-        manquer_session(self.journees, self.ouvertes[compte], session.index, raison)
+        manquer_session(self.journees, self.ouvertes[compte], session.index, raison, fin)
         self.bilan.manquees[f"{compte}:{session.index}"] = raison
         _journal.info(
             "organisateur.manquee", compte=compte, session=session.index, raison=raison
@@ -240,7 +265,17 @@ def organiser_jour(
         BilanTelephone(telephone, jour),
         {a.compte: a for a in affectations},
         fins_creneaux={c.nom: _en_minutes(c.fin) for c in regles.creneaux_horaires},
+        incidents=(
+            None
+            if reglages.dossier_incidents is None
+            else SuiviIncidents.dans(
+                reglages.dossier_incidents, reglages.incidents_avant_quarantaine
+            )
+        ),
     )
+    # Avant d'ouvrir la journee : elle marquerait coupees les sessions du jour restees
+    # `en_cours`, et le menage ne saurait plus qu'Instagram a pu rester ouvert.
+    t.bilan.menage = faire_le_menage(journees, [a.compte for a in affectations], poste, jour)
     for affectation in affectations:
         contenu = _contenu(reglages, affectation)
         ouverte = ouvrir_journee(
@@ -325,10 +360,8 @@ def _limite(t: _Telephone, compte: str, session: SessionDuJour) -> float:
     """
     fin = t.fins_creneaux.get(session.creneau, 24 * 60.0)
     ouverte = t.ouvertes[compte]
-    alea = Aleatoire(
-        graine_session(ouverte.etat.graine, ouverte.journal.date.isoformat(), session.index + 1)
-    ).derive("telephone")
-    return fin + t.regles.distributions[LOI_DEBORDEMENT].tirer(alea.derive("debordement"))
+    jour_iso = ouverte.journal.date.isoformat()
+    return fin + debordement_tire(t.regles, ouverte.etat.graine, jour_iso, session.index)
 
 
 def _attendre_l_heure(t: _Telephone, compte: str, session: SessionDuJour) -> bool:
@@ -348,7 +381,11 @@ def _attendre_l_heure(t: _Telephone, compte: str, session: SessionDuJour) -> boo
 
 
 def _jouer(t: _Telephone, compte: str, session: SessionDuJour) -> None:
-    """Verifie le plafond, le telephone et le compte, puis joue la session."""
+    """Verifie la quarantaine, le plafond, le telephone et le compte, puis joue la session."""
+    gel = _gel(t, compte)
+    if gel is not None:
+        t.manquer(compte, session, gel, FinSession.QUARANTAINE)
+        return
     estimation = (
         duree_a_jouer(t.ouvertes[compte], session.index) * t.reglages.credits_par_minute
     )
@@ -404,11 +441,31 @@ def _jouer(t: _Telephone, compte: str, session: SessionDuJour) -> None:
             t.bilan.manquees[f"{compte}:{session.index}"] = session.detail
         return
     t.echecs_de_suite = 0
+    _noter_la_fin(t, compte, session)
     t.bilan.credits_estimes += estimation
     if session.statut == StatutSession.FAITE:
         t.bilan.faites.append(f"{compte}:{session.index}")
     elif session.statut == StatutSession.MANQUEE:
         t.bilan.manquees[f"{compte}:{session.index}"] = session.detail
+
+
+def _gel(t: _Telephone, compte: str) -> str | None:
+    """Pourquoi le compte ne doit pas jouer (quarantaine, registre illisible) ; None : il joue.
+
+    Relu avant chaque session : une quarantaine levee en cours de journee vaut des la
+    session suivante.
+    """
+    return None if t.incidents is None else t.incidents.gel(compte)
+
+
+def _noter_la_fin(t: _Telephone, compte: str, session: SessionDuJour) -> None:
+    """Porte la fin de la session au registre des incidents ; note une quarantaine qui
+    commence au bilan du jour."""
+    quarantaine = (
+        None if t.incidents is None else t.incidents.noter(compte, t.bilan.jour, session)
+    )
+    if quarantaine is not None:
+        t.bilan.quarantaines[compte] = quarantaine.raison
 
 
 def _clore(t: _Telephone, compte: str) -> None:
@@ -447,6 +504,7 @@ class PosteSimule:
         self.retires: list[str] = []
         self.agence: ConsommationAgence | None = None
         """Pour les tests : les credits de l'agence que le simule doit annoncer."""
+        self.remises_en_ordre = 0
 
     def occupe(self) -> str | None:
         """Toujours libre."""
@@ -480,3 +538,8 @@ class PosteSimule:
     def retirer_media(self, reference: str) -> None:
         """Un retrait simule : note la reference."""
         self.retires.append(reference)
+
+    def remettre_en_ordre(self) -> str | None:
+        """Rien a fermer : compte seulement les appels."""
+        self.remises_en_ordre += 1
+        return None

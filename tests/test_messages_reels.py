@@ -355,7 +355,9 @@ def test_hors_de_la_note_partager_ne_touche_rien() -> None:
 
 
 def test_bloque_dans_la_note_la_session_s_arrete() -> None:
-    # Apres la croix, un ecran inconnu : ni la note, ni les messages.
-    executant, _ = _executant(editeur(prete=True), editeur(prete=True), capture_synthetique())
+    # Apres la croix, un ecran inconnu : ni la note, ni les messages, ni les onglets,
+    # et les gestes de retour n'en sortent pas (D7).
+    inconnu = capture_synthetique(sans_barre=True)
+    executant, _ = _executant(editeur(prete=True), editeur(prete=True), *[inconnu] * 8)
     with pytest.raises(SessionInterrompue, match="bloque dans la note"):
         executant.executer(DemandeAction("partager_note", 0.0))

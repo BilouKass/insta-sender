@@ -62,21 +62,21 @@ class Regard:
         try:
             return lire_ecran_creation(capture, self._c.creation)
         except ValueError as erreur:
-            raise SessionInterrompue(f"capture illisible : {erreur}") from erreur
+            raise SessionInterrompue.canal(f"capture illisible : {erreur}") from erreur
 
     def post(self, capture: Capture) -> EcranPost:
         """L'ecran « New post » et ses suivants lus sur la capture."""
         try:
             return lire_ecran_post(capture, self._c.post)
         except ValueError as erreur:
-            raise SessionInterrompue(f"capture illisible : {erreur}") from erreur
+            raise SessionInterrompue.canal(f"capture illisible : {erreur}") from erreur
 
     def profil(self, capture: Capture) -> EcranProfil:
         """Le profil, la visionneuse ou la liste d'abonnements lus sur la capture."""
         try:
             return lire_ecran_profil(capture, self._c.profil, self._c.reels)
         except ValueError as erreur:
-            raise SessionInterrompue(f"capture illisible : {erreur}") from erreur
+            raise SessionInterrompue.canal(f"capture illisible : {erreur}") from erreur
 
     def sur_reels(self, verifier: Callable[[EcranReels], bool]) -> Callable[[Capture], bool]:
         """Une post-condition sur l'ecran des Reels, appliquee a une capture brute."""
@@ -91,21 +91,21 @@ class Regard:
         try:
             return lire_ecran_profil(capture, self._c.profil, self._c.reels).est_profil
         except ValueError as erreur:
-            raise SessionInterrompue(f"capture illisible : {erreur}") from erreur
+            raise SessionInterrompue.canal(f"capture illisible : {erreur}") from erreur
 
     def reels(self, capture: Capture) -> EcranReels:
         """Lit une capture ; une capture que le catalogue ne lit pas arrete tout."""
         try:
             return lire_ecran_reels(capture, self._c.reels)
         except ValueError as erreur:
-            raise SessionInterrompue(f"capture illisible : {erreur}") from erreur
+            raise SessionInterrompue.canal(f"capture illisible : {erreur}") from erreur
 
     def recherche(self, capture: Capture) -> EcranRecherche:
         """L'ecran de recherche lu sur la capture."""
         try:
             return lire_ecran_recherche(capture, self._c.recherche, self._c.reels)
         except ValueError as erreur:
-            raise SessionInterrompue(f"capture illisible : {erreur}") from erreur
+            raise SessionInterrompue.canal(f"capture illisible : {erreur}") from erreur
 
     def plein_ecran(
         self,
@@ -125,7 +125,7 @@ class Regard:
             try:
                 ecran = lire_ecran_reels(capture, catalogue)
             except ValueError as erreur:
-                raise SessionInterrompue(f"capture illisible : {erreur}") from erreur
+                raise SessionInterrompue.canal(f"capture illisible : {erreur}") from erreur
             if not ecran.barre_presente and ecran.decalage_colonne is not None:
                 return ecran, catalogue
         return None
@@ -135,7 +135,7 @@ class Regard:
         try:
             return lire_ecran_fil(capture, self._c.fil, self._c.reels)
         except ValueError as erreur:
-            raise SessionInterrompue(f"capture illisible : {erreur}") from erreur
+            raise SessionInterrompue.canal(f"capture illisible : {erreur}") from erreur
 
     def sur_le_fil(self, capture: Capture) -> bool:
         """Vrai si la capture montre le fil d'accueil."""
@@ -146,7 +146,7 @@ class Regard:
         try:
             return lire_ecran_messages(capture, self._c.messages)
         except ValueError as erreur:
-            raise SessionInterrompue(f"capture illisible : {erreur}") from erreur
+            raise SessionInterrompue.canal(f"capture illisible : {erreur}") from erreur
 
     def sur_les_messages(self, capture: Capture) -> bool:
         """Vrai si la capture montre l'onglet Messages."""

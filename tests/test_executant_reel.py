@@ -12,8 +12,18 @@ from pathlib import Path
 
 import pytest
 
-from insta_sender.action.executant import DemandeAction, IssueAction, SessionInterrompue
+from insta_sender.action.executant import (
+    DemandeAction,
+    IssueAction,
+    NatureInterruption,
+    SessionInterrompue,
+)
 from insta_sender.action.reel import PUBS_GARDEES_MAX, Catalogues, ExecutantReel
+from insta_sender.action.reel.constantes import (
+    ECHAPPEMENTS_MAX,
+    RETOURS_PAR_ECHAPPEMENT,
+    SORTI_PAR_RETOUR,
+)
 from insta_sender.comportement.aleatoire import Aleatoire
 from insta_sender.geste.configuration_humaine import charger_config_gestes
 from insta_sender.geste.humain import MainHumaine, tirer_style
@@ -120,12 +130,14 @@ def test_un_like_que_l_ecran_ne_montre_jamais_est_incertain_donc_compte() -> Non
     assert len(appareil.primitives) == 1
 
 
-def test_hors_des_reels_la_session_s_arrete_sans_geste() -> None:
-    # Un ecran que l'on ne sait pas refermer ; un autre onglet, lui, se quitte.
+def test_hors_des_reels_trois_retours_sans_tap_puis_la_session_s_arrete() -> None:
+    # Un ecran que l'on ne sait pas refermer ; un autre onglet, lui, se quitte. Depuis D7
+    # (2026-12-10), le geste de retour est tente avant l'arret, et jamais un tap.
     appareil = _appareil(_ecran_inconnu())
-    with pytest.raises(SessionInterrompue, match="pas sur les Reels"):
+    with pytest.raises(SessionInterrompue, match="pas sur les Reels") as arret:
         _executant(appareil).executer(AIMER)
-    assert appareil.primitives == []
+    assert arret.value.nature is NatureInterruption.ECRAN
+    assert _que_des_retours(appareil.primitives, RETOURS_PAR_ECHAPPEMENT)
 
 
 def test_une_capture_d_une_autre_taille_arrete_la_session() -> None:
@@ -276,10 +288,41 @@ def test_un_defilement_qui_revient_sur_le_meme_reel_est_un_echec() -> None:
 
 
 def test_hors_des_reels_on_ne_balaie_pas() -> None:
+    # Aucun defilement : seulement les gestes de retour, depuis le bord gauche.
     appareil = _appareil(_ecran_inconnu())
     with pytest.raises(SessionInterrompue):
         _executant(appareil).executer(DEFILER)
-    assert appareil.primitives == []
+    assert _que_des_retours(appareil.primitives, RETOURS_PAR_ECHAPPEMENT)
+
+
+def _que_des_retours(primitives: list[Primitive], nombre: int) -> bool:
+    """Vrai si ce sont `nombre` gestes de retour : balayages partis du bord gauche."""
+    return len(primitives) == nombre and all(
+        isinstance(p, Balayage) and p.x1 < 30 and p.x2 > p.x1 and p.y1 == p.y2
+        for p in primitives
+    )
+
+
+def test_un_ecran_inconnu_dont_le_retour_fait_sortir_n_arrete_pas_la_session() -> None:
+    # Definition d'un incident (D7) : un ecran sans issue n'en est un que si le retour
+    # echoue. Ici, un retour ramene les Reels : l'action echoue, la session continue.
+    appareil = _appareil(_ecran_inconnu(), _ecran_inconnu(), capture_synthetique())
+    executant = _executant(appareil)
+    resultat = executant.executer(AIMER)
+    assert resultat.issue is IssueAction.ECHOUEE
+    assert resultat.raison.startswith(SORTI_PAR_RETOUR)
+    assert _que_des_retours(appareil.primitives, 1)
+    assert executant.ecran_cru is Ecran.REELS_ONGLET
+
+
+def test_au_dela_de_trois_echappements_l_ecran_sans_issue_arrete_la_session() -> None:
+    tour = (_ecran_inconnu(), _ecran_inconnu(), capture_synthetique())
+    appareil = _appareil(*tour)
+    executant = _executant(appareil)
+    for _ in range(ECHAPPEMENTS_MAX):
+        assert executant.executer(AIMER).raison.startswith(SORTI_PAR_RETOUR)
+    with pytest.raises(SessionInterrompue, match="pas sur les Reels"):
+        executant.executer(AIMER)
 
 
 # -- aller sur l'onglet Reels ------------------------------------------------------
@@ -435,7 +478,8 @@ def test_trois_echecs_identiques_sans_geste_arretent_la_session() -> None:
         assert executant.executer(onglet).raison == "pas de barre d'onglets"
     with pytest.raises(SessionInterrompue, match="3 fois de suite"):
         executant.executer(onglet)
-    assert appareil.primitives == []
+    # Aucune barre d'onglets : avant l'arret, seulement les gestes de retour (D7).
+    assert _que_des_retours(appareil.primitives, RETOURS_PAR_ECHAPPEMENT)
 
 
 def test_un_succes_entre_deux_echecs_remet_le_compte_a_zero() -> None:
@@ -521,6 +565,8 @@ def test_quelqu_un_qui_prend_la_main_interrompt_la_session() -> None:
     with pytest.raises(SessionInterrompue, match=r"appareil.controle_repris") as info:
         _executant(appareil).executer(AIMER)
     assert isinstance(info.value.__cause__, ControleRepris)
+    # Le canal n'est pas un ecran : aucun geste de retour, ce n'est pas un incident (D7).
+    assert info.value.nature is NatureInterruption.CANAL
 
 
 def test_un_geste_sans_reponse_dont_l_effet_se_voit_est_fait() -> None:
@@ -766,7 +812,9 @@ def test_bloque_sur_un_profil_la_session_s_arrete_apres_deux_retours() -> None:
     appareil = _appareil(*(profil_synthetique() for _ in range(8)))
     with pytest.raises(SessionInterrompue, match="profil"):
         _executant(appareil).executer(REVENIR)
-    assert len(appareil.primitives) == 2
+    # Deux chevrons, puis les gestes de retour du bord gauche avant l'arret (D7).
+    assert all(isinstance(p, Tap) for p in appareil.primitives[:2])
+    assert _que_des_retours(appareil.primitives[2:], RETOURS_PAR_ECHAPPEMENT)
 
 
 def test_la_main_tape_le_pseudo_et_le_chevron_dans_leurs_cibles() -> None:
@@ -969,14 +1017,16 @@ def test_une_feuille_ouverte_avant_un_geste_est_fermee_puis_le_geste_part() -> N
 
 def test_au_dela_de_trois_retablissements_la_session_s_arrete() -> None:
     tour = (demi_feuille_synthetique(), _reel(A), _reel(A), _reel(B))
-    appareil = _appareil(*tour, *tour, *tour, demi_feuille_synthetique())
+    bloque = [demi_feuille_synthetique()] * (RETOURS_PAR_ECHAPPEMENT + 2)
+    appareil = _appareil(*tour, *tour, *tour, *bloque)
     executant, _ = _humain(appareil)
     suivant = DemandeAction("scroller_reel_suivant", 0.0)
     for _ in range(3):
         assert executant.executer(suivant).issue is IssueAction.FAITE
     with pytest.raises(SessionInterrompue):
         executant.executer(suivant)
-    assert len(appareil.primitives) == 6
+    # Six gestes de jeu, puis les retours tentes sur la feuille qui ne part pas (D7).
+    assert _que_des_retours(appareil.primitives[6:], RETOURS_PAR_ECHAPPEMENT)
 
 
 def test_sur_l_ecran_d_accueil_la_remise_en_ordre_ne_touche_rien() -> None:

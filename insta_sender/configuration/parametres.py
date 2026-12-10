@@ -96,6 +96,12 @@ class Parametres(BaseSettings):
         description="credits de toute l'agence au-dela desquels aucune session ne part ;"
         " vide : le forfait inclus du jour",
     )
+    incidents_avant_quarantaine: int = Field(
+        default=3,
+        ge=1,
+        description="incidents de suite qui mettent un compte en quarantaine (D7) ;"
+        " definition d'un incident : orchestration/incidents.py",
+    )
     publication_a_blanc: bool = Field(
         default=False,
         description="jouer chaque publication jusqu'au bouton qui publie, sans le toucher",
@@ -180,6 +186,11 @@ class Parametres(BaseSettings):
     def dossier_journees(self) -> Path:
         """Le plan du jour de chaque compte et le statut de ses sessions."""
         return self.dossier_donnees / "journees"
+
+    @property
+    def dossier_incidents(self) -> Path:
+        """Les incidents et la quarantaine de chaque compte, un fichier par compte (D7)."""
+        return self.dossier_donnees / "incidents"
 
 
 def fichier_env() -> Path:

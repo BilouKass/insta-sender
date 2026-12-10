@@ -13,7 +13,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from enum import StrEnum
 
-from insta_sender.action.executant import IssueAction
+from insta_sender.action.executant import IssueAction, NatureInterruption, SessionInterrompue
 from insta_sender.scenario.actions_uniques import ActionUniquePrevue
 from insta_sender.scenario.placement_publications import (
     ConsultationPrevue,
@@ -119,6 +119,8 @@ class FilSession:
         self.a_consomme = False
         """Vrai des qu'une action de consommation a pris du temps depuis le dernier
         element intercale : un element n'est jamais emis deux fois de suite."""
+        self.interruption: NatureInterruption | None = None
+        """Pourquoi l'executant a arrete la session ; None tant qu'il ne l'a pas fait."""
         self._evenements: list[Evenement] = []
 
     @contextmanager
@@ -160,6 +162,11 @@ class FilSession:
                 temps_consomme=temps_consomme,
             )
         )
+
+    def interrompre(self, arret: SessionInterrompue) -> None:
+        """L'executant arrete la session : la ligne au journal, et sa nature retenue (D7)."""
+        self.noter("session", Issue.INTERROMPUE, 0, str(arret))
+        self.interruption = arret.nature
 
     def journal(self) -> tuple[Evenement, ...]:
         """Le journal de la session, dans l'ordre."""

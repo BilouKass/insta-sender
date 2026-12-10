@@ -60,8 +60,47 @@ class ResultatAction:
     raison: str = ""
 
 
+class NatureInterruption(StrEnum):
+    """Pourquoi une session s'arrete ; ce qui decide si c'est un incident du compte.
+
+    La definition d'un incident est dans `orchestration/incidents.py` (D7, 2026-12-10) :
+    seuls `ECRAN` (apres l'echappement par retour) et `COMPTE` en sont.
+    """
+
+    ECRAN = "ecran"
+    """Un ecran inconnu, ou un blocage dans un ecran connu : Instagram ne laisse pas
+    continuer (une mise a jour, typiquement)."""
+    COMPTE = "compte"
+    """Le compte est en difficulte : verification demandee, deconnexion, « Try again
+    later ». Rien ne la leve encore : ces ecrans sont a relever."""
+    CANAL = "canal"
+    """Le telephone ou le lien avec lui : main reprise, canal perdu, capture illisible,
+    AssistiveTouch qui ne se range pas."""
+    TEMPS = "temps"
+    """Le temps a saute : une veille, une action sans fin."""
+    LIMITE = "limite"
+    """Un garde-fou de l'appelant (plafond d'un essai) : ni le compte ni l'ecran."""
+
+
 class SessionInterrompue(Exception):
-    """Continuer la session n'a plus de sens : le moteur s'arrete et rend le reste."""
+    """Continuer la session n'a plus de sens : le moteur s'arrete et rend le reste.
+
+    Chaque levee dit sa `nature` : c'est elle, jamais le texte, qui classe l'arret.
+    """
+
+    def __init__(self, raison: str, *, nature: NatureInterruption) -> None:
+        super().__init__(raison)
+        self.nature = nature
+
+    @classmethod
+    def ecran(cls, raison: str) -> SessionInterrompue:
+        """Un ecran sans issue : inconnu, ou bloque dans un ecran connu."""
+        return cls(raison, nature=NatureInterruption.ECRAN)
+
+    @classmethod
+    def canal(cls, raison: str) -> SessionInterrompue:
+        """Le telephone ou le lien avec lui : main reprise, capture illisible..."""
+        return cls(raison, nature=NatureInterruption.CANAL)
 
 
 class Executant(Protocol):

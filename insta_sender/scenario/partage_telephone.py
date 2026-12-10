@@ -62,6 +62,18 @@ class _Candidate:
     debordement: float
 
 
+def alea_telephone(graine: int, jour_iso: str, index: int) -> Aleatoire:
+    """Le sous-flux du partage du telephone pour la session de rang `index` : meme rang que
+    la session du moteur, sous-flux a part, si bien qu'il ne change aucun autre tirage."""
+    return Aleatoire(graine_session(graine, jour_iso, index + 1)).derive("telephone")
+
+
+def debordement_tire(regles: ReglesWarmup, graine: int, jour_iso: str, index: int) -> float:
+    """Le debordement de creneau tire pour cette session : celui d'`ordonner_sur_telephone`."""
+    alea = alea_telephone(graine, jour_iso, index).derive("debordement")
+    return regles.distributions[LOI_DEBORDEMENT].tirer(alea)
+
+
 def ordonner_sur_telephone(
     regles: ReglesWarmup,
     plans: Mapping[str, tuple[int, JourPlanifie]],
@@ -79,11 +91,7 @@ def ordonner_sur_telephone(
     candidates: list[_Candidate] = []
     for compte, (graine, plan) in plans.items():
         for session in plan.sessions:
-            # Meme rang que la session du moteur, sous-flux a part : le partage du
-            # telephone ne change aucun autre tirage de la session.
-            alea = Aleatoire(graine_session(graine, jour_iso, session.index + 1)).derive(
-                "telephone"
-            )
+            alea = alea_telephone(graine, jour_iso, session.index)
             candidates.append(
                 _Candidate(
                     compte,

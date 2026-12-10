@@ -68,7 +68,7 @@ class Profil(Surface):
                 self._n.depiler(Ecran.PROFIL_AUTRE)
                 return IssueAction.FAITE, ""
             if not ecran.est_visionneuse:
-                raise SessionInterrompue("ecran inattendu en quittant une story")
+                raise SessionInterrompue.ecran("ecran inattendu en quittant une story")
             balayage = self._p.balayer_bas(
                 None, cadre(self._c.profil.zone_visionneuse), Balayage(375, 450, 375, 1000)
             )
@@ -81,7 +81,7 @@ class Profil(Surface):
             if issue is not IssueAction.ECHOUEE:
                 self._n.depiler(Ecran.PROFIL_AUTRE)
                 return issue, ""
-        raise SessionInterrompue("visionneuse de story qui ne se ferme pas")
+        raise SessionInterrompue.ecran("visionneuse de story qui ne se ferme pas")
 
     def _parcourir_posts(self, demande: DemandeAction) -> IssueEtRaison:
         """La grille du profil : monter, regarder, redescendre ; toujours sur le profil."""
@@ -155,7 +155,7 @@ class Profil(Surface):
             if issue is not IssueAction.ECHOUEE:
                 self._n.depiler(Ecran.PROFIL_AUTRE)
                 return issue, ""
-        raise SessionInterrompue("bloque sur la liste des abonnements")
+        raise SessionInterrompue.ecran("bloque sur la liste des abonnements")
 
     def _lire_profil(self) -> EcranProfil:
         """Capture et lit l'ecran comme un profil, une liste ou une visionneuse."""

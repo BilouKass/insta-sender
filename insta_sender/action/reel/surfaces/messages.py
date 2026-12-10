@@ -201,7 +201,7 @@ class Messages(Surface):
             if self._p.interdit(tap):
                 break
             self._p.jouer_sans_verifier(tap)
-        raise SessionInterrompue("bloque dans la note : pas de retour aux messages")
+        raise SessionInterrompue.ecran("bloque dans la note : pas de retour aux messages")
 
     def actions(self) -> Actions:
         """Les actions que cette surface joue, par nom et par surface."""

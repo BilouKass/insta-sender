@@ -51,6 +51,10 @@ CORRESPONDANCES: dict[str, str] = {
     "affectation lister": "GET /affectations",
     "affectation ajouter": "PUT /affectations/{compte}",
     "affectation retirer": "DELETE /affectations/{compte}",
+    # Quarantaine des comptes, D7, 2026-12-10.
+    "compte quarantaine lister": "GET /flotte/quarantaines",
+    "compte quarantaine mettre": "PUT /comptes/{compte}/quarantaine",
+    "compte quarantaine lever": "DELETE /comptes/{compte}/quarantaine",
     # Mode distant, 2026-11-15.
     "utilisateur lister": "GET /utilisateurs",
     "utilisateur ajouter": "PUT /utilisateurs/{nom}",

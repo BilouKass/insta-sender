@@ -88,6 +88,10 @@ class BilanJour(TypedDict):
     manquees: dict[str, str]
     credits_estimes: int
     arret: str | None
+    menage: list[str]
+    """Ce que le lancement a repare apres un arret brutal (2026-12-10)."""
+    quarantaines: dict[str, str]
+    """Les comptes mis en quarantaine ce jour-la -> raison (D7, 2026-12-10)."""
     comptes: dict[str, JourneeRendue | None]
 
 
@@ -138,6 +142,8 @@ def organiser(
         plafond_credits=plafond_credits,
         plafond_agence=contexte.parametres.plafond_agence,
         lexique=charger_niches(fichier_niches) if fichier_niches.exists() else None,
+        dossier_incidents=contexte.parametres.dossier_incidents,
+        incidents_avant_quarantaine=contexte.parametres.incidents_avant_quarantaine,
     )
     if a_blanc:
         if accelere:
@@ -192,6 +198,15 @@ def _a_blanc(
             source = reelles.dossier / affectation.compte
             if source.is_dir():
                 shutil.copytree(source, journees.dossier / affectation.compte)
+        # Une quarantaine reelle vaut aussi a blanc ; les incidents joues ici ne
+        # s'ecrivent que dans la copie.
+        incidents = Path(dossier) / "incidents"
+        incidents.mkdir()
+        for affectation in affectations:
+            reel = contexte.parametres.dossier_incidents / f"{affectation.compte}.json"
+            if reel.is_file():
+                shutil.copy(reel, incidents / reel.name)
+        reglages = replace(reglages, dossier_incidents=incidents)
         poste = PosteSimule(horloge, reglages.credits_par_minute)
         rendus: list[BilanJour] = []
         for rang in range(jours):
@@ -308,5 +323,7 @@ def _rendre(
         "manquees": bilan.manquees,
         "credits_estimes": round(bilan.credits_estimes),
         "arret": bilan.arret,
+        "menage": bilan.menage,
+        "quarantaines": bilan.quarantaines,
         "comptes": comptes,
     }

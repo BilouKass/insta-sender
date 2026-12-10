@@ -147,6 +147,9 @@ Une autre erreur HTTP du serveur sort en `api.http` avec son statut.
 | `GET /comptes` | `compte lister` | les comptes du dépôt |
 | `GET /comptes/{identifiant}` | `compte etat` | l'état complet d'un compte |
 | `GET /flotte/rapport` | `flotte rapport` | le rapport du matin d'une journée (hier par défaut, `?jour=`) : sessions, publications, médias, échecs, crédits, abonnés et alertes ; `?sans_reseau=true` n'interroge pas ALI |
+| `GET /flotte/quarantaines` | `compte quarantaine lister` | chaque compte affecté, son compteur d'incidents de suite, le seuil et sa quarantaine éventuelle, avec ses trois derniers incidents (D7) |
+| `PUT /comptes/{compte}/quarantaine` | `compte quarantaine mettre` | gèle le compte : plus aucune session tant qu'on ne l'a pas levée ; corps `{"raison": "…"}` ; rôle `operateur`, inscrit au journal d'audit |
+| `DELETE /comptes/{compte}/quarantaine` | `compte quarantaine lever` | lève la quarantaine et remet le compteur à zéro ; `?raison=…` ; rôle `operateur`, inscrit au journal d'audit |
 | `GET /bibliotheque` | `bibliotheque lister` | la bibliothèque de contenu (`INSTA_BIBLIOTHEQUE`) : les sources par modèle et par type, leurs fichiers, légende et publications au registre de dérivation, et par compte affecté à un modèle, les sources de chaque type qu'il n'a jamais prises |
 | `GET /bibliotheque/vignette` | aucune | une vignette JPEG d'un fichier image d'une source, `?source=&rang=&taille=` (32 à 640 px) ; une vidéo n'en a pas. Accepte le ticket d'image, comme la capture |
 | `GET /stats/comptes` | `stats comptes` | les comptes suivis par ALI : abonnés et leur variation, vues, posts, `?fenetre=24h\|7d\|30d\|90d\|all` ; il faut la clé ALI |

@@ -201,7 +201,7 @@ class Publication(Surface):
             if self._p.interdit(tap):
                 break
             self._p.jouer_sans_verifier(tap)
-        raise SessionInterrompue("bloque dans la creation : pas de retour au fil")
+        raise SessionInterrompue.ecran("bloque dans la creation : pas de retour au fil")
 
     def _publier_post(self, demande: DemandeAction) -> tuple[IssueAction, str]:
         """Un post : un media."""
@@ -528,7 +528,7 @@ class Publication(Surface):
             if self._p.interdit(tap, [cadre(z) for z in zones]):
                 break
             self._p.jouer_sans_verifier(tap)
-        raise SessionInterrompue("bloque dans la creation du post : pas de retour")
+        raise SessionInterrompue.ecran("bloque dans la creation du post : pas de retour")
 
     def _ecarter_assistive(self) -> tuple[IssueAction, str, int | None]:
         """Glisse le bouton du coin au bord droit, sur « New post » immobile.
@@ -615,7 +615,7 @@ class Publication(Surface):
         else:
             retour, pourquoi = self._n.aller_onglet_fil(demande)
         if retour is IssueAction.ECHOUEE:
-            raise SessionInterrompue(f"pas de retour du profil : {pourquoi}")
+            raise SessionInterrompue.ecran(f"pas de retour du profil : {pourquoi}")
         return issue, raison
 
     def recevoir(self, medias: dict[int, tuple[bytes, ...]], legendes: dict[int, str]) -> None:

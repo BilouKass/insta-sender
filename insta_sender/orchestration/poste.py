@@ -140,3 +140,24 @@ class PosteAppareil:
     def retirer_media(self, reference: str) -> None:
         """Retire de la galerie un fichier que nous y avons depose."""
         self._appareil.retirer_media(reference)
+
+    def remettre_en_ordre(self) -> str | None:
+        """Ferme Instagram qu'un arret brutal a laisse ouvert ; None si c'est fait.
+
+        Appele seulement quand un journal garde une session `en_cours` : l'application
+        au premier plan est alors celle que la session avait ouverte. Sur l'ecran
+        d'accueil, rien n'est touche (`fermer_instagram`). Un telephone tenu par
+        quelqu'un n'est pas pris : la premiere session le retrouvera.
+        """
+        try:
+            occupe = self.occupe()
+            if occupe is not None:
+                return occupe
+            executant = ExecutantReel(self._appareil, self._catalogues)
+            with session_appareil(self._appareil, ETIQUETTE):
+                if executant.fermer_instagram():
+                    return None
+            return "Instagram ne se ferme pas"
+        except ErreurPlateforme as erreur:
+            # La plateforme ne repond pas : la premiere session reprendra le telephone.
+            return f"{type(erreur).__name__} : {erreur}"

@@ -52,6 +52,7 @@ from ruamel.yaml import YAML
 from insta_sender.action.executant import (
     DemandeAction,
     IssueAction,
+    NatureInterruption,
     ResultatAction,
     SessionInterrompue,
 )
@@ -556,7 +557,9 @@ class ExecutantEssai:
         if demande.nom == "scroller_reel_suivant" and resultat.issue is IssueAction.FAITE:
             self._reel += 1
         if resultat.raison == "plateforme.forfait_epuise":
-            raise SessionInterrompue("plafond de credits de la session atteint")
+            raise SessionInterrompue(
+                "plafond de credits de la session atteint", nature=NatureInterruption.LIMITE
+            )
         return resultat
 
     def attendre(self, secondes: float) -> float:

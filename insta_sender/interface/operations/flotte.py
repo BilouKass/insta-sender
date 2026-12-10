@@ -23,8 +23,15 @@ from datetime import date, timedelta
 from pathlib import Path
 from typing import NotRequired, TypedDict
 
+from insta_sender.configuration.fichiers import ErreurPersistance
 from insta_sender.interface.operations.affectations import registre_affectations
 from insta_sender.interface.operations.contexte import Contexte
+from insta_sender.interface.operations.quarantaines import (
+    QuarantaineRendue,
+    registre_incidents,
+    rendre_dossier,
+)
+from insta_sender.orchestration.incidents import est_incident
 from insta_sender.persistance.affectations import Affectation
 from insta_sender.persistance.journees import (
     JournalJournee,
@@ -65,6 +72,10 @@ class LigneFlotte(TypedDict):
     telephone: str
     jour_protocole: int
     actions_uniques_faites: list[str]
+    incidents_de_suite: int
+    """Les incidents de suite du compte (D7) ; au seuil, il passe en quarantaine."""
+    quarantaine: QuarantaineRendue | None
+    """La quarantaine en cours : le compte ne joue plus tant qu'on ne l'a pas levee."""
     journee: NotRequired[str]
     """Toujours presente au rendu : posee apres coup."""
     sessions: NotRequired[SessionsJour]
@@ -130,6 +141,8 @@ def rapport_flotte(
     comptes = [
         _compte(contexte, journees, affectation, jour, alertes) for affectation in affectations
     ]
+    for ligne in comptes:
+        _noter_incidents(contexte, ligne, alertes)
     rapport: RapportFlotte = {
         "jour": jour.isoformat(),
         "comptes": comptes,
@@ -163,6 +176,8 @@ def _compte(
         "actions_uniques_faites": list(etat.actions_uniques_faites or [])
         if etat is not None
         else [],
+        "incidents_de_suite": 0,
+        "quarantaine": None,
     }
     if affectation.numero_du_jour(jour) < 0:
         ligne["journee"] = "pas encore commencee"
@@ -178,6 +193,8 @@ def _compte(
     if not journal.close:
         alertes.append(f"{compte} : journee pas close")
     for session in journal.sessions:
+        if session.fin is not None and est_incident(session.fin):
+            alertes.append(f"{compte} : session {session.index}, incident ({session.detail})")
         if session.statut == StatutSession.MANQUEE:
             alertes.append(f"{compte} : session {session.index} manquee ({session.detail})")
         elif session.statut == StatutSession.EN_COURS:
@@ -190,6 +207,21 @@ def _compte(
     if echecs > ECHECS_ALERTE:
         alertes.append(f"{compte} : {echecs} captures d'echec")
     return ligne
+
+
+def _noter_incidents(contexte: Contexte, ligne: LigneFlotte, alertes: list[str]) -> None:
+    """Le compteur d'incidents et la quarantaine du compte (D7) ; une quarantaine alerte."""
+    compte = ligne["compte"]
+    try:
+        dossier = registre_incidents(contexte).charger(compte)
+    except ErreurPersistance as erreur:
+        alertes.append(f"{compte} : registre des incidents illisible ({erreur})")
+        return
+    rendu = rendre_dossier(dossier, contexte.parametres.incidents_avant_quarantaine)
+    ligne["incidents_de_suite"] = rendu["incidents_de_suite"]
+    ligne["quarantaine"] = rendu["quarantaine"]
+    if rendu["quarantaine"] is not None:
+        alertes.append(f"{compte} : EN QUARANTAINE ({rendu['quarantaine']['raison']})")
 
 
 def _noter_journee(ligne: LigneFlotte, journal: JournalJournee) -> None:
@@ -323,6 +355,10 @@ def _resume(rapport: RapportFlotte) -> list[str]:
         instagram = rapport["instagram"].get(compte["compte"])
         if instagram:
             texte += f", {instagram['abonnes']} abonnes ({instagram['variation_24h']:+d})"
+        if compte["quarantaine"] is not None:
+            texte += ", EN QUARANTAINE"
+        elif compte["incidents_de_suite"]:
+            texte += f", {compte['incidents_de_suite']} incident(s) de suite"
         lignes.append(texte)
     if rapport["agence"]:
         agence = rapport["agence"]

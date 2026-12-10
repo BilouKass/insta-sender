@@ -111,7 +111,9 @@ class Recherche(Surface):
         if not self._n.revenir_vers(
             lambda capture: self._r.reels(capture).barre_presente, retours=4
         ):
-            raise SessionInterrompue("bloque dans la recherche : pas de retour a la barre")
+            raise SessionInterrompue.ecran(
+                "bloque dans la recherche : pas de retour a la barre"
+            )
         self._n.surface = Ecran.REELS_ONGLET
         self._n.pile = PileEcrans(self._n.graphe, Ecran.RECHERCHE)
         return IssueAction.FAITE, ""

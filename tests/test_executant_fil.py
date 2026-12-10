@@ -298,7 +298,8 @@ def test_sans_pseudo_lisible_on_n_ouvre_rien_depuis_le_fil() -> None:
 
 def test_un_retour_qui_ne_ramene_pas_au_fil_arrete_la_session() -> None:
     profil = profil_synthetique()
-    executant, _ = _sur_le_fil(POST, profil, *(profil for _ in range(8)))
+    # Assez de profils pour que le rejeu n'en sorte pas pendant les retours (D7).
+    executant, _ = _sur_le_fil(POST, profil, *(profil for _ in range(16)))
     assert executant.executer(OUVRIR).issue is IssueAction.FAITE
     with pytest.raises(SessionInterrompue, match="profil"):
         executant.executer(REVENIR)

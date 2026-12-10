@@ -54,6 +54,34 @@ class StatutSession(StrEnum):
     MANQUEE = "manquee"
 
 
+class FinSession(StrEnum):
+    """Comment une session s'est terminee, en plus de son statut (D7, 2026-12-10).
+
+    Le statut dit si ses actions ont eu lieu (`faite`) ou non (`manquee`) ; la fin dit
+    pourquoi elle s'est arretee. Une session interrompue reste `faite`. C'est la fin que
+    lit le registre des incidents (`orchestration/incidents.py`). Les journaux d'avant
+    D7 n'en ont pas : None.
+    """
+
+    NORMALE = "normale"
+    """Allee au bout de sa duree."""
+    INTERROMPUE_ECRAN = "interrompue_ecran"
+    """Arretee sur un ecran sans issue, apres l'echec du geste de retour : un incident."""
+    INTERROMPUE_COMPTE = "interrompue_compte"
+    """Arretee sur un compte en difficulte (verification, deconnexion) : un incident."""
+    INTERROMPUE_CANAL = "interrompue_canal"
+    INTERROMPUE_TEMPS = "interrompue_temps"
+    INTERROMPUE_LIMITE = "interrompue_limite"
+    PANNE = "panne"
+    """Une exception de l'executant ou de la plateforme : pas un ecran, pas un incident."""
+    NON_JOUEE = "non_jouee"
+    """Manquee sans etre jouee : heure passee, telephone occupe, plafond de credits."""
+    COUPEE = "coupee"
+    """Restee `en_cours` : l'organisateur s'est arrete pendant la session."""
+    QUARANTAINE = "quarantaine"
+    """Manquee parce que le compte est en quarantaine."""
+
+
 _SUIVANTS: dict[StatutSession, frozenset[StatutSession]] = {
     StatutSession.PREVUE: frozenset({StatutSession.EN_COURS, StatutSession.MANQUEE}),
     StatutSession.EN_COURS: frozenset({StatutSession.FAITE, StatutSession.MANQUEE}),
@@ -82,6 +110,8 @@ class SessionDuJour:
     commencee_le: str | None = None
     finie_le: str | None = None
     detail: str = ""
+    fin: FinSession | None = None
+    """Comment elle s'est terminee ; None tant qu'elle ne l'est pas, ou avant D7."""
     duree_jouee_minutes: float | None = None
     """Duree reellement donnee a la session : le placement des publications en retire
     ou en ajoute a la duree du plan. None tant qu'elle n'a pas ete jouee."""
@@ -120,6 +150,7 @@ class SessionDuJour:
             "commencee_le": self.commencee_le,
             "finie_le": self.finie_le,
             "detail": self.detail,
+            "fin": None if self.fin is None else self.fin.value,
             "duree_jouee_minutes": self.duree_jouee_minutes,
             "emises": list(self.emises),
             "consultations": [dict(c) for c in self.consultations],
@@ -133,6 +164,7 @@ class SessionDuJour:
         except ValueError:
             raise ValueError(f"statut de session inconnu : {donnees['statut']!r}") from None
         debut_tel = donnees.get("debut_sur_telephone")
+        fin = donnees.get("fin")
         return cls(
             index=int(donnees["index"]),
             creneau=str(donnees["creneau"]),
@@ -143,6 +175,7 @@ class SessionDuJour:
             commencee_le=donnees.get("commencee_le"),
             finie_le=donnees.get("finie_le"),
             detail=str(donnees.get("detail", "")),
+            fin=FinSession(str(fin)) if fin else None,
             duree_jouee_minutes=(
                 None
                 if donnees.get("duree_jouee_minutes") is None
@@ -204,7 +237,13 @@ class JournalJournee:
                 return session
         raise KeyError(f"{self.compte} {self.date} : pas de session {index}")
 
-    def marquer(self, index: int, statut: StatutSession, detail: str = "") -> SessionDuJour:
+    def marquer(
+        self,
+        index: int,
+        statut: StatutSession,
+        detail: str = "",
+        fin: FinSession | None = None,
+    ) -> SessionDuJour:
         """Fait passer la session a `statut`, et date le passage.
 
         Raises:
@@ -226,6 +265,8 @@ class JournalJournee:
             session.finie_le = maintenant_iso()
         if detail:
             session.detail = detail
+        if fin is not None:
+            session.fin = fin
         return session
 
     def a_statut(self, *statuts: StatutSession) -> list[SessionDuJour]:
@@ -271,6 +312,19 @@ class RegistreJournees:
     def chemin(self, compte: str, jour: date) -> Path:
         """Le fichier du journal de ce compte, ce jour-la."""
         return self.dossier / compte / f"{jour.isoformat()}.json"
+
+    def jours(self, compte: str) -> list[date]:
+        """Les jours dont ce compte a un journal, du plus ancien au plus recent."""
+        dossier = self.dossier / compte
+        if not dossier.is_dir():
+            return []
+        jours = []
+        for chemin in dossier.glob("*.json"):
+            try:
+                jours.append(date.fromisoformat(chemin.stem))
+            except ValueError:
+                continue
+        return sorted(jours)
 
     def charger(self, compte: str, jour: date) -> JournalJournee | None:
         """Le journal de ce compte ce jour-la, ou None s'il n'a pas ete prepare."""

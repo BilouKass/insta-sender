@@ -111,7 +111,7 @@ class Suivi:
             fois = self._sans_progres.get(cle_sans_progres, 0) + 1
             self._sans_progres[cle_sans_progres] = fois
             if fois >= ECHECS_SANS_PROGRES_MAX:
-                raise SessionInterrompue(
+                raise SessionInterrompue.ecran(
                     f"{demande.nom} : {resultat.raison}, {fois} fois sans geste reussi"
                     " entre deux"
                 )
@@ -123,7 +123,7 @@ class Suivi:
         self._echec_a_vide = cle
         if self._echecs_a_vide >= ECHECS_A_VIDE_MAX:
             sans_geste = " sans geste" if self._p.dernier_geste is None else ""
-            raise SessionInterrompue(
+            raise SessionInterrompue.ecran(
                 f"{demande.nom} : {resultat.raison}, {self._echecs_a_vide} fois de suite"
                 + sans_geste
             )

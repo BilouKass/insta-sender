@@ -45,6 +45,7 @@ from typing import Any
 from insta_sender.action.executant import (
     DemandeAction,
     Executant,
+    NatureInterruption,
     SessionInterrompue,
 )
 from insta_sender.comportement.aleatoire import Aleatoire
@@ -110,6 +111,8 @@ class ResultatSession:
     """Les actions uniques faites ou d'effet incertain ; une ratee reste due."""
     termes_cherches: tuple[str, ...]
     """Les termes vraiment tapes, pour l'historique de recherche du compte."""
+    interruption: NatureInterruption | None = None
+    """Pourquoi l'executant a arrete la session ; None si elle est allee au bout."""
 
 
 class MoteurSession:
@@ -238,20 +241,20 @@ class MoteurSession:
                 suivants = list(transitions)
                 courant = alea_plan.choisir(suivants, self._poids_activites(transitions))
         except SessionInterrompue as arret:
-            # Quelqu'un a pris la main, ou le canal a lache : on ne continue pas.
-            self._fil.noter("session", Issue.INTERROMPUE, 0, str(arret))
+            # Ecran sans issue, main reprise, canal perdu : on ne continue pas.
+            self._fil.interrompre(arret)
 
         # Le garde-fou a coupe avant la fin : ce qui reste est journalise, et rendu
         # a l'appelant, qui libere les sources reservees.
         self._intercalaires.abandonner_le_reste()
-        intercalaires = self._intercalaires
         return ResultatSession(
             self._fil.journal(),
-            tuple(intercalaires.publications_emises),
-            tuple(intercalaires.consultations_emises),
-            tuple(intercalaires.elements_non_emis),
-            tuple(intercalaires.actions_uniques_faites),
+            tuple(self._intercalaires.publications_emises),
+            tuple(self._intercalaires.consultations_emises),
+            tuple(self._intercalaires.elements_non_emis),
+            tuple(self._intercalaires.actions_uniques_faites),
             tuple(self._termes_cherches),
+            self._fil.interruption,
         )
 
     def _poids_activites(self, table: dict[str, float]) -> list[float]:

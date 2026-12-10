@@ -724,6 +724,39 @@ Rien n'a tourné sur un vrai téléphone.
 `tests/test_ecran_reels.py` échouent faute des captures des essais du 11 et du 12 novembre
 (mêmes échecs sur `660e4fb`). Recopier le dossier complet depuis le PC Windows.
 
+### 7.8 Robustesse de la flotte, lot 1 de la roadmap V1 (2026-12-10)
+
+- **D5b est sans objet chez ALI.** `max_active_devices` est une notion d'iRemotech
+  (`plateforme_iremotech.md`). ALI ne limite pas le nombre de téléphones actifs à la fois (doc
+  `api/conventions`, lue le 2026-12-10). Ses limites sont un débit de 20 appels/s par clé (rafale
+  de 120), repris par `LimiteDebit` et `Retry-After`, le plafond de crédits (D5) et 10 flux
+  d'images par clé. Les sessions n'ouvrent jamais de flux : seul le site en ouvre un, pour qui
+  regarde un téléphone.
+- **D4, le ménage au démarrage** (`orchestration/menage.py`). Un arrêt brutal (SIGKILL, panne)
+  laisse Instagram ouvert et, si la journée n'est pas close, ses médias dans la galerie. Au
+  lancement de chaque journée, l'organisateur lit les journaux de ses comptes. Les sessions
+  restées `en_cours` d'un jour passé passent `manquee`, et les médias d'un jour passé sont retirés.
+  Si une session a été coupée, aujourd'hui ou avant, `Poste.remettre_en_ordre` ferme Instagram.
+  Un lancement normal ne touche pas au téléphone. Ce qui a été réparé figure dans
+  `BilanTelephone.menage` et dans le bilan rendu. Le superviseur, c'est systemd
+  (`insta-organisateur@.service`, relance après une chute, arrêt par SIGINT) : on n'en a pas écrit
+  de second.
+- **B8, partie code** : `outils/essai_publication.py --publier --compte <compte>` publie pour de
+  vrai, après le nom du compte tapé au clavier dans un terminal. Il refuse tout tube et tout agent.
+  Après le partage, il garde des captures pendant `--attente-apres-partage` (30 s) avant de fermer
+  Instagram. **Jamais lancé** : il attend l'accord de Baptiste (DB2).
+- **D7, incidents et quarantaine**, fait le même jour après validation de Baptiste
+  (`documentation/conception/incidents_quarantaine.md`, définition de l'incident en section 2).
+  À retenir :
+  - **Un écran sans issue passe d'abord par le geste de retour.** C'est un balayage depuis le bord
+    gauche, jamais un tap, tenté seulement s'il n'y a pas de barre d'onglets. Il a changé le
+    comportement de 7 tests, qui encodaient « aucun geste sur un écran inconnu ». Jamais joué sur
+    le 1953 : à vérifier en A5.
+  - **Une session interrompue reste `faite`.** C'est `SessionDuJour.fin` qui dit comment elle s'est
+    terminée.
+  - **Un compte gelé ne joue plus rien** tant qu'une personne ne l'a pas levé avec
+    `insta compte quarantaine lever <compte> --raison …` ou `DELETE /comptes/{compte}/quarantaine`.
+
 ---
 
 ## 8. Commandes utiles

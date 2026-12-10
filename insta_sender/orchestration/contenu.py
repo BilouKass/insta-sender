@@ -34,7 +34,7 @@ from insta_sender.contenu.publicateur import Publicateur, PublicateurExecutant
 from insta_sender.contenu.registre import RegistreFichier
 from insta_sender.contenu.source import SourceBibliotheque, SourceContenu
 from insta_sender.orchestration.journee import JourneeOuverte
-from insta_sender.persistance.journees import RegistreJournees
+from insta_sender.persistance.journees import JournalJournee, RegistreJournees
 from insta_sender.scenario.schema import ReglesWarmup
 from insta_sender.session.parcours import ChaineContenu
 from insta_sender.transport.erreurs import ErreurPlateforme
@@ -154,10 +154,21 @@ def retirer_medias(
     journees: RegistreJournees, ouverte: JourneeOuverte, depositaire: Depositaire
 ) -> None:
     """Retire de la galerie tout ce que la journee y a depose, publie ou non."""
-    for entree in ouverte.journal.medias.values():
-        if not entree.get("retire"):
-            _retirer_entree(entree, depositaire)
-    journees.enregistrer(ouverte.journal)
+    retirer_medias_du_journal(journees, ouverte.journal, depositaire)
+
+
+def retirer_medias_du_journal(
+    journees: RegistreJournees, journal: JournalJournee, depositaire: Depositaire
+) -> int:
+    """Retire ce que ce journal a depose et pas encore retire ; rend le nombre de medias.
+
+    Sert aussi au menage d'une journee passee qu'un arret brutal n'a pas close.
+    """
+    restants = [e for e in journal.medias.values() if not e.get("retire")]
+    for entree in restants:
+        _retirer_entree(entree, depositaire)
+    journees.enregistrer(journal)
+    return len(restants)
 
 
 def restaurer_medias(ouverte: JourneeOuverte, contenu: ChaineContenu) -> None:

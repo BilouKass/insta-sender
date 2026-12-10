@@ -345,6 +345,47 @@ def compte_etat(
     _executer(ctx, lambda contexte: operations.etat_compte(contexte, identifiant))
 
 
+quarantaine_app = typer.Typer(
+    no_args_is_help=True,
+    help="La quarantaine des comptes : un compte gele ne joue plus (D7).",
+)
+compte_app.add_typer(quarantaine_app, name="quarantaine")
+
+
+@quarantaine_app.command("lister")
+def quarantaine_lister(ctx: typer.Context) -> None:
+    """Chaque compte affecte, son compteur d'incidents et sa quarantaine eventuelle."""
+    from insta_sender.interface.operations import quarantaines
+
+    _executer(ctx, quarantaines.lister_quarantaines)
+
+
+@quarantaine_app.command("mettre")
+def quarantaine_mettre(
+    ctx: typer.Context,
+    compte: Annotated[str, typer.Argument(help="identifiant du compte")],
+    raison: Annotated[str, typer.Option(help="pourquoi le geler")],
+) -> None:
+    """Gele un compte a la main : plus aucune session tant qu'on ne l'a pas levee."""
+    from insta_sender.interface.operations import quarantaines
+
+    _executer(
+        ctx, lambda contexte: quarantaines.mettre_en_quarantaine(contexte, compte, raison)
+    )
+
+
+@quarantaine_app.command("lever")
+def quarantaine_lever(
+    ctx: typer.Context,
+    compte: Annotated[str, typer.Argument(help="identifiant du compte")],
+    raison: Annotated[str, typer.Option(help="pourquoi le compte peut repartir")],
+) -> None:
+    """Leve la quarantaine d'un compte et remet son compteur d'incidents a zero."""
+    from insta_sender.interface.operations import quarantaines
+
+    _executer(ctx, lambda contexte: quarantaines.lever_quarantaine(contexte, compte, raison))
+
+
 # ---------------------------------------------------------------------------
 # organiser
 # ---------------------------------------------------------------------------

@@ -32,7 +32,7 @@ from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field, replace
 from datetime import date, timedelta
 
-from insta_sender.action.executant import Executant
+from insta_sender.action.executant import Executant, NatureInterruption
 from insta_sender.action.simule import ExecutantSimule
 from insta_sender.comportement.aleatoire import Aleatoire, graine_session
 from insta_sender.compte.etat import EtatCompte, nouvel_etat
@@ -107,6 +107,8 @@ class SessionSimulee:
 
     session: SessionPlanifiee
     journal: tuple[Evenement, ...]
+    interruption: NatureInterruption | None = None
+    """Pourquoi l'executant a arrete la session ; None si elle est allee au bout."""
 
 
 @dataclass(frozen=True)
@@ -381,7 +383,7 @@ def jouer_session(
         en_cours.sans_source,
         {p.rang for p in en_cours.emises},
     )
-    simulee = SessionSimulee(jouee, resultat.journal)
+    simulee = SessionSimulee(jouee, resultat.journal, resultat.interruption)
     if resultat.termes_cherches:
         etat.noter_recherches(resultat.termes_cherches, en_cours.date)
     if resultat.actions_uniques_faites:

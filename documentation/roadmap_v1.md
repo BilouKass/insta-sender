@@ -200,7 +200,18 @@ fixe, joue exactement la même chose qu'avant (`uv run python outils/essai_reel.
 
 ### Robustesse de la flotte
 
-- [ ] **D7. Incidents et quarantaine** · C · 2,5 j
+- [x] **D7. Incidents et quarantaine** · C · 2,5 j
+  - **Fait le 2026-12-10**, conception validée par Baptiste le même jour :
+    `documentation/conception/incidents_quarantaine.md`. La définition d'un incident y figure
+    (et dans `orchestration/incidents.py`) : un écran sans issue après le geste de retour, ou un
+    compte en difficulté (quarantaine immédiate). Chaque `SessionInterrompue` porte une nature ;
+    `SessionDuJour.fin` note comment chaque session s'est terminée ; registre
+    `donnees/incidents/<compte>.json` ; 3 incidents de suite (`INSTA_INCIDENTS_AVANT_QUARANTAINE`)
+    gèlent le compte ; `insta compte quarantaine lister|mettre|lever`, `GET /flotte/quarantaines`,
+    `PUT` et `DELETE /comptes/{compte}/quarantaine` (opérateur) ; alerte au rapport de flotte.
+    `tests/test_quarantaine.py`. Reste : le bouton dans l'onglet Flotte du site, et relever les
+    écrans d'un compte en difficulté (rien ne lève encore la nature `compte`). À vérifier en A5 :
+    le balayage depuis le bord gauche comme geste de retour.
   - Classer les fins de session : session normale, échecs répétés, écran inconnu, téléphone pas
     prêt, plafond atteint, compte en difficulté (déconnecté, bloqué, « Try again later », vérification
     demandée). Les signes de compte en difficulté sont à relever sur le téléphone quand ils
@@ -211,16 +222,29 @@ fixe, joue exactement la même chose qu'avant (`uv run python outils/essai_reel.
   - Avant chaque session, l'organisateur lit l'état du compte (quarantaine, journée close).
   - Fini quand une session qui rencontre trois fois un écran inconnu met le compte en quarantaine,
     en simulation, et que le rapport le dit.
-- [ ] **D5b. `max_active_devices`** de la clé ALI · C · 0,5 j
+- [x] **D5b. `max_active_devices`** de la clé ALI · C · 0,5 j
   - Lire la limite de téléphones actifs en même temps ; l'organisateur et le superviseur attendent
     plutôt que de dépasser. Fini quand un lancement au-delà de la limite attend et se journalise.
-- [ ] **D4. Le superviseur de flotte** · C · 3 j (le code ; le déploiement est en phase 6)
+  - **Sans objet, constaté le 2026-12-10** : `max_active_devices` est une notion d'iRemotech. ALI
+    ne limite pas le nombre de téléphones actifs (doc `api/conventions`). Ses limites sont un débit
+    de 20 appels/s par clé, déjà repris par `LimiteDebit` et `Retry-After`, le plafond de crédits
+    (D5) et 10 flux d'images par clé, que les sessions n'ouvrent pas. À surveiller pendant D10 :
+    à vingt téléphones, les `plateforme.limite_debit` du journal.
+- [x] **D4. Le superviseur de flotte** · C · 3 j (le code ; le déploiement est en phase 6)
   - Un processus par téléphone, lancés et surveillés ensemble ; redémarrage après une chute ; arrêt
     propre (Instagram fermé, médias retirés, journée reprise au relancement).
   - S'appuie sur le pilote d'organisateurs existant (`interface/organisateurs.py`, processus fils ou
     systemd) plutôt que d'en écrire un second.
   - Fini quand, en rejeu, trois téléphones tournent, qu'un processus tué redémarre et reprend sa
     journée, et qu'un arrêt laisse chaque téléphone propre.
+  - **Fait le 2026-12-10, recadré** : le superviseur existe déjà, c'est systemd
+    (`deploiement/systemd/insta-organisateur@.service`, un organisateur par téléphone, arrêt par
+    SIGINT qui ferme Instagram, relance après une chute). Il manquait le ménage après un arrêt
+    brutal : `orchestration/menage.py`, appelé au lancement de chaque journée (Instagram fermé si
+    une session est restée `en_cours`, sessions coupées et médias d'un jour passé rendus).
+    `tests/test_menage.py` : trois téléphones, un seul tué, un seul remis en ordre, journées
+    reprises et closes. Reste ouvert : le pilote en processus fils (`PiloteProcessus`, sans systemd)
+    ne relance pas un organisateur tombé.
 
 ---
 
@@ -291,6 +315,9 @@ Dépend de la phase 2, de DB2 et de DC1 (une bibliothèque d'essai suffit pour B
 - [ ] **B8. Première vraie publication** · B, C+T · 1 j
   - L'outil `outils/essai_publication.py` est toujours à blanc : lui ajouter une option `--publier`,
     qui exige une confirmation tapée (le nom du compte) avant de toucher « Share ».
+    **Fait le 2026-12-10** : `--publier --compte <compte>`, confirmation au clavier dans un
+    terminal seulement (un tube ou un agent est refusé), avant tout dépôt. Relevé de 30 s après
+    le partage avant de fermer Instagram, pour ne pas couper l'envoi. Jamais lancé.
   - Sur accord explicite de Baptiste : une story, puis un post, sur le 1953. Relever l'écran d'après
     « Share » (envoi en cours, succès) ; vérifier à l'écran et dans `insta stats publications`.
 - [ ] **B4. Post-conditions de publication** · C+T · 2 j

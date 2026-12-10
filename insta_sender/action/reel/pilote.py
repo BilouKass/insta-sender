@@ -217,7 +217,7 @@ class Pilote:
         du bouton lui-meme.
         """
         if controle and self.interdit(primitive):
-            raise SessionInterrompue("geste dans une zone interdite : rien n'est parti")
+            raise SessionInterrompue.ecran("geste dans une zone interdite : rien n'est parti")
         self.dernier_geste = primitive
         self.appareil.executer(primitive)
         if pause:

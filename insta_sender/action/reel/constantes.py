@@ -7,6 +7,7 @@ from collections.abc import Callable
 from insta_sender.action.executant import (
     DemandeAction,
     IssueAction,
+    NatureInterruption,
     SessionInterrompue,
 )
 from insta_sender.perception.ecran_recherche import (
@@ -57,6 +58,17 @@ un onglet tape qui n'arrive pas serait retape a chaque activite, jusqu'au plafon
 RETABLISSEMENTS_MAX = 3
 """Autant d'ecrans inattendus refermes par session (une feuille, un autre onglet) ;
 au-dela, la session s'arrete : quelque chose ouvre ces ecrans, une personne regarde."""
+ECHAPPEMENTS_MAX = 3
+"""Autant d'ecrans sans issue dont une session peut sortir par le geste de retour (D7,
+2026-12-10) ; au-dela, l'ecran sans issue arrete la session et compte comme incident."""
+RETOURS_PAR_ECHAPPEMENT = 3
+"""Les gestes de retour tentes pour un ecran sans issue, chacun relu a l'image."""
+RETOUR_DEPART = 0.02
+RETOUR_ARRIVEE = 0.75
+"""Le geste de retour d'iOS : un balayage horizontal parti du bord gauche (2 % de la
+largeur), jusqu'aux trois quarts, a mi-hauteur. Aucun tap : rien a toucher a l'aveugle."""
+SORTI_PAR_RETOUR = "ecran sans issue, sorti par retour"
+"""La raison d'une action dont l'ecran n'avait pas d'issue, mais que le retour a sauvee."""
 DEBORDEMENT_MAX_S = 120.0
 """Une action qui dure plus que sa duree prevue plus ceci arrete la session : le temps
 a saute, l'ordinateur s'est sans doute endormi (essai du 2026-11-12 : un reel
@@ -111,7 +123,13 @@ LIBELLES_NON_JOUES = frozenset({"publier_reel"})
 
 
 class AssistiveBloque(SessionInterrompue):
-    """Le bouton AssistiveTouch n'a pas pu etre ecarte ou range : sa place est inconnue."""
+    """Le bouton AssistiveTouch n'a pas pu etre ecarte ou range : sa place est inconnue.
+
+    Un reglage du telephone, pas un ecran d'Instagram : jamais un incident du compte.
+    """
+
+    def __init__(self, raison: str) -> None:
+        super().__init__(raison, nature=NatureInterruption.CANAL)
 
 
 Action = Callable[[DemandeAction], IssueEtRaison]

@@ -32,9 +32,11 @@ from datetime import date
 
 from insta_sender.action.executant import Executant
 from insta_sender.compte.etat import EtatCompte, nouvel_etat
+from insta_sender.orchestration.incidents import fin_de_session
 from insta_sender.persistance.affectations import Affectation
 from insta_sender.persistance.depot import DepotComptes
 from insta_sender.persistance.journees import (
+    FinSession,
     JournalJournee,
     RegistreJournees,
     StatutSession,
@@ -134,7 +136,7 @@ def _ouvrir(
 
     en_cours = _reprendre(regles, depot, vivant, journal)
     for session in journal.a_statut(StatutSession.EN_COURS):
-        journal.marquer(session.index, StatutSession.MANQUEE, COUPEE)
+        journal.marquer(session.index, StatutSession.MANQUEE, COUPEE, FinSession.COUPEE)
     en_cours.ecartees |= {
         s.index for s in journal.a_statut(StatutSession.FAITE, StatutSession.MANQUEE)
     }
@@ -200,7 +202,10 @@ def jouer_session_notee(
         ouverte.en_cours.ecartees.add(index)
         depot.enregistrer(ouverte.etat)
         journal.marquer(
-            index, StatutSession.MANQUEE, f"{type(erreur).__name__} : {erreur}"[:300]
+            index,
+            StatutSession.MANQUEE,
+            f"{type(erreur).__name__} : {erreur}"[:300],
+            FinSession.PANNE,
         )
         journees.enregistrer(journal)
         raise
@@ -214,7 +219,9 @@ def jouer_session_notee(
         for c in ouverte.en_cours.consultations[deja_consultees:]
     ]
     session.duree_jouee_minutes = simulee.session.duree_minutes
-    journal.marquer(index, StatutSession.FAITE, _resume(simulee))
+    journal.marquer(
+        index, StatutSession.FAITE, _resume(simulee), fin_de_session(simulee.interruption)
+    )
     journees.enregistrer(journal)
     return simulee
 
@@ -261,10 +268,14 @@ def _resume(simulee: SessionSimulee) -> str:
 
 
 def manquer_session(
-    journees: RegistreJournees, ouverte: JourneeOuverte, index: int, raison: str
+    journees: RegistreJournees,
+    ouverte: JourneeOuverte,
+    index: int,
+    raison: str,
+    fin: FinSession = FinSession.NON_JOUEE,
 ) -> None:
     """Renonce a une session prevue : telephone pris trop longtemps, heure passee..."""
-    ouverte.journal.marquer(index, StatutSession.MANQUEE, raison)
+    ouverte.journal.marquer(index, StatutSession.MANQUEE, raison, fin)
     ouverte.en_cours.ecartees.add(index)
     journees.enregistrer(ouverte.journal)
 

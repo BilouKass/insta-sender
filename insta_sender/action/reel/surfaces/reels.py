@@ -162,7 +162,7 @@ class Reels(Surface):
             if quitte is not None and lus and a_change_de_reel(quitte, lus[-1], self._c.reels):
                 raison = raison or "revenu sur un autre reel"
             return issue, raison
-        raise SessionInterrompue("bloque sur un profil : deux retours n'ont rien donne")
+        raise SessionInterrompue.ecran("bloque sur un profil : deux retours n'ont rien donne")
 
     def _aimer(self, demande: DemandeAction) -> IssueEtRaison:
         avant = self._n.lire_sur_les_reels()

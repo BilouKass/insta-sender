@@ -10,11 +10,17 @@ from pathlib import Path
 from insta_sender.action.executant import (
     DemandeAction,
     IssueAction,
+    NatureInterruption,
     ResultatAction,
     SessionInterrompue,
 )
 from insta_sender.action.reel.catalogues import Catalogues
-from insta_sender.action.reel.constantes import DEBORDEMENT_MAX_S, INTERRUPTIONS, Actions
+from insta_sender.action.reel.constantes import (
+    DEBORDEMENT_MAX_S,
+    INTERRUPTIONS,
+    SORTI_PAR_RETOUR,
+    Actions,
+)
 from insta_sender.action.reel.navigation import Navigation
 from insta_sender.action.reel.permissions import Permissions
 from insta_sender.action.reel.pilote import Pilote
@@ -113,6 +119,29 @@ class ExecutantReel:
         return self._p.dernier_geste
 
     def executer(self, demande: DemandeAction) -> ResultatAction:
+        """Joue l'action ; leve `SessionInterrompue` si la session doit s'arreter.
+
+        Un ecran sans issue (`NatureInterruption.ECRAN`) passe d'abord par le geste de
+        retour : s'il ramene les onglets, l'action est seulement echouee et la session
+        continue (D7, 2026-12-10). Sinon, l'interruption remonte : c'est un incident.
+        """
+        debut = self._p.horloge()
+        try:
+            return self._executer(demande)
+        except SessionInterrompue as interruption:
+            if interruption.nature is not NatureInterruption.ECRAN:
+                raise
+            if not self._application.echapper_par_retour():
+                _journal.warning("reel.sans_issue", nom=demande.nom, raison=str(interruption))
+                raise
+            _journal.warning("reel.echappement", nom=demande.nom, raison=str(interruption))
+            return ResultatAction(
+                IssueAction.ECHOUEE,
+                self._p.horloge() - debut,
+                f"{SORTI_PAR_RETOUR} : {interruption}",
+            )
+
+    def _executer(self, demande: DemandeAction) -> ResultatAction:
         """Joue l'action ; leve `SessionInterrompue` si la session doit s'arreter."""
         debut = self._p.horloge()
         # La surface courante d'abord (aimer sur le fil, en plein ecran), sinon l'action
@@ -144,7 +173,7 @@ class ExecutantReel:
                 raison=raison,
                 duree_s=round(self._p.horloge() - debut, 3),
             )
-            raise SessionInterrompue(raison) from erreur
+            raise SessionInterrompue.canal(raison) from erreur
         except ErreurPlateforme as erreur:
             issue, raison = IssueAction.ECHOUEE, erreur.code
         except GesteImpossible:
@@ -162,7 +191,8 @@ class ExecutantReel:
         if resultat.duree_s > demande.duree_prevue_s + DEBORDEMENT_MAX_S:
             raise SessionInterrompue(
                 f"{demande.nom} a dure {resultat.duree_s:.0f} s pour "
-                f"{demande.duree_prevue_s:.0f} prevues : le temps a saute (veille ?)"
+                f"{demande.duree_prevue_s:.0f} prevues : le temps a saute (veille ?)",
+                nature=NatureInterruption.TEMPS,
             )
         self._suivi.garder_l_echec(demande, resultat)
         self._suivi.compter_les_echecs(demande, resultat)

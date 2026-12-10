@@ -169,7 +169,7 @@ class Navigation:
         if not ecran.est_reels and self.retablir(capture):
             ecran = self.lire_reels()
         if not ecran.est_reels:
-            raise SessionInterrompue("ecran inattendu : pas sur les Reels, aucun geste joue")
+            raise SessionInterrompue.ecran("ecran inattendu : pas sur les Reels")
         return ecran
 
     def geste_de_retablissement(
@@ -303,7 +303,7 @@ class Navigation:
         if not ecran.est_fil and self.retablir(capture, Ecran.FIL):
             ecran = self._r.fil(self._p.capturer())
         if not ecran.est_fil:
-            raise SessionInterrompue("ecran inattendu : pas sur le fil, aucun geste joue")
+            raise SessionInterrompue.ecran("ecran inattendu : pas sur le fil")
         return ecran
 
     def aller_onglet_fil(self, demande: DemandeAction) -> IssueEtRaison:

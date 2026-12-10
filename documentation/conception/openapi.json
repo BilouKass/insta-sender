@@ -750,6 +750,116 @@
         }
       }
     },
+    "/flotte/quarantaines": {
+      "get": {
+        "summary": "Lister Quarantaines",
+        "description": "Chaque compte affecte, son compteur d'incidents et sa quarantaine eventuelle.",
+        "operationId": "lister_quarantaines_flotte_quarantaines_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        }
+      }
+    },
+    "/comptes/{compte}/quarantaine": {
+      "put": {
+        "summary": "Mettre En Quarantaine",
+        "description": "Gele le compte : plus aucune session tant qu'une personne ne l'a pas levee.",
+        "operationId": "mettre_en_quarantaine_comptes__compte__quarantaine_put",
+        "parameters": [
+          {
+            "name": "compte",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Compte"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CorpsQuarantaine"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "summary": "Lever Quarantaine",
+        "description": "Leve la quarantaine du compte et remet son compteur d'incidents a zero.\n\nLa raison passe en parametre de requete (`?raison=...`) : un DELETE n'a pas de corps.",
+        "operationId": "lever_quarantaine_comptes__compte__quarantaine_delete",
+        "parameters": [
+          {
+            "name": "compte",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Compte"
+            }
+          },
+          {
+            "name": "raison",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Raison"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/bibliotheque": {
       "get": {
         "summary": "Lister Bibliotheque",
@@ -2506,6 +2616,21 @@
         ],
         "title": "CorpsParametres",
         "description": "Les parametres a ecrire dans `.env` ; `null` retire la ligne."
+      },
+      "CorpsQuarantaine": {
+        "properties": {
+          "raison": {
+            "type": "string",
+            "title": "Raison"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "raison"
+        ],
+        "title": "CorpsQuarantaine",
+        "description": "Pourquoi une personne gele ou leve la quarantaine d'un compte."
       },
       "CorpsRestaurer": {
         "properties": {

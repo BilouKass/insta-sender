@@ -52,7 +52,6 @@ def _aliremote_simule() -> Plateforme:
         "aliremote",
         cle=CLE,
         url="https://api.aliremote.com/api/v1",
-        temps_reel=False,
         transport=serveur.transport(),
         fabrique_ws=serveur.fabrique_ws,
     )
@@ -145,7 +144,6 @@ def test_les_capacites_facultatives_concordent_avec_leur_declaration(
     appareil: Appareil,
 ) -> None:
     assert (appareil.flux() is None) == (appareil.capacites.flux_ips == 0)
-    assert (appareil.pointeur_temps_reel() is None) == (appareil.capacites.pointeur_hz == 0)
 
 
 def test_le_flux_se_ferme_avec_la_session(appareil: Appareil) -> None:

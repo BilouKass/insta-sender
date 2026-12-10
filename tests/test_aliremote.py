@@ -15,8 +15,6 @@ from typing import Any
 import httpx
 import pytest
 
-from insta_sender.geste.pilotes import PiloteRest, PiloteTempsReel, choisir_pilote
-from insta_sender.geste.trajectoire import Trajectoire, TypeGeste
 from insta_sender.transport.aliremote import AppareilAli, PlateformeAli, depuis_options
 from insta_sender.transport.aliremote.client import URL_DEFAUT
 from insta_sender.transport.aliremote.traduction import vers_action
@@ -57,7 +55,6 @@ def serveur() -> ServeurAli:
 
 
 def _plateforme(serveur: ServeurAli, **options: Any) -> PlateformeAli:
-    options.setdefault("temps_reel", False)
     plateforme = depuis_options(
         cle=CLE,
         url=URL_DEFAUT,
@@ -138,7 +135,7 @@ def test_la_cle_va_dans_l_en_tete_jamais_dans_l_adresse(serveur: ServeurAli) -> 
 
 def test_une_cle_absente_est_refusee_avant_tout_appel() -> None:
     with pytest.raises(AccesRefuse):
-        depuis_options(cle="", url=URL_DEFAUT, temps_reel=False)
+        depuis_options(cle="", url=URL_DEFAUT)
 
 
 def test_la_cle_se_lit_sous_ses_deux_noms(
@@ -284,7 +281,7 @@ def test_l_inventaire_suit_les_pages(serveur: ServeurAli) -> None:
     ]
 
 
-# -- session, flux, canal live -----------------------------------------------------
+# -- session et flux -----------------------------------------------------
 
 
 def test_la_session_est_declaree_puis_relachee_meme_en_echec(serveur: ServeurAli) -> None:
@@ -323,33 +320,15 @@ def test_le_flux_se_reconnecte_quand_le_serveur_l_annonce(serveur: ServeurAli) -
     flux.fermer()
 
 
-def test_le_canal_live_porte_le_pointeur(serveur: ServeurAli) -> None:
-    appareil = _appareil(serveur, temps_reel=True)
-    with session_appareil(appareil, "test live"):
-        canal = appareil.pointeur_temps_reel()
-        assert canal is not None and appareil.capacites.pointeur_hz == canal.cadence_max_hz
-        assert isinstance(choisir_pilote(appareil), PiloteTempsReel)
-        canal.deplacer(10, 20, True)
-        canal.deplacer(10, 20, False)
-        (controle,) = serveur.connexions
-        envoyes = controle.messages_envoyes()
-        assert envoyes[0] == {"type": "auth", "token": "jeton_live"}
-        assert [m["data"]["buttons"] for m in envoyes[1:]] == [1, 0]
-        assert envoyes[1]["device_id"] == "ref_" + IDENTIFIANT
-    assert _requetes(serveur, "DELETE", "/live/11111111-2222-3333-4444-555555555555")
-    assert appareil.pointeur_temps_reel() is None and appareil.capacites.pointeur_hz == 0
-
-
-def test_sans_live_on_retombe_sur_le_pilote_rest(serveur: ServeurAli) -> None:
-    serveur.telephones[IDENTIFIANT].live_disponible = False
-    appareil = _appareil(serveur, temps_reel=True)
-    with session_appareil(appareil, "test live"):
-        assert appareil.pointeur_temps_reel() is None
-        pilote = choisir_pilote(appareil)
-        assert isinstance(pilote, PiloteRest)
-        balayage = Trajectoire(TypeGeste.BALAYAGE, ((0, 0.5, 0.8), (300, 0.5, 0.2)))
-        pilote.jouer(balayage)
+def test_une_session_n_ouvre_jamais_de_live_et_balaie_par_l_api(serveur: ServeurAli) -> None:
+    # Le canal live est mis de cote le 2026-12-10 (archive/temps_reel) : il ne reproduit
+    # pas un lancer. Chaque balayage part en `swipe` exact par POST /actions.
+    appareil = _appareil(serveur)
+    with session_appareil(appareil, "test"):
+        appareil.executer(Balayage(375, 900, 375, 300))
+    assert not _requetes(serveur, "POST", "/live")
     assert serveur.actions[-1]["type"] == "swipe" and serveur.actions[-1]["precise"] is True
+    assert appareil.capacites.pointeur_hz == 0
 
 
 def test_un_media_est_depose_au_stockage_sans_la_cle(

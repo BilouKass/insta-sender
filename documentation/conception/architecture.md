@@ -157,18 +157,12 @@ insta_sender/
       appareil.py            PlateformeAli et AppareilAli : session de controle etiquetee,
                              capture, actions, envoi de media, credits suivis par poste
       flux.py                WSS stream : trames JPEG, 1 a 5 images/s, derniere trame
-      live.py                session live et WSS de controle : trames mouse, jeton de 60 s
-                             renouvele ; active par INSTA_ALIREMOTE_LIVE, repli REST sinon
 
   geste/                                                            [ecrit]
-    trajectoire.py           trajectoire analytique (decision Q25) : profil de vitesse,
-                             courbure, tremblement, depassement
-    reduction.py             reduction vers les capacites d'un appareil : chemin REST ou
-                             marche fixe ; journalise ce qui est perdu (pertes)
-    pilotes.py               PiloteTempsReel sur CanalPointeur, PiloteRest, PiloteRejeu ;
-                             choisir_pilote selon les capacites de l'appareil.
-                             Branche sur aucun executeur pour l'instant : seuls les tests
-                             l'utilisent.
+    humain.py                la main du compte : taps et balayages tires autour de son style
+    configuration_humaine.py lecture de regles/gestes_humains.yaml
+                             (trajectoire.py, reduction.py, pilotes.py et aliremote/live.py
+                             mis de cote le 2026-12-10 dans archive/temps_reel/)
 
   perception/                                     [graphe et contrat seulement]
     ecrans.py                Ecran, quatorze noeuds ; Transition ; Catalogue, avec le

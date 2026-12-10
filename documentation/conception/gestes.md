@@ -197,6 +197,12 @@ client, mais c'est peu cher.
 
 ## 6. Du geste au téléphone
 
+> **2026-12-10 : mis de côté.** Le canal live d'ALI a été sondé sur le 1953. Un glissé lent est
+> fidèle, mais le pointeur voyage vers chaque position à sa propre vitesse, si bien qu'un lancer
+> perd sa fin et n'a pas d'élan. Les trajectoires, la réduction et les pilotes de cette section
+> sont rangés dans `archive/temps_reel/` : tous les gestes partent en primitives REST. Ce qui suit
+> reste pour mémoire.
+
 Réécrit le 2026-10-15 pour iRemotech. Sur GeeLark, la trajectoire était envoyée en un bloc à un agent
 sur le téléphone, qui la rejouait avec une horloge locale dans le périphérique d'entrée. Sur iRemotech,
 rien ne s'installe sur l'iPhone, et l'appareil n'a pas d'écran tactile accessible : il a **un

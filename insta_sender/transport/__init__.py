@@ -5,7 +5,7 @@ Ce qui est ici se lit en deux etages.
 Les **contrats**, communs a toutes les plateformes : `modeles` (primitives,
 capture, accuse), `capacites` (ce qu'un appareil sait jouer), `consommation`
 (ce que coute une operation), `erreurs` (codes stables), `appareil` (les
-protocoles `Plateforme`, `Appareil`, `SourceTrames`, `CanalPointeur`) et
+protocoles `Plateforme`, `Appareil`, `SourceTrames`) et
 `fabrique` (le choix de la plateforme par son nom). Le reste du projet n'importe
 que ces modules-la.
 

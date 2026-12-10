@@ -40,9 +40,9 @@ Trois précisions qui évitent des contresens.
 
 **Le pointeur est le seul effecteur.** Un seul curseur, sans pression, sans surface de contact, sans
 second doigt. Par REST, chaque balayage est une marche fixée par le boîtier, 8 pas en un tiers de
-seconde : notre étage geste n'y choisit que la course et le point de départ. Le canal live, activé par
-`INSTA_ALIREMOTE_LIVE=1`, laisse diffuser nos propres positions, cadence et disponibilité encore à
-mesurer ; sans lui, l'appareil retombe sur le pilote REST. Le relevé du 2026-11-09
+seconde : notre étage geste n'y choisit que la course et le point de départ. Le canal live d'ALI,
+qui diffusait nos propres positions, a été sondé puis **mis de côté le 2026-12-10** : il ne
+reproduit pas un lancer (`archive/temps_reel/README.md`). Tous les gestes partent par REST. Le relevé du 2026-11-09
 (`documentation/sonde_aliremote.md`) a trouvé AssistiveTouch allumé et le curseur visible à l'écran.
 
 **L'image est la seule perception.** Pas de hiérarchie d'interface, pas d'information système, pas de

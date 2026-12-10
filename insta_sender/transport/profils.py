@@ -58,10 +58,8 @@ CAPACITES_ALIREMOTE = CapacitesAppareil(
     # 0,33 s, rythme non reglable.
     chemin_max_points=0,
     duree_balayage_fixe_ms=330,
-    # Le canal `control` d'une session live (POST /devices/{id}/live) accepte des
-    # trames `mouse` bouton tenu, mais sa cadence n'est pas publiee et certains
-    # telephones repondent `live_unavailable` : 0 tant que l'adaptateur ne l'a pas
-    # ouvert sur l'appareil [a sonder].
+    # Le canal live (POST /devices/{id}/live, trames `mouse`) existe, mais sonde le
+    # 2026-12-10 il ne reproduit pas un lancer : mis de cote (`archive/temps_reel/`).
     pointeur_hz=0,
     flux_ips=2.0,
     # `tap` ne prend que x et y ; `long_press` de 0 a 10 000 ms.

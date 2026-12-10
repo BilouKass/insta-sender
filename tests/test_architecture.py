@@ -445,9 +445,6 @@ FRONTIERES_EXCEPTION: dict[str, str] = {
     "transport/aliremote/flux.py:FluxAli._reconnecter": "reessai de connexion du flux",
     "transport/aliremote/flux.py:FluxAli._lire": "boucle d'un fil, cause gardee",
     "transport/aliremote/flux.py:FluxAli._lire_jusqu_a_la_fin": "reconnexion du flux",
-    "transport/aliremote/live.py:CanalLiveAli._envoyer": "traduite en CanalPerdu",
-    "transport/aliremote/live.py:CanalLiveAli._supprimer_session": "nettoyage au mieux",
-    "transport/aliremote/live.py:CanalLiveAli._renouveler": "boucle d'un fil, traduite",
 }
 """Les seuls `except Exception` permis : une frontiere (fil, HTTP, nettoyage), avec sa raison.
 

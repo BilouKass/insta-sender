@@ -9,7 +9,6 @@ et remonte sinon avec `effet_incertain`.
 from __future__ import annotations
 
 import time
-from datetime import UTC, datetime
 from typing import Any
 
 import httpx
@@ -22,13 +21,10 @@ from insta_sender.perception.perception import BesoinPerception, CapteurAppareil
 from insta_sender.transport import erreurs
 from insta_sender.transport.aliremote import PlateformeAli, depuis_options
 from insta_sender.transport.aliremote.flux import FluxAli, ReglagesCanaux
-from insta_sender.transport.aliremote.live import CanalLiveAli
 from insta_sender.transport.aliremote.traduction import accuse_depuis
 from insta_sender.transport.consommation import Poste
 from insta_sender.transport.erreurs import (
     AccesRefuse,
-    CanalPerdu,
-    ControleRepris,
     DiffusionCoupee,
     ErreurPlateforme,
     LimiteDebit,
@@ -51,7 +47,6 @@ def _plateforme(serveur: ServeurAli) -> PlateformeAli:
     plateforme = depuis_options(
         cle=CLE,
         url="https://api.simule/api/v1",
-        temps_reel=False,
         transport=serveur.transport(),
         fabrique_ws=serveur.fabrique_ws,
     )
@@ -167,87 +162,6 @@ def test_une_cle_refusee_a_la_lecture_des_tarifs_remonte(serveur: ServeurAli) ->
     serveur.injecter(Panne("GET", "/usage", 401, "unauthorized"))
     with pytest.raises(AccesRefuse):
         _ = plateforme.modele_cout
-
-
-# -- canal live ------------------------------------------------------------------
-
-APRES_ECHEANCE = datetime(2099, 1, 1, 0, 1, tzinfo=UTC)
-"""Une horloge passee l'echeance du simule : le fil renouvelle tout de suite."""
-
-
-def _canal(serveur: ServeurAli) -> CanalLiveAli:
-    return CanalLiveAli(
-        _plateforme(serveur).client,
-        IDENTIFIANT,
-        "test",
-        lambda _poste, _quantite: None,
-        serveur.fabrique_ws,
-        maintenant=lambda: APRES_ECHEANCE,
-        delai_min_s=0.01,
-    )
-
-
-def _deplacer_jusqu_a_l_echec(canal: CanalLiveAli, delai_s: float = 3.0) -> ErreurPlateforme:
-    fin = time.monotonic() + delai_s
-    while time.monotonic() < fin:
-        try:
-            canal.deplacer(5, 5, False)
-        except ErreurPlateforme as erreur:
-            return erreur
-        time.sleep(0.01)
-    raise AssertionError("le canal ne s'est jamais declare perdu")
-
-
-@pytest.mark.parametrize(
-    "panne",
-    [
-        {"renew_after": None},
-        {"token": None},
-        {"control_url": "wss://box-refusee.simule/control"},
-    ],
-    ids=["echeance_absente", "jeton_absent", "nouveau_boitier_injoignable"],
-)
-def test_un_renouvellement_rate_perd_le_canal_et_le_dit(
-    serveur: ServeurAli, panne: dict[str, Any]
-) -> None:
-    serveur.renouvellement = panne
-    serveur.ws_refusees.add("wss://box-refusee.simule/control")
-    canal = _canal(serveur)
-    with capture_logs() as journaux:
-        canal.ouvrir()
-        erreur = _deplacer_jusqu_a_l_echec(canal)
-        canal.fermer()
-    assert isinstance(erreur, CanalPerdu)
-    assert any(j["event"] == "aliremote.live_perdu" for j in journaux)
-
-
-def test_une_coupure_au_renouvellement_perd_le_canal(serveur: ServeurAli) -> None:
-    serveur.injecter(Panne("POST", "/renew", 0, "", coupure=httpx.ReadTimeout))
-    canal = _canal(serveur)
-    canal.ouvrir()
-    assert isinstance(_deplacer_jusqu_a_l_echec(canal), CanalPerdu)
-    canal.fermer()
-
-
-def test_un_controle_pris_au_renouvellement_reste_un_controle_repris(
-    serveur: ServeurAli,
-) -> None:
-    serveur.renouvellement = {"control": False}
-    canal = _canal(serveur)
-    canal.ouvrir()
-    assert isinstance(_deplacer_jusqu_a_l_echec(canal), ControleRepris)
-    canal.fermer()
-
-
-def test_une_socket_morte_a_l_envoi_devient_canal_perdu(serveur: ServeurAli) -> None:
-    canal = _canal(serveur)
-    canal.ouvrir()
-    serveur.connexions[-1].fermee = True
-    with pytest.raises(CanalPerdu):
-        canal.deplacer(1, 1, True)
-    with pytest.raises(CanalPerdu):
-        canal.deplacer(1, 1, False)
-    canal.fermer()
 
 
 # -- flux d'images ---------------------------------------------------------------

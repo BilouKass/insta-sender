@@ -1,9 +1,10 @@
 """`PlateformeAli` et `AppareilAli` : le contrat `Appareil` sur l'API ALI Remote v1.
 
 Une session se declare (`POST control-session`, sous une etiquette lisible par
-l'equipe) et se relache a `fermer`, avec le flux et le canal live s'ils sont
-ouverts. Une personne qui prend la main fait repondre `device_in_use` a l'appel
-suivant : l'adaptateur leve `ControleRepris`, et l'executeur s'arrete.
+l'equipe) et se relache a `fermer`, avec le flux s'il est ouvert. Les gestes partent
+tous par `POST /actions` : le canal live est mis de cote le 2026-12-10
+(`archive/temps_reel/`). Une personne qui prend la main fait repondre `device_in_use`
+a l'appel suivant : l'adaptateur leve `ControleRepris`, et l'executeur s'arrete.
 
 **Le plafond de session.** Le plafond d'ALI est par cle (35 000 credits par
 telephone atteint) et le forfait inclus est celui de toute l'agence : un test qui
@@ -27,7 +28,6 @@ import structlog
 from insta_sender.transport.aliremote.client import ClientAli, reponse_lisible
 from insta_sender.transport.aliremote.flux import FluxAli, ReglagesCanaux
 from insta_sender.transport.aliremote.instagram import SuiviInstagram
-from insta_sender.transport.aliremote.live import CADENCE_LIVE_HZ, CanalLiveAli
 from insta_sender.transport.aliremote.traduction import accuse_depuis, vers_action
 from insta_sender.transport.capacites import CapacitesAppareil
 from insta_sender.transport.consommation import (
@@ -63,11 +63,8 @@ CONTROLES = {
     "person": Controle.PERSONNE,
     "automation": Controle.AUTOMATE,
 }
-LIVE_ABSENT = {"live_unavailable", "limit_reached"}
-
 DELAIS_LIBERATION_S = (2.0, 5.0, 10.0)
 """Les attentes entre deux tentatives de rendre le telephone, quand le reseau manque."""
-"""Les refus d'une session live qui font retomber sur le pilote REST, sans erreur."""
 
 
 class AppareilAli:
@@ -97,10 +94,8 @@ class AppareilAli:
             capacites = replace(
                 capacites, largeur=int(ecran["width"]), hauteur=int(ecran["height"])
             )
-        self._base = capacites
         self._capacites = capacites
         self._flux: FluxAli | None = None
-        self._canal: CanalLiveAli | None = None
         self.etiquette: str | None = None
 
     @property
@@ -110,7 +105,7 @@ class AppareilAli:
 
     @property
     def capacites(self) -> CapacitesAppareil:
-        """Le profil ALI a la taille de capture de ce telephone, canal live compris."""
+        """Le profil ALI a la taille de capture de ce telephone."""
         return self._capacites
 
     # -- comptes et plafond ----------------------------------------------------
@@ -158,7 +153,7 @@ class AppareilAli:
         )
 
     def ouvrir(self, etiquette: str) -> None:
-        """Declare la session sous `etiquette`, puis ouvre le canal live si demande."""
+        """Declare la session sous `etiquette`."""
         self._appeler(
             Poste.REQUETE,
             "POST",
@@ -166,33 +161,15 @@ class AppareilAli:
             json={"label": etiquette[:64]},
         )
         self.etiquette = etiquette
-        if not self._canaux.temps_reel:
-            return
-        canal = CanalLiveAli(
-            self._client, self._identifiant, etiquette, self._debiter, self._canaux.fabrique_ws
-        )
-        self._garder(Poste.MINUTE_FLUX)
-        try:
-            canal.ouvrir()
-        except ErreurPlateforme as erreur:
-            if erreur.code_plateforme in LIVE_ABSENT:
-                return
-            raise
-        self._canal = canal
-        self._capacites = replace(self._base, pointeur_hz=CADENCE_LIVE_HZ)
 
     def fermer(self) -> None:
-        """Ferme flux et canal, relache la session. Ne leve pas : on ferme tout.
+        """Ferme le flux, relache la session. Ne leve pas : on ferme tout.
 
         Un echec est journalise, jamais tu : un telephone que l'on croit rendu et
         qui reste tenu chez ALI se voit au prochain `device_in_use`, loin de sa cause.
         """
         if self._flux is not None:
             self._fermer_sans_lever("flux", self._flux.fermer)
-        if self._canal is not None:
-            self._fermer_sans_lever("canal_live", self._canal.fermer)
-            self._canal = None
-        self._capacites = self._base
         if self.etiquette is not None:
             self._fermer_sans_lever("session_controle", self._relacher_le_controle)
             self.etiquette = None
@@ -372,10 +349,6 @@ class AppareilAli:
                 self._canaux,
             )
         return self._flux
-
-    def pointeur_temps_reel(self) -> CanalLiveAli | None:
-        """Le canal live, s'il a ete ouvert avec la session."""
-        return self._canal
 
     def consommation(self) -> Consommation:
         """Les credits reellement depenses aujourd'hui sur ce telephone, selon `GET /usage`."""

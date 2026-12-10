@@ -83,7 +83,6 @@ def plateforme_depuis(parametres: Parametres, *, ips_flux: int = 2) -> Plateform
             cle=cle,
             url=parametres.aliremote_url,
             plafond_credits=parametres.aliremote_plafond_credits,
-            temps_reel=False,
             ips_flux=ips_flux,
         )
     if parametres.plateforme == "rejeu":

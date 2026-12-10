@@ -28,7 +28,6 @@ def depuis_options(
     cle: str | None = None,
     url: str = URL_DEFAUT,
     plafond_credits: float | None = None,
-    temps_reel: bool = False,
     transport: httpx.BaseTransport | None = None,
     fabrique_ws: FabriqueWS | None = None,
     ips_flux: int = 2,
@@ -46,7 +45,6 @@ def depuis_options(
         client,
         plafond_credits=plafond_credits,
         canaux=ReglagesCanaux(
-            temps_reel=temps_reel,
             ips_flux=ips_flux,
             fabrique_ws=fabrique_ws or connexion_websockets,
         ),

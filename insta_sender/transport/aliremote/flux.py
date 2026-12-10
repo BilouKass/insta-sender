@@ -59,7 +59,7 @@ def connexion_websockets(url: str, entetes: dict[str, str]) -> ConnexionWS:
 
     `legacy=True` : depuis la version 17, `connect` attend d'etre employe en
     gestionnaire de contexte. Ici la connexion vit plus longtemps que l'appel, et
-    c'est `FluxAli.fermer` ou `CanalLiveAli.fermer` qui la ferme ; c'est l'usage
+    c'est `FluxAli.fermer` qui la ferme ; c'est l'usage
     que la bibliotheque documente pour ce cas.
     """
     from websockets.sync.client import connect
@@ -69,14 +69,12 @@ def connexion_websockets(url: str, entetes: dict[str, str]) -> ConnexionWS:
 
 @dataclass(frozen=True)
 class ReglagesCanaux:
-    """Les canaux temps reel d'un telephone ALI : flux d'images, controle live, horloge.
+    """Les canaux temps reel d'un telephone ALI : flux d'images et horloge.
 
     Regroupes le 2026-12-09 : ils passaient un par un de la plateforme a l'appareil,
     puis au flux.
     """
 
-    temps_reel: bool = False
-    """Ouvrir le canal live a la prise de main, pour les gestes continus ; sinon, REST."""
     ips_flux: int = 2
     """Images par seconde du flux, 1 a 5 ; la minute coute le meme prix a 2 ou a 5."""
     fabrique_ws: FabriqueWS = connexion_websockets

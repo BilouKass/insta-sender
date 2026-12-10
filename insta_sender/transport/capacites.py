@@ -59,7 +59,8 @@ class CapacitesAppareil:
     duree_balayage_fixe_ms: int | None = None
     """Duree imposee de tout balayage (330 ms chez ALI) ; None si elle se regle."""
     pointeur_hz: int = 0
-    """Cadence maximale du canal temps reel ; 0 s'il n'y en a pas."""
+    """Cadence maximale du canal temps reel ; 0 s'il n'y en a pas. Descriptif seulement
+    depuis le 2026-12-10 : aucun pilote ne s'en sert (`archive/temps_reel/`)."""
     flux_ips: float = 0.0
     """Images par seconde du flux ; 0 s'il n'y en a pas."""
 

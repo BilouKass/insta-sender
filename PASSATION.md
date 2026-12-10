@@ -745,6 +745,10 @@ Rien n'a tourné sur un vrai téléphone.
   vrai, après le nom du compte tapé au clavier dans un terminal. Il refuse tout tube et tout agent.
   Après le partage, il garde des captures pendant `--attente-apres-partage` (30 s) avant de fermer
   Instagram. **Jamais lancé** : il attend l'accord de Baptiste (DB2).
+- **Le canal live d'ALI est mis de côté** (sondé le même jour sur le 1953, dans Photos). Un glissé
+  lent est fidèle, mais un lancer perd sa fin et n'a pas d'élan. Les trajectoires, la réduction,
+  les pilotes et `CanalLiveAli` sont dans `archive/temps_reel/` (voir son README), et leur
+  branchement est retiré. Tous les gestes partent en REST.
 - **D7, incidents et quarantaine**, fait le même jour après validation de Baptiste
   (`documentation/conception/incidents_quarantaine.md`, définition de l'incident en section 2).
   À retenir :

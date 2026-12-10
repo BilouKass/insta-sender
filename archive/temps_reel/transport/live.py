@@ -5,10 +5,12 @@ L'OpenAPI decrit un WebSocket de controle ou l'on envoie des trames `mouse`
 jeton vit 60 secondes : un fil le renouvelle a `renew_after` et le renvoie en
 `auth` sur la socket. Une minute de session coute 20 credits, payee d'avance.
 
-Trois inconnues, a mesurer par le test reel sous `INSTA_ALIREMOTE_LIVE=1` :
-la cadence que le canal accepte (30 Hz ici, valeur prudente), si iOS recoit nos
-positions telles quelles, et si tous les telephones l'ont (`409 live_unavailable`
-sinon, auquel cas l'appareil retombe sur le pilote REST).
+Sonde du 2026-12-10 sur le 1953 (`api_aliremote_implementee.md`, section 8) : le canal
+s'ouvre, un glisse lent est suivi fidelement, mais le pointeur voyage vers chaque
+position a sa propre vitesse, si bien qu'un lancer (leve en mouvement) perd sa fin et
+n'a pas d'elan. Restent inconnues : la cadence maximale (30 Hz ici, valeur prudente),
+la vitesse propre du pointeur, et la disponibilite sur les autres telephones
+(`409 live_unavailable` sinon, auquel cas l'appareil retombe sur le pilote REST).
 
 Deux pertes se distinguent. `ControleRepris` : le renouvellement dit que quelqu'un
 d'autre tient le telephone, on s'arrete. `CanalPerdu` : la connexion a lache

@@ -47,7 +47,6 @@ Lue dans `.env` par `insta_sender/configuration/parametres.py` :
 | `aliremote_url` | `INSTA_ALIREMOTE_URL` | `https://api.aliremote.com/api/v1` | Base de l'API ; les tests y branchent le faux serveur. |
 | `aliremote_plafond_credits` | `INSTA_ALIREMOTE_PLAFOND_CREDITS` | `300` | Plafond de dépense d'une session (voir 5.2). |
 | `aliremote_appareil` | `INSTA_ALIREMOTE_APPAREIL` | aucun | Le seul téléphone que les tests réels ont le droit de toucher. |
-| `aliremote_live` | `INSTA_ALIREMOTE_LIVE` | faux | Ouvrir le canal live. **Aujourd'hui sans effet en production** : `plateforme_depuis` passe `temps_reel=False` en dur (voir 8). |
 
 `uv run insta parametres` liste et écrit ces valeurs.
 
@@ -67,7 +66,7 @@ Toutes relatives à `https://api.aliremote.com/api/v1`, avec `Authorization: Bea
 | 6 | `GET /devices/{id}/snapshot` | `AppareilAli.capture` | Chaque lecture d'écran hors flux | 10 |
 | 7 | `POST /devices/{id}/actions` | `AppareilAli.executer` | Chaque geste ou touche | 2 |
 | 8 | `GET /devices/{id}/stream?fps=N` (WSS) | `FluxAli` | Perception sur flux, page live de l'API web | 20 par minute entamée |
-| 9 | `POST /devices/{id}/live` | `CanalLiveAli.ouvrir` | Si le temps réel est demandé | 20 (première minute) |
+| 9 | `POST /devices/{id}/live` | *(mis de côté le 2026-12-10, `archive/temps_reel/`)* | Plus jamais | 20 (première minute) |
 | 10 | `POST /devices/{id}/live/{session_id}/renew` | fil de `CanalLiveAli` | Avant chaque `renew_after` | 1 + 10 |
 | 11 | `DELETE /devices/{id}/live/{session_id}` | `CanalLiveAli.fermer` | Fin du canal | — |
 | 12 | `POST /devices/{id}/media` | `AppareilAli.envoyer_media` | Réserver un envoi de fichier | 50 |
@@ -169,9 +168,11 @@ Deux choix délibérés :
 - Utilisé par `perception/perception.py` et par la page live de l'API web
   (`interface/appareils.py`).
 
-### 4.6 Le canal live (`POST /devices/{id}/live`)
+### 4.6 Le canal live (`POST /devices/{id}/live`) : mis de côté
 
-Écrit et testé sur le faux serveur, **jamais activé en production** (voir 8).
+**Mis de côté le 2026-12-10** sur décision de Baptiste, après la sonde de la section 8 : le code
+(`CanalLiveAli`) est dans `archive/temps_reel/transport/live.py`, hors du paquet, et plus rien ne
+l'ouvre. Ce qui suit décrit ce qu'il faisait, pour mémoire.
 
 - `POST /devices/{id}/live` avec `{"control": true, "label": …}`. Si la réponse n'a pas
   `control` ou `control_url`, quelqu'un tient le téléphone : la session est supprimée et
@@ -349,10 +350,21 @@ La documentation d'ALI compte plusieurs centaines de routes. Ne sont pas appelé
 
 ## 8. Écarts et points à surveiller
 
-- **Le live est câblé mais coupé.** `interface/appareils.py`, `plateforme_depuis`, passe
-  `temps_reel=False` en dur : le paramètre `INSTA_ALIREMOTE_LIVE` n'a donc aucun effet hors des
-  tests. Sa cadence réelle, la fidélité des positions et sa disponibilité par téléphone restent à
-  sonder (`[a sonder]` dans `profils.py` et `live.py`).
+- **Le live est mis de côté** (2026-12-10, `archive/temps_reel/`), avec l'option `temps_reel` de la
+  plateforme et le paramètre `INSTA_ALIREMOTE_LIVE`, après la sonde ci-dessous.
+- **Sonde du live sur le 1953, le 2026-12-10** (dans Photos, sans Instagram) :
+  - le canal s'ouvre en 0,67 s, sans `live_unavailable`. Le pointeur prend 30 positions par seconde,
+    et aucun curseur n'apparaît sur les captures ;
+  - **un glissé lent est fidèle.** Un arc de 400 px en 0,8 s (21 positions, profil à jerk
+    minimal) fait défiler la grille d'environ 380 px. L'écart correspond à la petite distance
+    qu'iOS laisse au doigt avant de faire défiler. L'arc inverse la ramène à 36 px de la position
+    de départ ;
+  - **un lancer ne passe pas.** 200 px en 0,15 s, levé en pleine vitesse : la grille ne bouge que
+    de 37 px, sans aucun élan. Le pointeur **voyage** vers chaque position à sa propre vitesse,
+    il ne saute pas : le relâché envoyé juste après la dernière position arrive avant lui, et le
+    dernier saut de 143 px est perdu. Les balayages qui doivent se lever en mouvement (Reels
+    suivant, défilement rapide du fil) ne se reproduisent donc pas sur ce canal à 30 Hz. Il
+    reste à mesurer la vitesse propre du pointeur, et l'effet d'une cadence plus haute.
 - **Envoi et retrait de média** : joués sur le 1953 le 2026-11-30 (voir 4.7), par la ligne de
   commande et l'essai de publication ; pas encore par les journées de l'organisateur.
 - **Paramètres obsolètes de `swipe`.** ALI annonce le refus prochain de `duration_ms`, `span`,

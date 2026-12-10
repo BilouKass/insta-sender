@@ -12,9 +12,8 @@ Regles de conduite, parce que le telephone porte un compte chauffe a la main :
 - l'adaptateur refuse toute operation au-dela de `INSTA_ALIREMOTE_PLAFOND_CREDITS`
   (300 par defaut), et la fixture verifie la depense reelle par `GET /usage`.
 
-Le canal live ne s'essaie qu'avec `INSTA_ALIREMOTE_LIVE=true` : une minute,
-20 credits, pour mesurer s'il existe sur ce telephone et ce qu'il accepte.
-Budget estime : 60 credits sans live, 90 avec.
+Budget estime : 60 credits. Le canal live, sonde le 2026-12-10 puis mis de cote
+(`archive/temps_reel/`), n'est plus essaye ici.
 """
 
 from __future__ import annotations
@@ -25,8 +24,6 @@ from collections.abc import Iterator
 import pytest
 
 from insta_sender.configuration.parametres import charger_parametres
-from insta_sender.geste.pilotes import PiloteTempsReel
-from insta_sender.geste.trajectoire import Trajectoire, TypeGeste
 from insta_sender.transport.aliremote import AppareilAli, PlateformeAli, depuis_options
 from insta_sender.transport.appareil import session_appareil
 from insta_sender.transport.modeles import Balayage, Controle, NomTouche, Recentrer, Touche
@@ -51,7 +48,6 @@ def plateforme() -> Iterator[PlateformeAli]:
         cle=PARAMETRES.aliremote_cle.get_secret_value(),
         url=PARAMETRES.aliremote_url,
         plafond_credits=PARAMETRES.aliremote_plafond_credits,
-        temps_reel=PARAMETRES.aliremote_live,
     )
     yield plateforme
     plateforme.fermer()
@@ -115,35 +111,3 @@ def test_releve_sur_l_ecran_d_accueil(appareil: AppareilAli) -> None:
     )
     assert avant.donnees[:2] == b"\xff\xd8", "la capture est un JPEG"
     assert trames >= 1
-
-
-def test_canal_live(appareil: AppareilAli) -> None:
-    if not PARAMETRES.aliremote_live:
-        pytest.skip("INSTA_ALIREMOTE_LIVE non demande")
-    cap = appareil.capacites
-    with session_appareil(appareil, ETIQUETTE):
-        canal = appareil.pointeur_temps_reel()
-        if canal is None:
-            pytest.skip("live_unavailable sur ce telephone : pilote REST seulement")
-        pilote = PiloteTempsReel(canal, appareil.capacites)
-        aller = Trajectoire(
-            TypeGeste.BALAYAGE,
-            tuple((t, 0.8 - 0.6 * t / 400, 0.5) for t in range(0, 401, 10)),
-        )
-        retour = Trajectoire(
-            TypeGeste.BALAYAGE,
-            tuple((t, 0.2 + 0.6 * t / 400, 0.5) for t in range(0, 401, 10)),
-        )
-        debut = time.monotonic()
-        geste = pilote.jouer(aller)
-        duree = time.monotonic() - debut
-        capture = appareil.capture()
-        pilote.jouer(retour)
-        appareil.executer(Touche(NomTouche.ACCUEIL))
-    DOSSIER.mkdir(parents=True, exist_ok=True)
-    (DOSSIER / "live_apres_balayage.jpg").write_bytes(capture.donnees)
-    print(
-        f"\nlive : {len(geste.reduction.positions)} positions envoyees "
-        f"en {duree * 1000:.0f} ms "
-        f"pour un geste de 400 ms, capture {cap.largeur}x{cap.hauteur}"
-    )

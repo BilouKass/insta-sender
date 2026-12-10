@@ -70,7 +70,6 @@ def _ali(serveur: ServeurAli) -> Callable[[], Plateforme]:
         "aliremote",
         cle=CLE,
         url="https://api.aliremote.com/api/v1",
-        temps_reel=False,
         transport=serveur.transport(),
         fabrique_ws=serveur.fabrique_ws,
         ips_flux=5,

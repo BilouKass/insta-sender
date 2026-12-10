@@ -79,23 +79,6 @@ class FluxRejeu:
         return self._trames
 
 
-class CanalRejeu:
-    """Un canal temps reel qui retient les positions recues."""
-
-    def __init__(self, cadence_max_hz: int) -> None:
-        self._cadence = cadence_max_hz
-        self.positions: list[tuple[int, int, bool]] = []
-
-    @property
-    def cadence_max_hz(self) -> int:
-        """La cadence declaree par les capacites."""
-        return self._cadence
-
-    def deplacer(self, x: int, y: int, appuye: bool) -> None:
-        """Retient la position. Ce que coute une trame de controle est [a sonder]."""
-        self.positions.append((x, y, appuye))
-
-
 class AppareilRejeu:
     """Un appareil sans telephone, aux capacites et aux couts de son choix."""
 
@@ -121,7 +104,6 @@ class AppareilRejeu:
         self._consommation = Consommation()
         self._image = 0
         self._flux = FluxRejeu(self) if capacites.flux_ips > 0 else None
-        self.canal = CanalRejeu(capacites.pointeur_hz) if capacites.pointeur_hz > 0 else None
 
     @property
     def identifiant(self) -> str:
@@ -197,10 +179,6 @@ class AppareilRejeu:
     def flux(self) -> FluxRejeu | None:
         """Le flux, si les capacites en declarent un."""
         return self._flux
-
-    def pointeur_temps_reel(self) -> CanalRejeu | None:
-        """Le canal, si les capacites en declarent un."""
-        return self.canal
 
     def consommation(self) -> Consommation:
         """Ce qui a ete decompte depuis la creation."""

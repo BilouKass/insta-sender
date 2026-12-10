@@ -66,10 +66,6 @@ class Parametres(BaseSettings):
         default=None,
         description="le seul telephone que les tests reels ont le droit de toucher",
     )
-    aliremote_live: bool = Field(
-        default=False,
-        description="ouvrir le canal temps reel (session live) a chaque session",
-    )
     aliremote_plafond_credits: float = Field(
         default=300.0,
         description="credits qu'une session de test peut depenser au plus",

@@ -206,9 +206,6 @@ class AppareilEnregistre:
     def flux(self) -> None:
         """Aucun flux : l'essai se contente de captures, 10 credits piece chez ALI."""
 
-    def pointeur_temps_reel(self) -> None:
-        """Aucun canal temps reel : les gestes passent par `executer`."""
-
     def consommation(self) -> Consommation:
         """La consommation de l'appareil enveloppe."""
         return self._appareil.consommation()

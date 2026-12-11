@@ -9,8 +9,8 @@ que chaque route servie y figure.
   leurs secrets, les simulations et l'organisateur, le rapport de flotte, la
   bibliotheque de contenu et les stats du suivi d'ALI ;
 - `operateur` : en plus, simuler, lancer et arreter l'organisateur, geler ou lever la
-  quarantaine d'un compte, et tout ce qui touche un telephone (meme lire : chaque
-  etat, capture ou flux coute des credits) ;
+  quarantaine d'un compte, verifier le statut des comptes, et tout ce qui touche un
+  telephone (meme lire : chaque etat, capture ou flux coute des credits) ;
 - `admin` : en plus, ecrire les regles, les affectations, les parametres (`.env`),
   gerer les utilisateurs et lire le journal d'audit.
 
@@ -46,6 +46,8 @@ DROITS: dict[str, Role] = {
     "GET /comptes": "lecture",
     "GET /flotte/rapport": "lecture",
     "GET /flotte/quarantaines": "lecture",
+    "GET /flotte/statuts": "lecture",
+    "GET /comptes/{compte}/statut": "lecture",
     "GET /bibliotheque": "lecture",
     "GET /bibliotheque/vignette": "lecture",
     "GET /stats/comptes": "lecture",
@@ -72,6 +74,7 @@ DROITS: dict[str, Role] = {
     "DELETE /organisateur/{telephone}": "operateur",
     "PUT /comptes/{compte}/quarantaine": "operateur",
     "DELETE /comptes/{compte}/quarantaine": "operateur",
+    "POST /flotte/statuts/verification": "operateur",
     # admin
     "PATCH /regles": "admin",
     "PUT /regles/texte": "admin",

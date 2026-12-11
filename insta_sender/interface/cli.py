@@ -386,6 +386,45 @@ def quarantaine_lever(
     _executer(ctx, lambda contexte: quarantaines.lever_quarantaine(contexte, compte, raison))
 
 
+statut_app = typer.Typer(
+    no_args_is_help=True,
+    help="Le statut des comptes : warmup, daily, flagge ou deconnecte.",
+)
+compte_app.add_typer(statut_app, name="statut")
+
+
+@statut_app.command("lister")
+def statut_lister(ctx: typer.Context) -> None:
+    """Le statut de chaque compte affecte : phase, sante, quarantaine."""
+    from insta_sender.interface.operations import statuts
+
+    _executer(ctx, statuts.lister_statuts)
+
+
+@statut_app.command("voir")
+def statut_voir(
+    ctx: typer.Context,
+    compte: Annotated[str, typer.Argument(help="identifiant du compte")],
+) -> None:
+    """Le statut d'un compte : phase, sante, quarantaine, derniers chiffres d'ALI."""
+    from insta_sender.interface.operations import statuts
+
+    _executer(ctx, lambda contexte: statuts.statut_compte(contexte, compte))
+
+
+@statut_app.command("verifier")
+def statut_verifier(
+    ctx: typer.Context,
+    compte: Annotated[
+        str | None, typer.Argument(help="identifiant du compte ; tous sans lui")
+    ] = None,
+) -> None:
+    """Lit le suivi d'ALI (gratuit) et met a jour la sante ; la verification journaliere."""
+    from insta_sender.interface.operations import statuts
+
+    _executer(ctx, lambda contexte: statuts.verifier_statuts(contexte, compte))
+
+
 # ---------------------------------------------------------------------------
 # organiser
 # ---------------------------------------------------------------------------

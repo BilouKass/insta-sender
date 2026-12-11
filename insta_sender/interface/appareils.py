@@ -235,7 +235,7 @@ def _ouvrir_ali(contexte: Contexte) -> Plateforme:
     )
 
 
-def _suivi_instagram(contexte: Contexte) -> tuple[Plateforme, SuiviComptes]:
+def ouvrir_suivi_instagram(contexte: Contexte) -> tuple[Plateforme, SuiviComptes]:
     """La plateforme ALI ouverte et son suivi Instagram ; a fermer par l'appelant."""
     plateforme = _ouvrir_ali(contexte)
     suivi = plateforme.suivi_instagram()
@@ -247,7 +247,7 @@ def _suivi_instagram(contexte: Contexte) -> tuple[Plateforme, SuiviComptes]:
 
 def stats_comptes(contexte: Contexte, fenetre: str = "7d") -> list[dict[str, Any]]:
     """Les comptes Instagram suivis par ALI : abonnes, vues, posts, sur la fenetre."""
-    plateforme, suivi = _suivi_instagram(contexte)
+    plateforme, suivi = ouvrir_suivi_instagram(contexte)
     try:
         return [compte.vers_dict() for compte in suivi.comptes(fenetre)]
     except ValueError as erreur:
@@ -271,7 +271,7 @@ def stats_publications(
     limite: int = 60,
 ) -> PublicationsSuivies:
     """Les posts et reels suivis par ALI, d'un compte (son pseudo) ou de tous."""
-    plateforme, suivi = _suivi_instagram(contexte)
+    plateforme, suivi = ouvrir_suivi_instagram(contexte)
     try:
         compte: str | None = None
         if pseudo:

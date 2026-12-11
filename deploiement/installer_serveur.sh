@@ -96,11 +96,14 @@ git pull --ff-only
 uv sync --frozen --extra api --extra appareil
 mkdir -p donnees ~/.config/systemd/user
 chmod 700 donnees
-cp deploiement/systemd/*.service ~/.config/systemd/user/
+cp deploiement/systemd/*.service deploiement/systemd/*.timer ~/.config/systemd/user/
 FIN
 
 echo "== 5. services utilisateur"
 sudo -iu "$COMPTE" XDG_RUNTIME_DIR="/run/user/$(id -u "$COMPTE")" systemctl --user daemon-reload
+# La verification journaliere du statut des comptes : sans cle ALI, elle echoue et le dit.
+sudo -iu "$COMPTE" XDG_RUNTIME_DIR="/run/user/$(id -u "$COMPTE")" \
+  systemctl --user enable --now insta-verification.timer
 
 echo "== 6. Caddy"
 install -m 644 "${MAISON}/insta-sender/deploiement/Caddyfile" /etc/caddy/Caddyfile

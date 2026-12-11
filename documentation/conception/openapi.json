@@ -860,6 +860,98 @@
         }
       }
     },
+    "/flotte/statuts": {
+      "get": {
+        "summary": "Lister Statuts",
+        "description": "Le statut de chaque compte affecte : warmup, daily, flagge ou deconnecte.",
+        "operationId": "lister_statuts_flotte_statuts_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        }
+      }
+    },
+    "/comptes/{compte}/statut": {
+      "get": {
+        "summary": "Statut Compte",
+        "description": "Le statut d'un compte : sa phase, sa sante, sa quarantaine, ses derniers chiffres.",
+        "operationId": "statut_compte_comptes__compte__statut_get",
+        "parameters": [
+          {
+            "name": "compte",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Compte"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/flotte/statuts/verification": {
+      "post": {
+        "summary": "Verifier Statuts",
+        "description": "Lit le suivi d'ALI (gratuit) et met a jour la sante d'un compte, ou de tous.",
+        "operationId": "verifier_statuts_flotte_statuts_verification_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CorpsVerification"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/bibliotheque": {
       "get": {
         "summary": "Lister Bibliotheque",
@@ -2802,6 +2894,25 @@
         "type": "object",
         "title": "CorpsValider",
         "description": "Un texte a valider sans l'ecrire ; sans texte, le fichier courant."
+      },
+      "CorpsVerification": {
+        "properties": {
+          "compte": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Compte"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "CorpsVerification",
+        "description": "Quel compte verifier ; tous les comptes affectes sans `compte`."
       },
       "HTTPValidationError": {
         "properties": {

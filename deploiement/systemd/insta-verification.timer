@@ -1,0 +1,15 @@
+# Chaque matin, la verification du statut des comptes (insta-verification.service).
+#   systemctl --user enable --now insta-verification.timer
+#   systemctl --user list-timers
+# Persistent : un serveur eteint a l'heure dite la rattrape au demarrage.
+
+[Unit]
+Description=insta-sender : verification journaliere du statut des comptes
+
+[Timer]
+OnCalendar=*-*-* 06:30:00
+RandomizedDelaySec=15min
+Persistent=true
+
+[Install]
+WantedBy=timers.target

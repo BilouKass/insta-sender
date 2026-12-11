@@ -55,6 +55,10 @@ CORRESPONDANCES: dict[str, str] = {
     "compte quarantaine lister": "GET /flotte/quarantaines",
     "compte quarantaine mettre": "PUT /comptes/{compte}/quarantaine",
     "compte quarantaine lever": "DELETE /comptes/{compte}/quarantaine",
+    # Statut des comptes, 2026-12-11.
+    "compte statut lister": "GET /flotte/statuts",
+    "compte statut voir": "GET /comptes/{compte}/statut",
+    "compte statut verifier": "POST /flotte/statuts/verification",
     # Mode distant, 2026-11-15.
     "utilisateur lister": "GET /utilisateurs",
     "utilisateur ajouter": "PUT /utilisateurs/{nom}",

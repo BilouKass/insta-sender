@@ -15,6 +15,7 @@ from insta_sender.interface.operations.contexte import Contexte
 from insta_sender.interface.operations.erreurs import ErreurOperation
 from insta_sender.interface.operations.utilisateurs import LOCAL, journal_audit
 from insta_sender.persistance.incidents import DossierIncidents, RegistreIncidents
+from insta_sender.persistance.statuts import RegistreStatuts
 
 
 class QuarantaineRendue(TypedDict):
@@ -90,7 +91,8 @@ def mettre_en_quarantaine(
 def lever_quarantaine(
     contexte: Contexte, compte: str, raison: str, par: str = LOCAL
 ) -> DossierRendu:
-    """Leve la quarantaine du compte et remet son compteur d'incidents a zero.
+    """Leve la quarantaine du compte, remet son compteur d'incidents a zero et sa sante a
+    inconnue.
 
     Raises:
         ErreurOperation: `compte.inconnu` si le compte n'est affecte nulle part ;
@@ -98,6 +100,11 @@ def lever_quarantaine(
     """
     _verifier(contexte, compte, raison)
     dossier = registre_incidents(contexte).lever(compte, raison.strip(), par)
+    # Une sante grave ne se leve qu'avec la quarantaine : inconnue jusqu'a la verification
+    # suivante (statuts, 2026-12-11).
+    RegistreStatuts(contexte.parametres.dossier_statuts).remettre(
+        compte, f"quarantaine levee par {par} : {raison.strip()}"
+    )
     journal_audit(contexte).noter(
         par, "compte.quarantaine_levee", detail={"compte": compte, "raison": raison.strip()}
     )

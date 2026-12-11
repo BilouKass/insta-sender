@@ -188,6 +188,11 @@ class Parametres(BaseSettings):
         """Les incidents et la quarantaine de chaque compte, un fichier par compte (D7)."""
         return self.dossier_donnees / "incidents"
 
+    @property
+    def dossier_statuts(self) -> Path:
+        """La sante observee de chaque compte, un fichier par compte (statuts, 2026-12-11)."""
+        return self.dossier_donnees / "statuts"
+
 
 def fichier_env() -> Path:
     """Le `.env` que `Parametres` lit, et que l'API reecrit en mode local."""

@@ -32,6 +32,7 @@ from insta_sender.configuration.fichiers import ErreurPersistance
 from insta_sender.configuration.journalisation import journal
 from insta_sender.persistance.incidents import Quarantaine, RegistreIncidents
 from insta_sender.persistance.journees import FinSession, SessionDuJour
+from insta_sender.persistance.statuts import RegistreStatuts, Sante, SourceSante
 
 _journal = journal("orchestration.incidents")
 
@@ -114,14 +115,26 @@ def noter_fin(
 class SuiviIncidents:
     """La regle de quarantaine telle que l'organisateur l'applique a un registre."""
 
-    def __init__(self, registre: RegistreIncidents, seuil: int = SEUIL_PAR_DEFAUT) -> None:
+    def __init__(
+        self,
+        registre: RegistreIncidents,
+        seuil: int = SEUIL_PAR_DEFAUT,
+        statuts: RegistreStatuts | None = None,
+    ) -> None:
         self.registre = registre
         self.seuil = seuil
+        self.statuts = statuts
+        """Ou noter la sante `flagge` d'un compte en difficulte ; None : nulle part."""
 
     @classmethod
     def dans(cls, dossier: Path, seuil: int = SEUIL_PAR_DEFAUT) -> SuiviIncidents:
-        """Le suivi sur le registre de ce dossier (`donnees/incidents` en production)."""
-        return cls(RegistreIncidents(dossier), seuil)
+        """Le suivi sur le registre de ce dossier (`donnees/incidents` en production).
+
+        Les statuts sont a cote, dans `statuts/` : `Parametres.dossier_statuts`.
+        """
+        return cls(
+            RegistreIncidents(dossier), seuil, RegistreStatuts(dossier.parent / "statuts")
+        )
 
     def gel(self, compte: str) -> str | None:
         """Pourquoi le compte ne doit pas jouer ; None : il joue.
@@ -144,6 +157,20 @@ class SuiviIncidents:
         """Porte la fin d'une session au registre ; rend la quarantaine si elle commence."""
         if session.fin is None:
             return None
+        if self.statuts is not None and session.fin in QUARANTAINE_IMMEDIATE:
+            _noter_flagge(self.statuts, compte, session.detail)
         return noter_fin(
             self.registre, compte, jour, session.index, session.fin, session.detail, self.seuil
         )
+
+
+def _noter_flagge(statuts: RegistreStatuts, compte: str, detail: str) -> None:
+    """Un compte en difficulte est `flagge` : la verification d'ALI ne le voit pas.
+
+    Une sante qui ne s'ecrit pas n'arrete pas la session : la quarantaine, elle, est
+    tenue par le registre des incidents juste apres.
+    """
+    try:
+        statuts.noter_sante(compte, Sante.FLAGGE, SourceSante.SESSION, detail)
+    except (ErreurPersistance, OSError) as erreur:
+        _journal.error("organisateur.statut_non_ecrit", compte=compte, erreur=str(erreur))

@@ -61,7 +61,7 @@
       <div id="etat-avertissement"></div>
       <h3>Ce que montre cette page</h3>
       <ul class="explications">
-        <li><strong>Flotte</strong> : le rapport du matin (sessions, publications, échecs, crédits, abonnés, alertes), les organisateurs à lancer ou arrêter, les affectations des comptes.</li>
+        <li><strong>Flotte</strong> : le rapport du matin (sessions, publications, échecs, crédits, abonnés, alertes), le statut des comptes et leur quarantaine, les organisateurs à lancer ou arrêter, les affectations des comptes.</li>
         <li><strong>Contenu</strong> : la bibliothèque, ses vignettes et le stock de chaque compte ; les stats Instagram lues par ALI.</li>
         <li><strong>Règles</strong> : lire le fichier, modifier un élément, préparer un lot d'opérations, voir le diff avant d'écrire, provoquer un conflit de version, éditer le texte brut, restaurer une version de l'historique.</li>
         <li><strong>Comptes</strong> : la liste du dépôt et l'état complet d'un compte.</li>
@@ -85,6 +85,17 @@
       </div>
       <p class="discret">Hier par défaut. Sans ALI : ni crédits ni abonnés, rien n'est demandé au réseau. Les crédits sont ceux d'aujourd'hui : ALI ne garde pas ceux d'un jour passé.</p>
       <div id="rapport" aria-live="polite"></div>
+
+      <div class="entete-panneau">
+        <h2>Statut des comptes</h2>
+        <div class="groupe-boutons">
+          <button id="statuts-verifier">Vérifier auprès d'ALI</button>
+          <button id="statuts-relire">Relire</button>
+        </div>
+      </div>
+      <p class="discret">Warmup ou daily, sauf si Instagram a flaggé le compte ou s'il est déconnecté. Un compte en quarantaine ne joue plus aucune session tant qu'une personne ne l'a pas levée. Vérifier lit le suivi d'ALI : gratuit, aucun téléphone touché.</p>
+      <div id="statuts"></div>
+      <div id="statuts-resultat" aria-live="polite"></div>
 
       <div class="entete-panneau">
         <h2>Organisateurs</h2>

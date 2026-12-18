@@ -88,7 +88,6 @@ la publication, puisque rien ne se publie avant J3.
 | DB2 | **Accord pour la première vraie publication** (une story, puis un post) | B8, puis B3 et B4 |
 | DB3 | **Un compte de test** dont on a le droit de modifier le profil (pas `avacamroll7` sans accord) | A2 |
 | DB4 | **Accord pour l'engagement public** : follow, repost, réaction à une story, like d'un commentaire | B12, B13 |
-| DB5 | **Une vidéo de test**, ou l'installation de ffmpeg pour en fabriquer une neutre | B2 |
 | DB6 | **Livrer la moulinette ffmpeg** (la librairie) | B6 |
 | DB7 | **Copier `captures/` complet** depuis le PC Windows (5 tests échouent, d'autres sont sautés) | T2, R5, T3 à T5 |
 | DB8 | **Les trois copies orphelines** de l'image de test dans la galerie du 1953 : les effacer par Photos ou non | B9 |
@@ -209,7 +208,8 @@ fixe, joue exactement la même chose qu'avant (`uv run python outils/essai_reel.
     `donnees/incidents/<compte>.json` ; 3 incidents de suite (`INSTA_INCIDENTS_AVANT_QUARANTAINE`)
     gèlent le compte ; `insta compte quarantaine lister|mettre|lever`, `GET /flotte/quarantaines`,
     `PUT` et `DELETE /comptes/{compte}/quarantaine` (opérateur) ; alerte au rapport de flotte.
-    `tests/test_quarantaine.py`. Reste : le bouton dans l'onglet Flotte du site, et relever les
+    `tests/test_quarantaine.py`. Le site, onglet Flotte, montre le statut et la quarantaine de
+    chaque compte, et permet de geler, lever et vérifier (2026-12-18). Reste : relever les
     écrans d'un compte en difficulté (rien ne lève encore la nature `compte`). À vérifier en A5 :
     le balayage depuis le bord gauche comme geste de retour.
   - Classer les fins de session : session normale, échecs répétés, écran inconnu, téléphone pas
@@ -245,6 +245,14 @@ fixe, joue exactement la même chose qu'avant (`uv run python outils/essai_reel.
     `tests/test_menage.py` : trois téléphones, un seul tué, un seul remis en ordre, journées
     reprises et closes. Reste ouvert : le pilote en processus fils (`PiloteProcessus`, sans systemd)
     ne relance pas un organisateur tombé.
+
+- [ ] **D11. La pastille « Statut du compte »** · C+T · ~2,5 j restants
+  - Décision de Baptiste du 2026-12-11 : une fois par jour, à la fin d'une session tirée au hasard,
+    lire la pastille d'Instagram ; orange ou rouge, le compte passe `flagge` et en quarantaine. Pas
+    d'automatisation ALI. Détail et relevé commencé : `PASSATION.md` 7.9.
+  - Déjà là : la route des statuts (`GET /flotte/statuts`, `7a6f636`), qui l'affichera.
+  - **Bloquée** : le 1953 semblait sans Internet le 2026-12-11, il est hors ligne chez ALI le
+    2026-12-18. Il faut une capture de la page avant d'écrire le lecteur.
 
 ---
 
@@ -327,7 +335,10 @@ Dépend de la phase 2, de DB2 et de DC1 (une bibliothèque d'essai suffit pour B
 - [ ] **B3. Épinglage à la une (J8)** · C+T · 2 j · dépend de DC1 (titres)
   - Après la story, l'ajouter à une story à la une sous le titre fourni (nouvelle une ou une
     existante). Le moteur l'annonce déjà (« epinglee a la une ») ; l'exécutant l'ignore.
-- [ ] **B2. Le reel** · C+T · 3 j · dépend de DB5
+- [ ] **B2. Le reel** · C+T · 3 j
+  - Vidéo de test neutre fabriquée le 2026-12-18 (DB5) :
+    `captures/releve_publication/medias/neutre_reel.mp4`, un dégradé muet de 8 s en 1080 x 1920,
+    hors dépôt. Le relevé attend le téléphone.
   - Relever le parcours REEL (choix de la vidéo, couverture, musique, légende) jusqu'au dernier écran
     sans publier ; perception, exécutant ; essai à blanc ; `publier_reel` sort de `NON_SUPPORTEES`.
 - [ ] **B6. La moulinette ffmpeg** · C · 1 à 2 j · dépend de DB6
@@ -364,6 +375,9 @@ Dépend de DB4, puis des phases 3 et 4.
   - Décision du 2026-12-02 : rien n'est imposé, on mesure. Le rapport de flotte montre, par niche, la
     plus grande part d'abonnements communs entre deux comptes, et les débuts de session à moins de
     25 minutes. Une règle ne s'ajoute que si la mesure montre une forte ressemblance.
+  - **Les débuts de session, faits le 2026-12-18** : `interface/operations/ressemblance.py`, clé
+    `sessions_proches` du rapport, jamais une alerte. **Reste la part d'abonnements communs**, qui
+    attend B12 : aucun abonnement n'est encore joué ni journalisé.
 - [ ] **B14. Test d'acceptation du jalon B** · C+T · 12 jours de calendrier
   - Un compte joue J0 à J11 sur le serveur. Chaque jour : rapport au vert ; chaque publication
     vérifiée à l'écran et dans le suivi d'ALI ; aucune source publiée deux fois (registre).
@@ -390,6 +404,8 @@ Dépend de DC4 et DB9 (si plusieurs comptes par téléphone), de D3 et de la pha
 - [ ] **T9. Documentation d'exploitation finale** · C · 1 j
   - Installer, lancer une flotte, lire le rapport du matin, que faire sur chaque type d'incident,
     lever une quarantaine.
+  - **Première version le 2026-12-18** : `exploitation/guide_flotte.md`. À corriger après A5, puis
+    après D10, avant de cocher.
 - [ ] **D10. Test d'acceptation du jalon D** · C+T · 1 semaine de calendrier
   - Vingt comptes une journée : rapport du matin au vert, aucun dépassement de forfait (téléphone et
     agence) ; un processus tué volontairement laisse un téléphone propre et reprend.
@@ -406,6 +422,7 @@ Dépend de DC4 et DB9 (si plusieurs comptes par téléphone), de D3 et de la pha
 | T5 | Remesurer le temps de lecture d'une capture des Reels sur le vrai corpus | C | avec `captures/` |
 | T6 | Termes de la niche `campagne_americaine` | B | avant A7 |
 | T8 | Serveur de localisation (modèle de vision) | C | seulement au premier écran inconnu en production |
+| T12 | AssistiveTouch retrouvé à sa forme, et Instagram fermé par sa carte quand `app_close` la manque (corrigés le 2026-12-11) : vérifiés sur captures et en rejeu, à voir en réel | T | premier passage sur le 1953 |
 | T10 | Le centre de notifications d'iOS ouvert une fois à la sortie d'un carrousel (capture 78) : cause inconnue | C+T | si ça se reproduit |
 | T11 | Garder le graphe à jour (`graphify . --update`) après chaque chantier, s'il sert | C | en continu |
 

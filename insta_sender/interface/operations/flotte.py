@@ -31,6 +31,7 @@ from insta_sender.interface.operations.quarantaines import (
     registre_incidents,
     rendre_dossier,
 )
+from insta_sender.interface.operations.ressemblance import SessionsProches, sessions_proches
 from insta_sender.orchestration.incidents import est_incident
 from insta_sender.persistance.affectations import Affectation
 from insta_sender.persistance.journees import (
@@ -120,6 +121,9 @@ class RapportFlotte(TypedDict):
     agence: CreditsAgence | None
     instagram: dict[str, SuiviDuCompte | None]
     erreurs: list[str]
+    sessions_proches: list[SessionsProches]
+    """Les debuts de session a moins de 25 min entre deux comptes d'une niche (D6m) : une
+    mesure, jamais une alerte."""
     alertes: NotRequired[list[str]]
     """Les trois dernieres cles sont toujours presentes au rendu : posees apres coup."""
     au_vert: NotRequired[bool]
@@ -150,6 +154,11 @@ def rapport_flotte(
         "agence": None,
         "instagram": {},
         "erreurs": [],
+        "sessions_proches": sessions_proches(
+            (a, journal)
+            for a in affectations
+            if (journal := journees.charger(a.compte, jour)) is not None
+        ),
     }
     if reseau and parametres.aliremote_cle is not None and affectations:
         _depuis_ali(contexte, affectations, rapport, alertes)
@@ -365,6 +374,13 @@ def _resume(rapport: RapportFlotte) -> list[str]:
         lignes.append(
             f"Agence : {agence['credits_du_jour']} / {agence['forfait_inclus']}"
             " credits aujourd'hui"
+        )
+    if rapport["sessions_proches"]:
+        proche = rapport["sessions_proches"][0]
+        lignes.append(
+            f"{len(rapport['sessions_proches'])} debut(s) de session proches dans une meme"
+            f" niche, le plus serre : {' et '.join(proche['comptes'])},"
+            f" {proche['ecart_min']} min"
         )
     if rapport["alertes"]:
         lignes.append(f"{len(rapport['alertes'])} alerte(s) :")

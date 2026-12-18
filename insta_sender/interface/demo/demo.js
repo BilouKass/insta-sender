@@ -1320,7 +1320,97 @@ function hier() {
 
 async function chargerFlotte() {
   if (!$("#rapport-jour").value) $("#rapport-jour").value = hier();
-  await Promise.all([lireRapport(), chargerOrganisateurs(), chargerAffectations()]);
+  await Promise.all([lireRapport(), chargerStatuts(), chargerOrganisateurs(), chargerAffectations()]);
+}
+
+// Le statut et la quarantaine de chaque compte (D7, 2026-12-18).
+const STATUTS = {
+  non_demarre: ["pas commencé", "info"],
+  warmup: ["warmup", "succes"],
+  daily: ["daily", "succes"],
+  flagge: ["flaggé", "alerte"],
+  deconnecte: ["déconnecté", "alerte"],
+};
+
+const dateLisible = (iso) => new Date(iso).toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short" });
+
+async function chargerStatuts() {
+  const zone = $("#statuts");
+  const [statuts, quarantaines] = await Promise.all([api("GET", "/flotte/statuts"), api("GET", "/flotte/quarantaines")]);
+  if (!statuts.ok || !quarantaines.ok) {
+    remplir(zone, messageErreurs(statuts.ok ? quarantaines : statuts));
+    return;
+  }
+  if (!statuts.donnees.length) {
+    remplir(zone, el("p", { class: "discret" }, "Aucun compte affecté."));
+    return;
+  }
+  const dossiers = Object.fromEntries(quarantaines.donnees.map((d) => [d.compte, d]));
+  remplir(
+    zone,
+    tableau(
+      ["Compte", "Statut", "Jour", "Quarantaine", { nombre: "Incidents de suite" }, "Dernière vérification", ""],
+      statuts.donnees.map((c) => {
+        const [libelle, ton] = STATUTS[c.statut] || [c.statut, "info"];
+        const dossier = dossiers[c.compte];
+        const gel = dossier ? dossier.quarantaine : null;
+        return el(
+          "tr",
+          {},
+          el("td", {}, el("code", {}, c.compte), el("div", { class: "discret" }, `@${c.pseudo}`)),
+          el("td", {}, el("span", { class: `puce ${ton}` }, libelle), c.detail ? el("div", { class: "discret" }, c.detail) : null),
+          el("td", {}, `J${c.jour_protocole}`),
+          el(
+            "td",
+            {},
+            gel ? el("span", { class: "puce alerte" }, "en quarantaine") : "—",
+            gel ? el("div", { class: "discret" }, `${gel.raison} (par ${gel.par}, depuis le ${dateLisible(gel.depuis)})`) : null,
+            dossier && dossier.derniers_incidents.length
+              ? el("details", {}, el("summary", {}, "Derniers incidents"), el("ul", {}, dossier.derniers_incidents.map((i) => el("li", {}, `${i.jour}, session ${i.session} : ${i.detail}`))))
+              : null,
+          ),
+          el("td", { class: "nombre" }, dossier ? `${dossier.incidents_de_suite} / ${dossier.seuil}` : "—"),
+          el("td", {}, c.verification ? `${c.verification.suivi_ali ? c.verification.statut_ali : "non suivi par ALI"}, ${dateLisible(c.verification.verifie_le)}` : "jamais"),
+          el(
+            "td",
+            {},
+            gel
+              ? el("button", { class: "petit", onclick: (e) => leverQuarantaine(c.compte, e.currentTarget) }, "Lever")
+              : el("button", { class: "petit", onclick: (e) => geler(c.compte, e.currentTarget) }, "Geler"),
+          ),
+        );
+      }),
+    ),
+  );
+}
+
+async function geler(compte, bouton) {
+  const raison = (prompt(`Geler ${compte} : plus aucune session tant qu'on ne l'a pas levée. Pourquoi ?`) || "").trim();
+  if (!raison) return;
+  await avecAttente(bouton, async () => {
+    const r = await api("PUT", "/comptes/{compte}/quarantaine", { params: { compte }, corps: { raison } });
+    remplir($("#statuts-resultat"), r.ok ? message("succes", `${compte} est en quarantaine.`) : messageErreurs(r));
+    await chargerStatuts();
+  });
+}
+
+async function leverQuarantaine(compte, bouton) {
+  const raison = (prompt(`Lever la quarantaine de ${compte} : ses sessions reprendront. Pourquoi peut-il repartir ?`) || "").trim();
+  if (!raison) return;
+  await avecAttente(bouton, async () => {
+    const r = await api("DELETE", "/comptes/{compte}/quarantaine", { params: { compte }, requete: { raison } });
+    remplir($("#statuts-resultat"), r.ok ? message("succes", `Quarantaine de ${compte} levée.`) : messageErreurs(r));
+    await chargerStatuts();
+  });
+}
+
+async function verifierStatuts(bouton) {
+  await avecAttente(bouton, async () => {
+    const r = await api("POST", "/flotte/statuts/verification", { corps: {} });
+    const n = r.ok ? r.donnees.changements.length : 0;
+    remplir($("#statuts-resultat"), r.ok ? message("succes", n ? `${n} compte(s) ont changé de santé.` : "Vérification faite, aucun changement.") : messageErreurs(r));
+    await chargerStatuts();
+  });
 }
 
 async function lireRapport(evenement) {
@@ -1381,6 +1471,14 @@ async function lireRapport(evenement) {
           }),
         )
       : el("p", { class: "discret" }, "Aucun compte affecté."),
+    d.sessions_proches.length
+      ? el(
+          "details",
+          {},
+          el("summary", {}, `${d.sessions_proches.length} début(s) de session proches dans une même niche`),
+          el("ul", {}, d.sessions_proches.map((p) => el("li", {}, `${p.niche} : ${p.comptes.join(" et ")}, à ${formaterNombre(p.ecart_min, 1)} min d'écart`))),
+        )
+      : null,
     el("details", {}, el("summary", {}, "Résumé texte"), el("pre", {}, (d.resume || []).join("\n"))),
   );
 }
@@ -1999,6 +2097,8 @@ document.addEventListener("DOMContentLoaded", () => {
   $("#texte-apercu").addEventListener("click", (e) => remplacerTexte(true, e.currentTarget));
   $("#texte-remplacer").addEventListener("click", (e) => remplacerTexte(false, e.currentTarget));
   $("#rapport-formulaire").addEventListener("submit", lireRapport);
+  $("#statuts-relire").addEventListener("click", chargerStatuts);
+  $("#statuts-verifier").addEventListener("click", (e) => verifierStatuts(e.currentTarget));
   $("#organisateurs-relire").addEventListener("click", chargerOrganisateurs);
   $("#affectations-relire").addEventListener("click", chargerAffectations);
   $("#affectation").addEventListener("submit", affecter);

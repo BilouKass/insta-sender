@@ -25,6 +25,7 @@ from insta_sender.geste.humain import GesteImpossible
 from insta_sender.perception.ecran_accueil_ios import (
     lire_accueil_ios,
 )
+from insta_sender.perception.ecran_selecteur_ios import icone_instagram_au_selecteur
 from insta_sender.perception.ecrans import Ecran, PileEcrans
 from insta_sender.transport.erreurs import (
     ErreurPlateforme,
@@ -38,6 +39,15 @@ from insta_sender.transport.modeles import (
 )
 
 _journal = journal("action.reel")
+
+FERMETURE_SANS_EFFET = "command_rejected"
+"""Le code d'ALI quand `app_close` a laisse la meme application a l'ecran."""
+DECALAGE_CARTE = 120
+"""De l'icone d'Instagram a l'abscisse du lancer : dans sa carte, loin de ses bords."""
+X_CARTE_MAX = 600
+"""Au plus a droite : hors du bord ou se tient AssistiveTouch."""
+Y_CARTE_DEPART, Y_CARTE_ARRIVEE = 800, 60
+"""Le lancer qui a ferme Instagram sur le 1953 le 2026-12-11."""
 
 
 class Application(Surface):
@@ -135,17 +145,58 @@ class Application(Surface):
 
         `FermerApplication` ferme l'application au premier plan : sur l'ecran d'accueil,
         Instagram est deja ferme, et rien n'est touche (un lancer de carte y fermerait
-        une autre application). Une erreur de la plateforme rend faux.
+        une autre application). Si l'ecran d'accueil ne revient pas, sa carte est cherchee
+        au selecteur et lancee de la (`_lancer_la_carte`), jamais `FermerApplication` une
+        seconde fois : il pourrait fermer une autre application. Une erreur de la
+        plateforme rend faux.
         """
         try:
             if lire_accueil_ios(self._p.capturer(), self._c.accueil).icone_instagram:
                 return True
-            geste = FermerApplication()
-            self._p.jouer_sans_verifier(geste)
-            capture = self._p.capturer()
-            if lire_accueil_ios(capture, self._c.accueil).icone_instagram is not None:
+            try:
+                self._p.jouer_sans_verifier(FermerApplication())
+            except ErreurPlateforme as erreur:
+                # ALI a joue la fermeture et vu la meme application : a nous de regarder.
+                if erreur.code_plateforme != FERMETURE_SANS_EFFET:
+                    raise
+            if lire_accueil_ios(self._p.capturer(), self._c.accueil).icone_instagram:
                 return True
-            # Une autre page de l'ecran d'accueil : pas d'icone, mais plus de barre non plus.
-            return not self._r.reels(capture).barre_presente
+            return self._lancer_la_carte()
         except (ErreurPlateforme, SessionInterrompue, ValueError):
             return False
+
+    def _lancer_la_carte(self) -> bool:
+        """Ouvre le selecteur d'apps et lance la carte d'Instagram, la ou elle est.
+
+        Vrai si elle est partie, ou si Instagram n'y etait deja plus. Faux si le selecteur
+        ne s'ouvre pas ou si la carte reste ; le selecteur n'est jamais laisse ouvert.
+        """
+        self._p.jouer_sans_verifier(Touche(NomTouche.MULTITACHE))
+        capture = self._p.capturer()
+        icone = icone_instagram_au_selecteur(capture)
+        if icone is None:
+            # L'animation du selecteur peut n'etre pas finie : une seconde lecture.
+            self._p.dormir(self._p.pause())
+            capture = self._p.capturer()
+            icone = icone_instagram_au_selecteur(capture)
+        if icone is None:
+            if self._r.reels(capture).barre_presente:
+                _journal.warning("reel.fermeture", raison="le selecteur d'apps ne s'ouvre pas")
+                return False
+            self._p.jouer_sans_verifier(Touche(NomTouche.ACCUEIL))
+            return True
+        x = min(icone + DECALAGE_CARTE, X_CARTE_MAX)
+        self._p.jouer_sans_verifier(Balayage(x, Y_CARTE_DEPART, x, Y_CARTE_ARRIVEE))
+        capture = self._p.capturer()
+        if self._r.reels(capture).barre_presente:
+            _journal.warning("reel.fermeture", raison="Instagram est revenu au premier plan")
+            return False
+        # L'accueil d'abord : sa premiere rangee d'icones est a la hauteur de celles du
+        # selecteur, Instagram range la passerait pour une carte restee.
+        accueil = lire_accueil_ios(capture, self._c.accueil).icone_instagram is not None
+        partie = accueil or icone_instagram_au_selecteur(capture) is None
+        if not accueil:
+            # D'autres cartes, ou celle d'Instagram qui reste : on quitte le selecteur.
+            self._p.jouer_sans_verifier(Touche(NomTouche.ACCUEIL))
+        _journal.info("reel.fermeture", par="selecteur", x=x, partie=partie)
+        return partie

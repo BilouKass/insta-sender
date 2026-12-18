@@ -354,7 +354,7 @@ La documentation d'ALI compte plusieurs centaines de routes. Ne sont pas appelé
   plateforme et le paramètre `INSTA_ALIREMOTE_LIVE`, après la sonde ci-dessous.
 - **Sonde du live sur le 1953, le 2026-12-10** (dans Photos, sans Instagram) :
   - le canal s'ouvre en 0,67 s, sans `live_unavailable`. Le pointeur prend 30 positions par seconde,
-    et aucun curseur n'apparaît sur les captures ;
+    et le curseur gris reste visible sur les captures (corrigé le 2026-12-11) ;
   - **un glissé lent est fidèle.** Un arc de 400 px en 0,8 s (21 positions, profil à jerk
     minimal) fait défiler la grille d'environ 380 px. L'écart correspond à la petite distance
     qu'iOS laisse au doigt avant de faire défiler. L'arc inverse la ramène à 36 px de la position

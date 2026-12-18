@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import time
 from collections.abc import Callable, Sequence
+from dataclasses import replace
 
 from insta_sender.action.executant import (
     DemandeAction,
@@ -21,6 +22,7 @@ from insta_sender.action.reel.constantes import (
 )
 from insta_sender.configuration.journalisation import journal
 from insta_sender.geste.humain import Cadre, MainHumaine
+from insta_sender.perception import assistive
 from insta_sender.perception.geometrie import Zone
 from insta_sender.transport.appareil import Appareil
 from insta_sender.transport.erreurs import (
@@ -67,12 +69,38 @@ class Pilote:
         self.capture_avant_geste: Capture | None = None
         self.dernier_geste: Primitive | None = None
         """La primitive jouee par la derniere action, pour le journal de l'appelant."""
+        self._assistive_vu: Zone | None = None
+        """Ou la capture precedente montrait AssistiveTouch."""
+        self._assistive_repere = False
 
     def capturer(self) -> Capture:
         """Une capture de l'appareil, retenue pour garder celle d'un echec."""
         capture = self.appareil.capture()
         self.derniere_capture = capture
+        if not self._assistive_repere:
+            self._reperer_assistive(capture)
         return capture
+
+    def _reperer_assistive(self, capture: Capture) -> None:
+        """Met la zone interdite la ou AssistiveTouch se voit, une fois par session.
+
+        Deux captures de suite doivent le montrer a la meme place : une image du fil ne
+        suffit pas a deplacer la zone. Tant qu'il ne se reconnait pas (fond charge),
+        celle du catalogue reste. Ensuite, seule la publication le deplace, et elle suit
+        elle-meme sa zone.
+        """
+        vue = assistive.reperer(capture)
+        confirmee = (
+            vue is not None
+            and self._assistive_vu is not None
+            and (vue.x0 == self._assistive_vu.x0 and abs(vue.y1 - self._assistive_vu.y1) <= 6)
+        )
+        self._assistive_vu = vue
+        if vue is None or not confirmee:
+            return
+        self._assistive_repere = True
+        self._c.reels = replace(self._c.reels, zones_interdites=(vue,))
+        _journal.info("reel.assistive", x0=vue.x0, y0=vue.y0, x1=vue.x1, y1=vue.y1)
 
     def attendre(self, secondes: float) -> float:
         """Laisse passer ce temps ; rend le temps mesure, pas le temps demande."""

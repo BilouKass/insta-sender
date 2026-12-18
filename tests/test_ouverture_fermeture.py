@@ -15,18 +15,23 @@ from PIL import Image, ImageDraw
 from insta_sender.action.reel import Catalogues, ExecutantReel
 from insta_sender.interface.actions import primitive_depuis
 from insta_sender.perception.ecran_accueil_ios import lire_accueil_ios
+from insta_sender.perception.ecran_selecteur_ios import icone_instagram_au_selecteur
 from insta_sender.perception.ecrans import Ecran
 from insta_sender.transport.aliremote.traduction import vers_action
 from insta_sender.transport.capacites import CapacitesAppareil
-from insta_sender.transport.erreurs import PrimitiveNonSupportee
+from insta_sender.transport.erreurs import ErreurPlateforme, PrimitiveNonSupportee
 from insta_sender.transport.modeles import (
+    Accuse,
     Balayage,
     Capture,
     FermerApplication,
     NomTouche,
+    Primitive,
     Tap,
     Touche,
 )
+from insta_sender.transport.profils import CAPACITES_ALIREMOTE, MODELE_COUT_ALIREMOTE
+from insta_sender.transport.rejeu import AppareilRejeu
 from tests.test_ecran_reels import CATALOGUE, capture_synthetique
 from tests.test_executant_reel import Horloge, _appareil, _main
 
@@ -189,6 +194,116 @@ def test_deja_sur_l_ecran_d_accueil_on_ne_ferme_rien() -> None:
 def test_une_fermeture_qui_laisse_instagram_devant_est_un_echec() -> None:
     executant, _ = _executant(capture_synthetique(), capture_synthetique())
     assert not executant.fermer_instagram()
+
+
+def selecteur_synthetique(x_icone: int | None = 156) -> Capture:
+    """Le selecteur d'apps : fond sombre, une carte claire, et son icone au-dessus.
+
+    `x_icone` None : la carte d'une autre application, a l'icone bleue.
+    """
+    image = Image.new("RGB", (750, 1334), (12, 18, 30))
+    dessin = ImageDraw.Draw(image)
+    x = x_icone if x_icone is not None else 156
+    dessin.rectangle((x - 56, 166, min(750, x + 494), 1142), fill=(250, 250, 252))
+    if x_icone is None:
+        dessin.rectangle((x - 28, 93, x + 28, 149), fill=(30, 120, 240))
+    else:
+        dessin.rectangle((x - 28, 93, x, 149), fill=(250, 120, 20))
+        dessin.rectangle((x, 93, x + 28, 149), fill=(220, 40, 170))
+    return _jpeg(image)
+
+
+def test_l_icone_d_instagram_se_trouve_au_selecteur_et_pas_une_autre() -> None:
+    trouvee = icone_instagram_au_selecteur(selecteur_synthetique())
+    assert trouvee is not None and abs(trouvee - 156) <= 8
+    assert icone_instagram_au_selecteur(selecteur_synthetique(None)) is None
+    assert icone_instagram_au_selecteur(capture_synthetique()) is None
+
+
+RELEVE_SELECTEUR = CAPTURES / "releve_statut_compte/20261211/14_selecteur.jpg"
+
+
+@pytest.mark.skipif(not RELEVE_SELECTEUR.is_file(), reason="captures absentes")
+def test_sur_le_releve_la_carte_est_trouvee() -> None:
+    capture = Capture(RELEVE_SELECTEUR.read_bytes(), 750, 1334, 0.0)
+    trouvee = icone_instagram_au_selecteur(capture)
+    assert trouvee is not None and abs(trouvee - 156) <= 8
+
+
+def test_app_close_sans_effet_la_carte_est_lancee_de_la_ou_elle_est() -> None:
+    # Releve du 2026-12-11 : seule application ouverte, sa carte est centree et
+    # `app_close` la manque. Une seule fois `app_close` : il fermerait une autre carte.
+    executant, appareil = _executant(
+        capture_synthetique(),
+        capture_synthetique(),
+        selecteur_synthetique(),
+        accueil_ios_synthetique(),
+    )
+    assert executant.fermer_instagram()
+    fermer, selecteur, lancer = appareil.primitives  # type: ignore[attr-defined]
+    assert fermer == FermerApplication() and selecteur == Touche(NomTouche.MULTITACHE)
+    assert isinstance(lancer, Balayage) and lancer.x1 == lancer.x2 and lancer.y2 < lancer.y1
+    assert 100 < lancer.x1 < 650, "dans la carte centree"
+
+
+def test_une_carte_qui_reste_est_un_echec_et_le_selecteur_est_quitte() -> None:
+    executant, appareil = _executant(
+        capture_synthetique(),
+        capture_synthetique(),
+        selecteur_synthetique(),
+        selecteur_synthetique(),
+    )
+    assert not executant.fermer_instagram()
+    assert appareil.primitives[-1] == Touche(NomTouche.ACCUEIL)  # type: ignore[attr-defined]
+
+
+def test_un_ecran_sans_barre_n_est_plus_pris_pour_une_fermeture() -> None:
+    # Le menu du profil ou une story n'ont pas de barre d'onglets : Instagram est devant.
+    sans_barre = capture_synthetique(sans_barre=True)
+    executant, appareil = _executant(
+        sans_barre, sans_barre, selecteur_synthetique(), accueil_ios_synthetique()
+    )
+    assert executant.fermer_instagram()
+    assert any(isinstance(p, Balayage) for p in appareil.primitives)  # type: ignore[attr-defined]
+
+
+def test_instagram_absent_du_selecteur_est_deja_ferme() -> None:
+    autre = selecteur_synthetique(None)
+    executant, appareil = _executant(
+        capture_synthetique(sans_barre=True), accueil_ios_synthetique(icone=None), autre, autre
+    )
+    assert executant.fermer_instagram()
+    primitives = appareil.primitives  # type: ignore[attr-defined]
+    assert not any(isinstance(p, Balayage) for p in primitives), "la carte d'une autre app"
+    assert primitives[-1] == Touche(NomTouche.ACCUEIL)
+
+
+@pytest.mark.parametrize(("code", "ferme"), [("command_rejected", True), ("autre", False)])
+def test_seul_le_refus_de_fermeture_d_ali_mene_au_selecteur(code: str, ferme: bool) -> None:
+    class Refuse(AppareilRejeu):
+        def executer(self, primitive: Primitive) -> Accuse:
+            accuse = super().executer(primitive)
+            if isinstance(primitive, FermerApplication):
+                raise ErreurPlateforme("refuse", code_plateforme=code)
+            return accuse
+
+    horloge = Horloge()
+    images = (
+        capture_synthetique(),
+        capture_synthetique(),
+        selecteur_synthetique(),
+        accueil_ios_synthetique(),
+    )
+    appareil = Refuse(
+        "rejeu-01",
+        CAPACITES_ALIREMOTE,
+        MODELE_COUT_ALIREMOTE,
+        images=[image.donnees for image in images],
+    )
+    executant = ExecutantReel(
+        appareil, Catalogues(reels=CATALOGUE), attendre=horloge.attendre, horloge=horloge
+    )
+    assert executant.fermer_instagram() is ferme
 
 
 # -- le transport et l'action en JSON --------------------------------------------

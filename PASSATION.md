@@ -761,6 +761,32 @@ Rien n'a tourné sur un vrai téléphone.
   - **Un compte gelé ne joue plus rien** tant qu'une personne ne l'a pas levé avec
     `insta compte quarantaine lever <compte> --raison …` ou `DELETE /comptes/{compte}/quarantaine`.
 
+### 7.9 Contrôle quotidien de la pastille « Statut du compte » (commencé le 2026-12-11, bloqué)
+
+Décision de Baptiste : pas d'automatisation ALI, notre propre lecture. Une fois par jour, à la fin
+d'une session tirée au hasard, aller lire la pastille : verte, santé `ok` ; orange ou rouge, santé
+`flagge` et quarantaine ; illisible, rien ne change et le rapport le signale. La route des statuts
+(`GET /flotte/statuts`, commit `7a6f636`) l'affichera sans changement.
+
+Relevé du 2026-12-11 sur le 1953 (`captures/releve_statut_compte/20261211/`, hors dépôt) :
+
+- **bloqué avant la page** : le menu ≡ du profil s'ouvre, mais reste sur son squelette de chargement
+  plus d'une minute et demie, et le profil finit par afficher « Couldn't load posts ». Le téléphone
+  semble sans accès à Internet. À reprendre une fois le réseau revenu ;
+- chemin connu : onglet profil (675, 1285), puis ≡ (694, 91), dans la zone interdite du coin ;
+- **AssistiveTouch n'est plus dans son coin** : il est vers (686, 1060), déjà le 2026-12-10, et la
+  zone interdite gardait l'ancienne place. **Corrigé le 2026-12-11** : `assistive.reperer` le
+  reconnaît à sa forme, et `Pilote.capturer` déplace la zone dès que deux captures de suite le
+  montrent au même endroit. Tant qu'un fond chargé le cache, la zone du catalogue reste. Vérifié sur
+  729 captures : trouvé seulement à ses trois vraies places (y 64, 504 et 1060) ;
+- **`app_close` n'a pas fermé Instagram**, seule app ouverte : sa carte est alors centrée
+  (x de 100 à 650). **Corrigé le 2026-12-11** : si l'accueil ne revient pas, `fermer_instagram` ouvre
+  le sélecteur, cherche l'icône d'Instagram (`perception/ecran_selecteur_ios.py`) et lance sa carte.
+  Un écran sans barre d'onglets (menu, story) ne passe plus pour une fermeture réussie.
+
+Ces deux corrections n'ont tourné que sur des captures et en rejeu : **à vérifier en réel** au
+prochain passage sur le 1953. Non relevé : le sélecteur avec plusieurs cartes empilées.
+
 ---
 
 ## 8. Commandes utiles

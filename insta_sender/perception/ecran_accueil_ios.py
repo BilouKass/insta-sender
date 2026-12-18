@@ -61,7 +61,7 @@ class AccueilIos:
     """Ou taper pour ouvrir Instagram ; None si l'icone n'est pas sur cet ecran."""
 
 
-def _parts_orange_magenta(carre: np.ndarray) -> tuple[float, float]:
+def parts_orange_magenta(carre: np.ndarray) -> tuple[float, float]:
     """La part de pixels vifs orange (0 a 50 degres) et magenta (300 a 345 degres)."""
     pixels = carre.reshape(-1, 3).astype(float) / 255
     maxi, mini = pixels.max(axis=1), pixels.min(axis=1)
@@ -99,7 +99,7 @@ def lire_accueil_ios(
     for y in catalogue.rangees:
         for x in catalogue.colonnes:
             carre = pixels[y - demi : y + demi, x - demi : x + demi]
-            orange, magenta = _parts_orange_magenta(carre)
+            orange, magenta = parts_orange_magenta(carre)
             if orange < catalogue.part_orange or magenta < catalogue.part_magenta:
                 continue
             c = catalogue.demi_centre

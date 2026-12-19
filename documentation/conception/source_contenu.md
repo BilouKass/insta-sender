@@ -157,6 +157,10 @@ la protection la plus utile, et elle est invisible côté moulinette, qui ne con
 Mesurer si l'intensité de la transformation influence la portée, en comparant des comptes traités
 différemment. Sans les paramètres enregistrés, le réglage reste une opinion.
 
+Un organisateur tourne par téléphone, et tous partagent le registre. Depuis le 2026-12-19, choisir une
+source et la réserver se font dans une transaction : un verrou entre processus, le fichier relu, puis
+réécrit. La transformation se fait après, hors du verrou, parce qu'elle peut durer des minutes.
+
 ---
 
 ## 6. Ce que la transformation ne règle pas

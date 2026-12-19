@@ -17,20 +17,26 @@ Le registre porte aussi la remontee d'information : chaque fois que le compte va
 voir les chiffres d'une publication, dans la session suivante, un `ReleveStats`
 s'ajoute a son entree. En simulation, les chiffres restent vides.
 
-Pour l'instant le registre vit en JSON, un fichier pour tout le parc, reecrit
-atomiquement a chaque changement. Le schema SQL de la section 3 des
-specifications prendra le relais derriere la meme interface.
+Pour l'instant le registre vit en JSON, un fichier pour tout le parc. Un organisateur
+tourne par telephone et tous y ecrivent : chaque changement se fait dans une
+`transaction`, sous un verrou entre processus, sur le fichier relu (2026-12-19). Le
+fichier entier est reecrit a chaque fois ; vers 20 000 entrees, le schema SQL de la
+section 3 des specifications prendra le relais derriere la meme interface.
 """
 
 from __future__ import annotations
 
 import json
+import threading
+from collections.abc import Iterator
+from contextlib import AbstractContextManager, contextmanager
 from dataclasses import dataclass, field, replace
 from datetime import date
 from pathlib import Path
 from typing import Any, Protocol
 
 from insta_sender.configuration.fichiers import ErreurPersistance, ecrire_atomiquement
+from insta_sender.configuration.verrou import ATTENTE_MAX_S, verrouiller
 from insta_sender.contenu.publicateur import IssuePublication, ResultatPublication
 from insta_sender.scenario.schema import TypePublication
 
@@ -126,6 +132,13 @@ class EntreeRegistre:
 class RegistreDerivation(Protocol):
     """Ce que le choix de la source attend du registre."""
 
+    def transaction(self) -> AbstractContextManager[None]:
+        """Lire puis ecrire sans qu'un autre organisateur change le registre entre les deux.
+
+        A tenir le temps d'un choix, jamais pendant une transformation de media.
+        """
+        ...
+
     def entrees(self) -> tuple[EntreeRegistre, ...]:
         """Toutes les entrees, dans l'ordre d'ecriture."""
         ...
@@ -173,40 +186,51 @@ class RegistreMemoire:
     def __init__(self, entrees: list[EntreeRegistre] | None = None) -> None:
         self._entrees: list[EntreeRegistre] = list(entrees or [])
 
+    @contextmanager
+    def transaction(self) -> Iterator[None]:
+        """Rien a proteger en memoire : le registre n'a qu'un processus."""
+        yield
+
     def entrees(self) -> tuple[EntreeRegistre, ...]:
         """Toutes les entrees, dans l'ordre d'ecriture."""
         return tuple(self._entrees)
 
     def reserver(self, entree: EntreeRegistre) -> None:
         """Ecrit une variante proposee, en refusant une source deja recue par le compte."""
-        if any(e.source == entree.source and e.compte == entree.compte for e in self._entrees):
-            raise ValueError(f"{entree.compte} a deja recu la source {entree.source}")
-        self._entrees.append(entree)
-        self._apres_changement()
+        with self.transaction():
+            if any(
+                e.source == entree.source and e.compte == entree.compte for e in self._entrees
+            ):
+                raise ValueError(f"{entree.compte} a deja recu la source {entree.source}")
+            self._entrees.append(entree)
+            self._apres_changement()
 
     def conclure(self, source: str, compte: str, resultat: ResultatPublication) -> None:
         """Ajoute le resultat de la publication a la variante reservee."""
-        rang = self._rang(source, compte)
-        self._entrees[rang] = replace(
-            self._entrees[rang], issue=resultat.issue, preuve=resultat.preuve
-        )
-        self._apres_changement()
+        with self.transaction():
+            rang = self._rang(source, compte)
+            self._entrees[rang] = replace(
+                self._entrees[rang], issue=resultat.issue, preuve=resultat.preuve
+            )
+            self._apres_changement()
 
     def liberer(self, source: str, compte: str) -> None:
         """Retire la variante : la source redevient disponible, pour tous les comptes."""
-        del self._entrees[self._rang(source, compte)]
-        self._apres_changement()
+        with self.transaction():
+            del self._entrees[self._rang(source, compte)]
+            self._apres_changement()
 
     def noter_releve(self, source: str, compte: str, releve: ReleveStats) -> None:
         """Ajoute un releve a la suite de ceux de la variante."""
-        rang = self._rang(source, compte)
-        entree = self._entrees[rang]
-        self._entrees[rang] = replace(entree, releves=(*entree.releves, releve))
-        self._apres_changement()
+        with self.transaction():
+            rang = self._rang(source, compte)
+            entree = self._entrees[rang]
+            self._entrees[rang] = replace(entree, releves=(*entree.releves, releve))
+            self._apres_changement()
 
     def releves(self, compte: str) -> dict[str, tuple[ReleveStats, ...]]:
         """Les releves d'un compte, par source, pour les sources deja consultees."""
-        return {e.source: e.releves for e in self._entrees if e.compte == compte and e.releves}
+        return {e.source: e.releves for e in self.entrees() if e.compte == compte and e.releves}
 
     def _rang(self, source: str, compte: str) -> int:
         for rang, entree in enumerate(self._entrees):
@@ -215,28 +239,69 @@ class RegistreMemoire:
         raise KeyError(f"aucune variante de {source} reservee pour {compte}")
 
     def _apres_changement(self) -> None:
-        """Rien en memoire. `RegistreFichier` y ecrit son fichier."""
+        """Rien en memoire. `RegistreFichier` y note qu'il faut ecrire son fichier."""
 
 
 class RegistreFichier(RegistreMemoire):
-    """Registre dans un fichier JSON, relu a l'ouverture, reecrit a chaque changement.
+    """Registre dans un fichier JSON que plusieurs organisateurs modifient a la fois.
 
-    L'ecriture passe par un fichier temporaire puis un remplacement atomique,
-    comme `DepotFichiers` : une coupure laisse l'ancien registre intact.
+    Le fichier fait foi, pas la memoire : il est relu a chaque lecture et au debut de
+    chaque transaction. Une lecture seule ne prend pas le verrou, le remplacement
+    atomique lui donne toujours un registre entier. L'ecriture passe par un fichier
+    temporaire, comme `DepotFichiers` : une coupure laisse l'ancien registre intact.
     """
 
-    def __init__(self, chemin: str | Path) -> None:
+    def __init__(self, chemin: str | Path, attente_max_s: float = ATTENTE_MAX_S) -> None:
         self.chemin = Path(chemin)
-        entrees: list[EntreeRegistre] = []
-        if self.chemin.exists():
-            try:
-                donnees = json.loads(self.chemin.read_text(encoding="utf-8"))
-                entrees = [EntreeRegistre.depuis_dict(e) for e in donnees["entrees"]]
-            except (ValueError, KeyError, TypeError, AttributeError) as erreur:
-                raise ErreurPersistance(self.chemin, erreur) from erreur
-        super().__init__(entrees)
+        self.chemin_verrou = self.chemin.with_name(f"{self.chemin.name}.verrou")
+        self.attente_max_s = attente_max_s
+        self._fils = threading.RLock()
+        self._ouverte = False
+        self._modifiee = False
+        # Lu des l'ouverture : un registre illisible se dit avant de commencer la journee.
+        super().__init__(self._lire())
+
+    def entrees(self) -> tuple[EntreeRegistre, ...]:
+        """Toutes les entrees du fichier, ou celles de la transaction en cours."""
+        with self._fils:
+            return tuple(self._entrees if self._ouverte else self._lire())
+
+    @contextmanager
+    def transaction(self) -> Iterator[None]:
+        """Verrouille, relit, laisse modifier, puis ecrit une fois si quelque chose a change.
+
+        Une transaction dans une autre la rejoint. Une exception abandonne tout.
+
+        Raises:
+            ErreurVerrou: si un autre processus garde le verrou trop longtemps.
+            ErreurPersistance: si le fichier ne se relit pas ; il n'est pas touche.
+        """
+        with self._fils:
+            if self._ouverte:
+                yield
+                return
+            with verrouiller(self.chemin_verrou, self.attente_max_s):
+                self._entrees = self._lire()
+                self._ouverte, self._modifiee = True, False
+                try:
+                    yield
+                    if self._modifiee:
+                        self._ecrire()
+                finally:
+                    self._ouverte = False
 
     def _apres_changement(self) -> None:
-        self.chemin.parent.mkdir(parents=True, exist_ok=True)
+        self._modifiee = True
+
+    def _lire(self) -> list[EntreeRegistre]:
+        try:
+            donnees = json.loads(self.chemin.read_text(encoding="utf-8"))
+            return [EntreeRegistre.depuis_dict(e) for e in donnees["entrees"]]
+        except FileNotFoundError:
+            return []
+        except (ValueError, KeyError, TypeError, AttributeError) as erreur:
+            raise ErreurPersistance(self.chemin, erreur) from erreur
+
+    def _ecrire(self) -> None:
         contenu = {"entrees": [e.vers_dict() for e in self._entrees]}
         ecrire_atomiquement(self.chemin, json.dumps(contenu, ensure_ascii=False, indent=2))

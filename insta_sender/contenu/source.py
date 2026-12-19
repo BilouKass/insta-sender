@@ -19,12 +19,15 @@ rattrapee le lendemain.
 Une source que la moulinette refuse (fichier abime, format refuse) est rendue au
 registre et la suivante est essayee : un fichier casse n'arrete pas la journee d'un
 telephone (2026-12-19).
+
+Le choix et la reservation se font dans une transaction du registre, que les autres
+organisateurs attendent ; la transformation, qui peut durer des minutes, se fait apres.
 """
 
 from __future__ import annotations
 
 from datetime import date
-from typing import Protocol
+from typing import Any, Protocol
 
 from insta_sender.comportement.aleatoire import Aleatoire, graine_compte, graine_session
 from insta_sender.configuration.journalisation import journal
@@ -116,53 +119,73 @@ class SourceBibliotheque:
     def proposer(
         self, compte: str, modele: str, type_attendu: TypePublication, jour: date
     ) -> MediaPret | None:
-        """Tire une source eligible, la reserve au registre et la passe a la moulinette."""
-        eligibles = self.eligibles(compte, modele, type_attendu, jour)
-        recues = [
-            e.source
-            for e in self.registre.entrees()
-            if e.compte == compte and e.type is type_attendu
-        ]
-        precedente = recues[-1] if recues else None
-        for _ in range(min(ESSAIS_MAX, len(eligibles))):
+        """Reserve une source eligible, puis la passe a la moulinette, hors du verrou."""
+        refusees: list[str] = []
+        for _ in range(ESSAIS_MAX):
+            reservee = self._reserver(compte, modele, type_attendu, jour, refusees)
+            if reservee is None:
+                return None
+            source, parametres = reservee
+            try:
+                fichiers = self.moulinette.transformer(source, parametres)
+            except ErreurMoulinette as erreur:
+                self.registre.liberer(source.identifiant, compte)
+                _journal.warning(
+                    "contenu.source_refusee",
+                    compte=compte,
+                    source=source.identifiant,
+                    erreur=str(erreur),
+                )
+                refusees.append(source.identifiant)
+                continue
+            return MediaPret(source, compte, parametres, fichiers)
+        return None
+
+    def _reserver(
+        self,
+        compte: str,
+        modele: str,
+        type_attendu: TypePublication,
+        jour: date,
+        refusees: list[str],
+    ) -> tuple[Source, dict[str, Any]] | None:
+        """Choisit une source et la reserve, d'un seul tenant pour tous les organisateurs.
+
+        Lire les eligibles hors de la transaction laisserait deux organisateurs choisir
+        la meme source le meme jour. None si aucune n'est eligible.
+        """
+        with self.registre.transaction():
+            eligibles = [
+                source
+                for source in self.eligibles(compte, modele, type_attendu, jour)
+                if source.identifiant not in refusees
+            ]
+            if not eligibles:
+                return None
+            # La rotation reprend apres la source refusee. Un nouveau tirage au hasard
+            # la casserait : avec deux posts abimes, neuf comptes perdaient quatre posts.
+            precedentes = refusees or [
+                e.source
+                for e in self.registre.entrees()
+                if e.compte == compte and e.type is type_attendu
+            ]
+            precedente = precedentes[-1] if precedentes else None
             source = self._suivante(precedente, modele, type_attendu, eligibles)
             if source is None:
                 alea = Aleatoire(graine_session(graine_compte(compte), jour.isoformat(), 0))
                 source = alea.derive(f"source:{type_attendu.value}").choisir(eligibles)
-            media = self._preparer(source, compte, jour)
-            if media is not None:
-                return media
-            # La rotation reprend apres la source refusee. Un nouveau tirage au hasard
-            # la casserait : avec deux posts abimes, neuf comptes perdaient quatre posts.
-            eligibles.remove(source)
-            precedente = source.identifiant
-        return None
-
-    def _preparer(self, source: Source, compte: str, jour: date) -> MediaPret | None:
-        """Reserve la source et la transforme ; refusee, elle est rendue et l'on a None."""
-        parametres = tirer_parametres(compte, source)
-        self.registre.reserver(
-            EntreeRegistre(
-                source=source.identifiant,
-                modele=source.modele,
-                compte=compte,
-                type=source.type,
-                date=jour,
-                parametres=parametres,
+            parametres = tirer_parametres(compte, source)
+            self.registre.reserver(
+                EntreeRegistre(
+                    source=source.identifiant,
+                    modele=source.modele,
+                    compte=compte,
+                    type=source.type,
+                    date=jour,
+                    parametres=parametres,
+                )
             )
-        )
-        try:
-            fichiers = self.moulinette.transformer(source, parametres)
-        except ErreurMoulinette as erreur:
-            self.registre.liberer(source.identifiant, compte)
-            _journal.warning(
-                "contenu.source_refusee",
-                compte=compte,
-                source=source.identifiant,
-                erreur=str(erreur),
-            )
-            return None
-        return MediaPret(source, compte, parametres, fichiers)
+            return source, parametres
 
     def marquer_publie(self, media: MediaPret, resultat: ResultatPublication) -> None:
         """Conclut la variante reservee avec le resultat de la publication."""

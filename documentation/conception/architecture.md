@@ -136,6 +136,7 @@ insta_sender/
     journalisation.py        structlog, une ligne JSON par evenement sur l'erreur standard
     fichiers.py              ecriture atomique (temporaire unique, fsync, remplacement) et
                              ErreurPersistance pour un fichier d'etat illisible
+    verrou.py                verrou entre processus sur une meme machine (fcntl, msvcrt)
 
   transport/                                                        [ecrit]
     modeles.py               primitives (Tap, Balayage, Chemin, Texte, Touche...), capture,
@@ -257,7 +258,8 @@ insta_sender/
                              de Baptiste n'est pas encore branchee
     registre.py              registre de derivation : source, compte, type, date, parametres,
                              issue, releves de stats ; liberer une source non publiee ;
-                             RegistreMemoire et RegistreFichier, un JSON pour le parc
+                             RegistreMemoire et RegistreFichier, un JSON pour le parc, relu et
+                             reecrit sous verrou : un organisateur tourne par telephone
     source.py                SourceBibliotheque : jamais deux fois la meme source ni la meme
                              legende sur un compte, jamais le meme jour sur deux comptes du
                              modele ; rotation a partir d'un depart tire

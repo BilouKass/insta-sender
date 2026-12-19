@@ -16,6 +16,7 @@ from pydantic import ValidationError
 from insta_sender.acces.utilisateurs import ErreurAcces
 from insta_sender.configuration.fichiers import ErreurPersistance
 from insta_sender.configuration.journalisation import journal
+from insta_sender.configuration.verrou import ErreurVerrou
 from insta_sender.interface.operations.contexte import Contexte
 from insta_sender.persistance.affectations import ErreurAffectation
 from insta_sender.scenario.edition import ErreurEdition
@@ -85,6 +86,7 @@ STATUT_HTTP: dict[str, int] = {
     "appareil.canal_perdu": 503,
     "plateforme.injoignable": 504,
     "persistance.corrompue": 500,
+    "persistance.verrou": 503,
     "primitive.non_supportee": 422,
     "plateforme.limite_debit": 429,
     "plateforme.forfait_epuise": 429,
@@ -208,7 +210,7 @@ def traduire_erreur(erreur: BaseException) -> Echec:
         return une_erreur(erreur.code, erreur.message, erreur.donnees)
     if isinstance(erreur, ErreurEdition):
         return une_erreur(erreur.code, erreur.message)
-    if isinstance(erreur, ErreurPersistance):
+    if isinstance(erreur, ErreurPersistance | ErreurVerrou):
         return une_erreur(erreur.code, erreur.message, {"fichier": str(erreur.chemin)})
     if isinstance(erreur, ErreurPlateforme):
         return une_erreur(erreur.code, erreur.message, _donnees_plateforme(erreur) or None)

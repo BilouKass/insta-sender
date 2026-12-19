@@ -90,8 +90,6 @@ La V1 est finie quand trois tests d'acceptation passent, sans personne aux comma
 - **`insta organiser` refuse un téléphone à plusieurs comptes** en réel.
 - **La moulinette refuse les vidéos HDR et les photos HEIC**, les réglages courants d'un iPhone : le
   client doit exporter en SDR et en JPEG. Une source refusée est sautée, avec un avertissement au journal.
-- **Un seul organisateur à la fois peut publier** : deux téléphones lancés ensemble effacent leurs
-  réservations dans le registre (T13 de la roadmap).
 - **Publier est irréversible** : `outils/essai_publication.py --publier` demande le nom du compte au
   clavier, et n'a jamais servi.
 

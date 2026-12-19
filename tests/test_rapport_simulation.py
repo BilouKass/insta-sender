@@ -37,6 +37,18 @@ def test_chaque_compte_jour_est_compte_une_fois(rapport: RapportSimulation) -> N
     assert rapport.par_jour[3].journees == 30
 
 
+def test_apres_le_warmup_chaque_jour_garde_son_numero(chemin_regles: Path) -> None:
+    # Le 2026-12-18, J12 affichait 29 comptes actifs pour un seul : tout le maintien de
+    # J12 a J40 s'y empilait, et J13 a J40 restaient vides.
+    rapport = simuler_rapport(
+        chemin_regles, comptes=2, jours=range(10, 31), debut=DEBUT, processus=1
+    )
+    assert list(rapport.par_jour) == list(range(10, 31))
+    for numero, bilan in rapport.par_jour.items():
+        assert bilan.journees + bilan.repos == 2, numero
+        assert bilan.moyennes["minutes_budget"] >= 15, numero
+
+
 def test_les_moyennes_tiennent_dans_les_bornes_du_client(rapport: RapportSimulation) -> None:
     for numero in range(1, 12):
         bilan = rapport.par_jour[numero]

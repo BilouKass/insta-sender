@@ -18,11 +18,11 @@ jours de travail, à la louche.
 La V1 est livrée quand les trois tests d'acceptation passent, sur de vrais comptes et de vrais
 téléphones, sans humain pendant les journées :
 
-| Jalon | Test d'acceptation | Où on en est le 2026-12-09 |
+| Jalon | Test d'acceptation | Où on en est le 2026-12-19 |
 |---|---|---|
 | **A** | Un compte **neuf** joue J0 à J2 : navigation, consommation, pseudo, nom d'utilisateur, passage en compte pro. Journal relu, aucune action interdite, aucun dépassement de crédits | Navigation et consommation jouées en réel en novembre ; les actions de profil sont émises par le moteur mais pas jouées (A2) |
 | **B** | Un compte joue J0 à J11 : engagement et publications compris. Les 28 publications sont vérifiées une à une à l'écran et dans le suivi d'ALI ; aucune source publiée deux fois | Stories, post et carrousel joués à blanc ; chaîne de contenu écrite ; **rien n'a jamais été publié** ; ni reel, ni épinglage, ni engagement public |
-| **D** | Vingt comptes une journée en parallèle, rapport du matin au vert, aucun dépassement de forfait ; un processus tué laisse un téléphone propre | Organisateur d'un téléphone, plafond d'agence, rapport de flotte et site faits ; ni serveur, ni superviseur, ni plusieurs comptes par téléphone |
+| **D** | Vingt comptes une journée en parallèle, rapport du matin au vert, aucun dépassement de forfait ; un processus tué laisse un téléphone propre | Organisateur d'un téléphone, plafond d'agence, quarantaine, rapport de flotte et site faits ; ni serveur, ni plusieurs comptes par téléphone |
 
 Hors V1, par décision du périmètre (`roadmap.md`, V6) : le texte généré, les Insights, le régime au-delà
 de mille abonnés, la création automatique de comptes (sauf décision contraire en A4).
@@ -61,15 +61,17 @@ flowchart TD
 corrections de novembre et du refactor, ni la journée à blanc de la chaîne de contenu, ni les jalons.
 Tout ce qui ne dépend de personne est en phase 1, pour avancer pendant que les décisions se prennent.
 
+**Ce qui reste au 2026-12-19** (la phase 1 comptait 11 jours, faits sauf R6 ; D11 s'y est ajoutée) :
+
 | Phase | Code (jours) | Calendrier en plus |
 |---|---|---|
-| 1. Sans attendre | ~11 (+4,5 : R6 avec les captures, R7 facultatif) | — |
+| 1. Sans attendre | ~3,5 (R6 avec les captures, D11 avec le 1953) | — |
 | 2. Serveur et première journée | ~2 | 1 journée réelle |
 | 3. Jalon A | ~5,5 | 3 jours (J0 à J2) |
-| 4. Publication réelle | ~11 | quelques journées d'essai |
+| 4. Publication réelle | ~9 | quelques journées d'essai |
 | 5. Engagement et jalon B | ~10 | 12 jours (J0 à J11) |
 | 6. Flotte et jalon D | ~9 | 1 semaine |
-| **Total** | **~50** | **~3 semaines de journées réelles** |
+| **Total** | **~38,5** | **~3 semaines de journées réelles** |
 
 Les phases 3, 4 et 5 se recouvrent : le compte du jalon B peut commencer ses J0 à J2 pendant qu'on finit
 la publication, puisque rien ne se publie avant J3.
@@ -88,11 +90,10 @@ la publication, puisque rien ne se publie avant J3.
 | DB2 | **Accord pour la première vraie publication** (une story, puis un post) | B8, puis B3 et B4 |
 | DB3 | **Un compte de test** dont on a le droit de modifier le profil (pas `avacamroll7` sans accord) | A2 |
 | DB4 | **Accord pour l'engagement public** : follow, repost, réaction à une story, like d'un commentaire | B12, B13 |
-| DB6 | **Livrer la moulinette ffmpeg** (la librairie) | B6 |
-| DB7 | **Copier `captures/` complet** depuis le PC Windows (5 tests échouent, d'autres sont sautés) | T2, R5, T3 à T5 |
+| DB7 | **Copier `donnees/` et `captures/`** depuis le PC Windows. `donnees/` porte l'état d'`avacamroll7`, absent du Mac ; `captures/` est à réunir avec celui du Mac (5 tests échouent, d'autres sont sautés) | A5, T2, R6, T3 à T5 |
 | DB8 | **Les trois copies orphelines** de l'image de test dans la galerie du 1953 : les effacer par Photos ou non | B9 |
 | DB9 | **Créer ou non l'automatisation ALI** `warmup_switch_account` (visible de toute l'agence) | D2, si plusieurs comptes par téléphone |
-| DB10 | Les termes précis de la niche `campagne_americaine` | T6 |
+| DB12 | **Vérifier que le 1953 a Internet** : en ligne chez ALI le 2026-12-19, après avoir été hors ligne le 18 ; Instagram n'y chargeait rien le 11 | D11, B2, T12 |
 
 ### Le client
 
@@ -243,16 +244,16 @@ fixe, joue exactement la même chose qu'avant (`uv run python outils/essai_reel.
     brutal : `orchestration/menage.py`, appelé au lancement de chaque journée (Instagram fermé si
     une session est restée `en_cours`, sessions coupées et médias d'un jour passé rendus).
     `tests/test_menage.py` : trois téléphones, un seul tué, un seul remis en ordre, journées
-    reprises et closes. Reste ouvert : le pilote en processus fils (`PiloteProcessus`, sans systemd)
-    ne relance pas un organisateur tombé.
+    reprises et closes. Le pilote en processus fils (`PiloteProcessus`, sans systemd)
+    ne relance pas un organisateur tombé : laissé ainsi, décision de Baptiste du 2026-12-18.
 
 - [ ] **D11. La pastille « Statut du compte »** · C+T · ~2,5 j restants
   - Décision de Baptiste du 2026-12-11 : une fois par jour, à la fin d'une session tirée au hasard,
     lire la pastille d'Instagram ; orange ou rouge, le compte passe `flagge` et en quarantaine. Pas
     d'automatisation ALI. Détail et relevé commencé : `PASSATION.md` 7.9.
   - Déjà là : la route des statuts (`GET /flotte/statuts`, `7a6f636`), qui l'affichera.
-  - **Bloquée** : le 1953 semblait sans Internet le 2026-12-11, il est hors ligne chez ALI le
-    2026-12-18. Il faut une capture de la page avant d'écrire le lecteur.
+  - **Bloquée** sur DB12 : il faut une capture de la page avant d'écrire le lecteur. Le 1953 semblait
+    sans Internet le 2026-12-11.
 
 ---
 
@@ -266,6 +267,8 @@ Dépend de DB1.
     domaine, organisateur en service (`--jours 0`, sans fin).
   - Fini quand le site répond en HTTPS sur le domaine et qu'une connexion par passkey marche.
 - [ ] **A5. Première vraie journée d'`avacamroll7` sur le 1953** · C+T · 1 j + la journée
+  - **Avant tout, DB7** : sans son état (`donnees/comptes/`), le compte repartirait avec une autre
+    personnalité et sans historique.
   - Valide d'un coup les corrections du 16 au 20 novembre et tout le refactor (jamais joué sur un
     téléphone).
   - Après la journée, lire le journal et `donnees/echecs/` et vérifier (PASSATION 7.1) :
@@ -341,10 +344,18 @@ Dépend de la phase 2, de DB2 et de DC1 (une bibliothèque d'essai suffit pour B
     hors dépôt. Le relevé attend le téléphone.
   - Relever le parcours REEL (choix de la vidéo, couverture, musique, légende) jusqu'au dernier écran
     sans publier ; perception, exécutant ; essai à blanc ; `publier_reel` sort de `NON_SUPPORTEES`.
-- [ ] **B6. La moulinette ffmpeg** · C · 1 à 2 j · dépend de DB6
-  - Brancher la librairie derrière le contrat `Moulinette` (`contenu/moulinette.py`), paramètres
-    tirés par notre aléatoire, enregistrés au registre de dérivation ; remplace `MoulinetteMinimale`.
-    Vidéos comprises.
+- [x] **B6. La moulinette ffmpeg** · C
+  - **Codée et essayée en local le 2026-12-19**, recette validée par Baptiste le même jour (rognage de
+    1 à 3 %, luminosité, contraste et couleurs à ±3 %, qualité variable, métadonnées retirées ; ni
+    miroir, ni changement de vitesse). `contenu/moulinette.py` porte la recette et le tirage,
+    `contenu/variantes.py` le traitement : photos par Pillow (orientation et couleurs d'iPhone
+    comprises), vidéos par ffmpeg avec `typed-ffmpeg-v6`. `MoulinetteMinimale` est supprimée.
+  - Une source refusée est rendue au registre et la suivante est prise. Refusés : vidéo HDR et photo
+    HEIC, à faire exporter en SDR et en JPEG par le client.
+  - Essai : `uv run python outils/simulation_moulinette.py`. Neuf comptes de J0 à J11, 252
+    publications sur 252, tous les contrôles passent, 38 s sur le Mac.
+  - À voir ailleurs : le dépôt chez ALI (B5v), l'écran du reel (B2), la vitesse sur le VPS
+    (A5 ; repli : `preset="veryfast"`).
 - [ ] **B10. Les stats dans les relevés** · C · 1 à 2 j · dépend de DC6
   - Brancher le suivi d'ALI sur les relevés du registre (vues, likes, commentaires par
     publication), que la simulation laisse vides. Nécessaire seulement si les stats pilotent le
@@ -420,9 +431,10 @@ Dépend de DC4 et DB9 (si plusieurs comptes par téléphone), de D3 et de la pha
 | T3 | Un pseudo suivi d'un badge vérifié n'est pas toujours lu (sans danger) | C | avec `captures/` |
 | T4 | Une pub capturée en plein défilement n'est pas reconnue sur cette capture-là | C | avec `captures/`, avant A5 si possible |
 | T5 | Remesurer le temps de lecture d'une capture des Reels sur le vrai corpus | C | avec `captures/` |
-| T6 | Termes de la niche `campagne_americaine` | B | avant A7 |
 | T8 | Serveur de localisation (modèle de vision) | C | seulement au premier écran inconnu en production |
 | T12 | AssistiveTouch retrouvé à sa forme, et Instagram fermé par sa carte quand `app_close` la manque (corrigés le 2026-12-11) : vérifiés sur captures et en rejeu, à voir en réel | T | premier passage sur le 1953 |
+| T13 | **Le registre de dérivation ne supporte pas plusieurs organisateurs à la fois** : `RegistreFichier` ne lit son fichier qu'à l'ouverture, puis le réécrit en entier. Deux téléphones lancés ensemble effacent leurs réservations, et une même source peut partir deux fois le même jour (reproduit le 2026-12-19) | C | avant le deuxième téléphone qui publie, donc avant D4d |
+| T14 | `donnees/medias/` garde toutes les variantes : environ 22 Mo par compte sur un warmup d'essai, bien plus avec un reel par jour. À vider une fois la journée close | C | avant D10 |
 | T10 | Le centre de notifications d'iOS ouvert une fois à la sortie d'un carrousel (capture 78) : cause inconnue | C+T | si ça se reproduit |
 | T11 | Garder le graphe à jour (`graphify . --update`) après chaque chantier, s'il sert | C | en continu |
 

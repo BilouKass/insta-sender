@@ -1,5 +1,5 @@
 version = 1
-revision = 3
+revision = 5
 requires-python = ">=3.12"
 resolution-markers = [
     "python_full_version >= '3.15'",
@@ -440,6 +440,15 @@ wheels = [
 ]
 
 [[package]]
+name = "ffmpeg-core"
+version = "4.6.2"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/16/c3/f170774b896cc5fb52b7cdf56ae6832a9575e355517b03de9dfb979b30d5/ffmpeg_core-4.6.2.tar.gz", hash = "sha256:f83b1a095f29ba1d61d42710ef371c70932535b45f5b6ced865affc4edf756cc", size = 47333, upload-time = "2026-10-21T03:17:52.734Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/04/35/139f8a9ed3889e647fc2e1bfd549cc781da0c547a81150b76053c339972a/ffmpeg_core-4.6.2-py3-none-any.whl", hash = "sha256:1e7978aa8b671ec8ecf657faad80d0293b8f6e822bd5eee27223b4b03e07fac1", size = 57120, upload-time = "2026-10-21T03:17:51.61Z" },
+]
+
+[[package]]
 name = "fonttools"
 version = "4.67.0"
 source = { registry = "https://pypi.org/simple" }
@@ -649,6 +658,7 @@ api = [
 ]
 appareil = [
     { name = "pillow" },
+    { name = "typed-ffmpeg-v6" },
     { name = "websockets" },
 ]
 rapport = [
@@ -681,6 +691,7 @@ requires-dist = [
     { name = "ruamel-yaml", specifier = ">=0.18" },
     { name = "structlog", specifier = ">=24.1" },
     { name = "tenacity", specifier = ">=8.3" },
+    { name = "typed-ffmpeg-v6", marker = "extra == 'appareil'", specifier = ">=4.6,<5" },
     { name = "typer", specifier = ">=0.12" },
     { name = "tzdata", specifier = ">=2024.1" },
     { name = "uvicorn", marker = "extra == 'api'", specifier = ">=0.30" },
@@ -1554,6 +1565,18 @@ source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/47/c6/ee486fd809e357697ee8a44d3d69222b344920433d3b6666ccd9b374630c/tenacity-9.1.4.tar.gz", hash = "sha256:adb31d4c263f2bd041081ab33b498309a57c77f9acf2db65aadf0898179cf93a", size = 49413, upload-time = "2026-02-07T10:45:33.841Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/d7/c1/eb8f9debc45d3b7918a32ab756658a0904732f75e555402972246b0b8e71/tenacity-9.1.4-py3-none-any.whl", hash = "sha256:6095a360c919085f28c6527de529e76a06ad89b23659fa881ae0649b867a9d55", size = 28926, upload-time = "2026-02-07T10:45:32.24Z" },
+]
+
+[[package]]
+name = "typed-ffmpeg-v6"
+version = "4.6.2"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "ffmpeg-core" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/dc/e4/74df2148fab0776eeb05ef4d033bdfcafd628644a22a6ebd84175f357e83/typed_ffmpeg_v6-4.6.2.tar.gz", hash = "sha256:fcac5b21dd9d86eed25ab6b5c5bf727d3ab0b55acb2dfe5164ed2d49463f5a9c", size = 322974, upload-time = "2026-10-21T03:19:23.911Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/54/2c/1b2542706182e239a10f844a82db658bdd57b4b98fb79f4e8dccbfb1a255/typed_ffmpeg_v6-4.6.2-py3-none-any.whl", hash = "sha256:03f06c89605ca9d0e4ff7171d5be781f6c2dddeca573c1d661614621eb30e27b", size = 343633, upload-time = "2026-10-21T03:19:22.328Z" },
 ]
 
 [[package]]

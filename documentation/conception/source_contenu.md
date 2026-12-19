@@ -227,18 +227,23 @@ est assez grand pour qu'elle apprenne quelque chose.
 
 ---
 
-## 9. À préciser au moment de brancher la librairie
+## 9. La moulinette telle qu'elle est écrite (2026-12-19)
 
-Ces points relèvent de la librairie fournie par Baptiste. Ils bloquent la publication réelle, V3 bis,
-pas le travail hors ligne de V1.
+Il n'y a plus de librairie fournie par Baptiste : la recette est chez nous, `typed-ffmpeg-v6` écrit les
+commandes ffmpeg.
 
-- Sa forme : module Python, commande en ligne, ou suite de filtres ffmpeg à composer.
-- Les paramètres qu'elle expose, et leurs plages au-delà desquelles la qualité se dégrade visiblement.
-- Si elle tire ses valeurs elle-même, et si elle accepte des valeurs imposées.
-- Si elle traite aussi les photos et les carrousels, ou seulement la vidéo.
-- Si elle touche la piste audio. Le client ajoute la musique des publications dans Instagram, au moment
-  de publier.
-- Son temps de traitement par minute de vidéo, sur la machine visée.
+| Question | Réponse |
+|---|---|
+| Où | `contenu/moulinette.py` (recette, tirage, contrat) et `contenu/variantes.py` (traitement) |
+| Photos et carrousels | Pillow : orientation appliquée, couleurs en sRGB, recette, JPEG sans métadonnées |
+| Vidéos | ffmpeg, H.264 ; taille et durée gardées |
+| Son | première piste, copiée telle quelle en AAC, sinon convertie |
+| Paramètres | bornes dans `Recette`, avec une `version` notée au registre |
+| Formats acceptés | JPEG, PNG, WebP, MP4, MOV. HDR et HEIC refusés |
+| Une source refusée | rendue au registre ; la suivante est prise, trois essais au plus |
+| Temps mesuré sur le Mac | 0,03 s par photo, 3 s pour une vidéo de 5 à 7 s ; 35 s pour 30 s d'image très bruitée |
+
+Essai complet en local, sans téléphone : `uv run python outils/simulation_moulinette.py`.
 
 Et une question qui reste au client : est-ce que les statistiques pilotent le choix du contenu. Voir la
 section 7.

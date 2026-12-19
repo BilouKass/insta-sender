@@ -15,6 +15,10 @@ la bibliotheque, la derniere qu'il a recue, et ne retire au hasard que si elle
 n'est pas eligible : voir `_suivante`, qui explique pourquoi. Une bibliotheque
 epuisee rend None ; la publication est alors journalisee sans source, jamais
 rattrapee le lendemain.
+
+Une source que la moulinette refuse (fichier abime, format refuse) est rendue au
+registre et la suivante est essayee : un fichier casse n'arrete pas la journee d'un
+telephone (2026-12-19).
 """
 
 from __future__ import annotations
@@ -23,11 +27,23 @@ from datetime import date
 from typing import Protocol
 
 from insta_sender.comportement.aleatoire import Aleatoire, graine_compte, graine_session
+from insta_sender.configuration.journalisation import journal
 from insta_sender.contenu.bibliotheque import Bibliotheque, Source
-from insta_sender.contenu.moulinette import MediaPret, Moulinette, tirer_parametres
+from insta_sender.contenu.moulinette import (
+    ErreurMoulinette,
+    MediaPret,
+    Moulinette,
+    tirer_parametres,
+)
 from insta_sender.contenu.publicateur import ResultatPublication
 from insta_sender.contenu.registre import EntreeRegistre, RegistreDerivation, ReleveStats
 from insta_sender.scenario.schema import SourcesPublication, TypePublication
+
+_journal = journal("contenu.source")
+
+ESSAIS_MAX = 3
+"""Sources essayees pour une publication. Au-dela, la panne ne vient plus d'un fichier
+(ffmpeg absent, disque plein) : inutile d'y passer toute la bibliotheque."""
 
 
 class SourceContenu(Protocol):
@@ -102,29 +118,51 @@ class SourceBibliotheque:
     ) -> MediaPret | None:
         """Tire une source eligible, la reserve au registre et la passe a la moulinette."""
         eligibles = self.eligibles(compte, modele, type_attendu, jour)
-        if not eligibles:
-            return None
-        source = self._suivante(compte, modele, type_attendu, eligibles)
-        if source is None:
-            alea = Aleatoire(graine_session(graine_compte(compte), jour.isoformat(), 0))
-            source = alea.derive(f"source:{type_attendu.value}").choisir(eligibles)
+        recues = [
+            e.source
+            for e in self.registre.entrees()
+            if e.compte == compte and e.type is type_attendu
+        ]
+        precedente = recues[-1] if recues else None
+        for _ in range(min(ESSAIS_MAX, len(eligibles))):
+            source = self._suivante(precedente, modele, type_attendu, eligibles)
+            if source is None:
+                alea = Aleatoire(graine_session(graine_compte(compte), jour.isoformat(), 0))
+                source = alea.derive(f"source:{type_attendu.value}").choisir(eligibles)
+            media = self._preparer(source, compte, jour)
+            if media is not None:
+                return media
+            # La rotation reprend apres la source refusee. Un nouveau tirage au hasard
+            # la casserait : avec deux posts abimes, neuf comptes perdaient quatre posts.
+            eligibles.remove(source)
+            precedente = source.identifiant
+        return None
+
+    def _preparer(self, source: Source, compte: str, jour: date) -> MediaPret | None:
+        """Reserve la source et la transforme ; refusee, elle est rendue et l'on a None."""
         parametres = tirer_parametres(compte, source)
         self.registre.reserver(
             EntreeRegistre(
                 source=source.identifiant,
-                modele=modele,
+                modele=source.modele,
                 compte=compte,
-                type=type_attendu,
+                type=source.type,
                 date=jour,
                 parametres=parametres,
             )
         )
-        return MediaPret(
-            source=source,
-            compte=compte,
-            parametres=parametres,
-            fichiers=self.moulinette.transformer(source, parametres),
-        )
+        try:
+            fichiers = self.moulinette.transformer(source, parametres)
+        except ErreurMoulinette as erreur:
+            self.registre.liberer(source.identifiant, compte)
+            _journal.warning(
+                "contenu.source_refusee",
+                compte=compte,
+                source=source.identifiant,
+                erreur=str(erreur),
+            )
+            return None
+        return MediaPret(source, compte, parametres, fichiers)
 
     def marquer_publie(self, media: MediaPret, resultat: ResultatPublication) -> None:
         """Conclut la variante reservee avec le resultat de la publication."""
@@ -140,12 +178,12 @@ class SourceBibliotheque:
 
     def _suivante(
         self,
-        compte: str,
+        precedente: str | None,
         modele: str,
         type_attendu: TypePublication,
         eligibles: list[Source],
     ) -> Source | None:
-        """La source qui suit, dans la bibliotheque, la derniere que le compte a recue.
+        """La source qui suit `precedente` dans la bibliotheque, la derniere recue d'ordinaire.
 
         Un tirage glouton au hasard affame des comptes : neuf comptes lances le meme
         jour sur neuf sources par type en laissaient plusieurs sans source vers la
@@ -154,17 +192,10 @@ class SourceBibliotheque:
         sources forcement differentes, ne se rencontrent plus jamais : c'est un carre
         latin. None au premier appel, ou si la suivante n'est pas eligible.
         """
-        recues = [
-            e.source
-            for e in self.registre.entrees()
-            if e.compte == compte and e.type is type_attendu
-        ]
-        if not recues:
-            return None
         ordre = [s.identifiant for s in self.bibliotheque.sources(modele, type_attendu)]
-        if recues[-1] not in ordre:
+        if precedente not in ordre:
             return None
-        suivante = ordre[(ordre.index(recues[-1]) + 1) % len(ordre)]
+        suivante = ordre[(ordre.index(precedente) + 1) % len(ordre)]
         return next((s for s in eligibles if s.identifiant == suivante), None)
 
     def _legende(self, identifiant: str) -> str | None:

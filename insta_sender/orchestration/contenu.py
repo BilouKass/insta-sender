@@ -29,10 +29,11 @@ from typing import Any, Protocol
 from insta_sender.configuration.journalisation import journal
 from insta_sender.configuration.parametres import Parametres
 from insta_sender.contenu.bibliotheque import lire_bibliotheque
-from insta_sender.contenu.moulinette import MediaPret, MoulinetteMinimale, tirer_parametres
+from insta_sender.contenu.moulinette import MediaPret, tirer_parametres
 from insta_sender.contenu.publicateur import Publicateur, PublicateurExecutant
 from insta_sender.contenu.registre import RegistreFichier
 from insta_sender.contenu.source import SourceBibliotheque, SourceContenu
+from insta_sender.contenu.variantes import MoulinetteLocale
 from insta_sender.orchestration.journee import JourneeOuverte
 from insta_sender.persistance.journees import JournalJournee, RegistreJournees
 from insta_sender.scenario.schema import ReglesWarmup
@@ -72,7 +73,7 @@ def contenu_du_jour(parametres: Parametres, regles: ReglesWarmup) -> ContenuDuJo
     source = SourceBibliotheque(
         bibliotheque,
         RegistreFichier(parametres.dossier_donnees / "registre_derivation.json"),
-        MoulinetteMinimale(parametres.dossier_donnees / "medias"),
+        MoulinetteLocale(parametres.dossier_donnees / "medias"),
         regles.publication.sources,
     )
     return ContenuDuJour(source, PublicateurExecutant())

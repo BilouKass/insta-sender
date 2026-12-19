@@ -202,7 +202,10 @@ def resumer_compte(tache: Tache) -> list[JourResume]:
     facturation = regles.facturation
     resumes: list[JourResume] = []
     jours = range(premier, dernier + 1)
-    for journee in simuler_compte(regles, identifiant, jours, date.fromisoformat(debut)):
+    journees = simuler_compte(regles, identifiant, jours, date.fromisoformat(debut))
+    # Le numero vient de la plage, pas de `journee.jour.jour` : apres le warmup, tous les
+    # jours partagent le jour type du maintien, numerote 12 (corrige le 2026-12-18).
+    for numero, journee in zip(jours, journees, strict=True):
         relaches: list[str] = []
         if journee.plan is not None:
             if journee.plan.contrainte_relachee:
@@ -223,7 +226,7 @@ def resumer_compte(tache: Tache) -> list[JourResume]:
         )
         resumes.append(
             JourResume(
-                numero=journee.jour.jour,
+                numero=numero,
                 metriques=None if mesures is None else tuple(mesures),
                 relachements=tuple(relaches),
                 cout=cout,

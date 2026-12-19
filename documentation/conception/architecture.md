@@ -251,7 +251,8 @@ insta_sender/
   contenu/                                                          [ecrit, en JSON]
     bibliotheque.py          Source, Bibliotheque : sources faites main par modele et par type,
                              legendes fournies ; lire_bibliotheque depuis un dossier
-    moulinette.py            Protocol Moulinette, MoulinetteSimulee, MediaPret ; tirer_parametres
+    moulinette.py            Protocol Moulinette, MoulinetteSimulee, MediaPret, Recette ; tirer_parametres
+    variantes.py             MoulinetteLocale : photos par Pillow, videos par ffmpeg
                              derive de la graine du compte et de la source. La librairie ffmpeg
                              de Baptiste n'est pas encore branchee
     registre.py              registre de derivation : source, compte, type, date, parametres,

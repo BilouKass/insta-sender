@@ -17,8 +17,10 @@ dependencies = [
 
 [project.optional-dependencies]
 # Ajoutees avec le paquet transport, chantier C0 : WebSockets de flux et de
-# controle (ALI Remote, iRemotech plus tard), decodage des captures.
-appareil = ["websockets>=17.0", "pillow>=10.0"]
+# controle (ALI Remote, iRemotech plus tard), decodage des captures. `typed-ffmpeg-v6`
+# ecrit les commandes de la moulinette (2026-12-19) : la version 6 parce que le serveur
+# Ubuntu 24.04 livre ffmpeg 6 ; le programme `ffmpeg` s'installe a part.
+appareil = ["websockets>=17.0", "pillow>=10.0", "typed-ffmpeg-v6>=4.6,<5"]
 rapport = [
     "matplotlib>=3.9",
 ]

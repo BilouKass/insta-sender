@@ -9,7 +9,7 @@ import json
 import time
 from collections.abc import Iterator
 from contextlib import contextmanager
-from datetime import date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from itertools import pairwise
 from pathlib import Path
 from typing import Any
@@ -340,3 +340,14 @@ def test_les_regles_restreintes_gardent_le_plan_du_jour(chemin_regles: Path) -> 
                 "consulter_messages",
             }
             assert "parcourir_reels" in plan.enchainement.etat_initial
+
+
+def test_l_horloge_simulee_avance_meme_d_un_rien() -> None:
+    # Le 2026-12-19, une session prevue a 960.000000003 minutes bouclait sans fin :
+    # l'attente restante, sous la microseconde, s'arrondissait a zero.
+    depart = datetime(2026, 11, 3, 16, 0, tzinfo=UTC)
+    horloge = HorlogeSimulee(depart)
+    horloge.attendre(1.8e-7)
+    assert horloge.maintenant() > depart
+    horloge.attendre(0.0)
+    assert horloge.maintenant() == depart + timedelta(microseconds=1)

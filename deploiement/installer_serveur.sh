@@ -35,7 +35,7 @@ MAISON="/home/${COMPTE}"
 echo "== 1. paquets"
 apt-get update -q
 apt-get install -y -q git ufw curl gpg debian-keyring debian-archive-keyring \
-  apt-transport-https unattended-upgrades
+  apt-transport-https unattended-upgrades ffmpeg
 if ! command -v caddy >/dev/null; then
   curl -1sLf 'https://dl.cloudsmith.io/public/caddy/stable/gpg.key' \
     | gpg --dearmor -o /usr/share/keyrings/caddy-stable-archive-keyring.gpg

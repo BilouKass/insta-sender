@@ -61,5 +61,10 @@ class HorlogeSimulee:
         return self._instant
 
     def attendre(self, secondes: float) -> None:
-        """Avance l'heure simulee, sans dormir."""
-        self._instant += timedelta(seconds=max(0.0, secondes))
+        """Avance l'heure simulee, sans dormir ; d'au moins une microseconde si l'on attend.
+
+        `timedelta` arrondit une attente plus courte a zero : l'heure n'avancait plus, et
+        une session prevue a 16 h 00 et 0,2 microseconde bouclait sans fin (2026-12-19).
+        """
+        if secondes > 0:
+            self._instant += max(timedelta(seconds=secondes), timedelta.resolution)

@@ -14,11 +14,11 @@ from pathlib import Path
 import pytest
 from PIL import Image
 
-from insta_sender.contenu.bibliotheque import Source, lire_bibliotheque
-from insta_sender.contenu.moulinette import MoulinetteMinimale, tirer_parametres
+from insta_sender.contenu.bibliotheque import lire_bibliotheque
 from insta_sender.contenu.publicateur import IssuePublication, PublicateurExecutant
 from insta_sender.contenu.registre import RegistreFichier
 from insta_sender.contenu.source import SourceBibliotheque
+from insta_sender.contenu.variantes import MoulinetteLocale
 from insta_sender.orchestration.contenu import ContenuDuJour, medias_pour_executant
 from insta_sender.orchestration.horloges import HorlogeSimulee
 from insta_sender.orchestration.journee import ouvrir_journee
@@ -66,7 +66,7 @@ def _source(regles: ReglesWarmup, bibliotheque: Path, tmp_path: Path) -> SourceB
     return SourceBibliotheque(
         lire_bibliotheque(bibliotheque, regles.publication.types),
         RegistreFichier(tmp_path / "registre.json"),
-        MoulinetteMinimale(tmp_path / "medias"),
+        MoulinetteLocale(tmp_path / "medias"),
         regles.publication.sources,
     )
 
@@ -92,36 +92,6 @@ class PosteQuiRate(PosteSimule):
             self.deposes.append(chemin)
             raise ErreurPlateforme("livraison non confirmee")
         return super().deposer_media(chemin)
-
-
-# -- la moulinette minimale -----------------------------------------------------------
-
-
-def test_la_moulinette_rend_des_octets_propres_a_chaque_compte(tmp_path: Path) -> None:
-    _image(tmp_path / "src" / "01.jpg", (120, 40, 200))
-    source = Source(
-        "ava/post/00", MODELE, TypePublication.POST, (tmp_path / "src" / "01.jpg",), "x"
-    )
-    moulinette = MoulinetteMinimale(tmp_path / "medias")
-    (un,) = moulinette.transformer(source, tirer_parametres("compte_1", source))
-    (deux,) = moulinette.transformer(source, tirer_parametres("compte_2", source))
-    (encore,) = moulinette.transformer(source, tirer_parametres("compte_1", source))
-    assert un.read_bytes() == encore.read_bytes()  # la meme graine, les memes octets
-    assert un.read_bytes() != deux.read_bytes()
-    assert un.read_bytes() != source.fichiers[0].read_bytes()
-    with Image.open(un) as image:
-        assert image.size[0] < 120 and image.size[1] < 150  # rognee de chaque bord
-
-
-def test_une_video_passe_telle_quelle(tmp_path: Path) -> None:
-    video = tmp_path / "src" / "01.mp4"
-    video.parent.mkdir(parents=True)
-    video.write_bytes(b"pas une image")
-    source = Source("ava/reel/00", MODELE, TypePublication.REEL, (video,), "x")
-    (rendu,) = MoulinetteMinimale(tmp_path / "medias").transformer(
-        source, tirer_parametres("c", source)
-    )
-    assert rendu == video
 
 
 # -- une journee entiere ---------------------------------------------------------------
@@ -184,6 +154,33 @@ def test_un_depot_rate_libere_la_source_et_la_journee_continue(
     # Deux publications seulement au registre : la source ratee est liberee.
     assert len(source.registre.entrees()) == 2
     assert len(poste.retires) == 2
+
+
+def test_une_source_cassee_n_arrete_pas_la_journee(
+    regles: ReglesWarmup, bibliotheque: Path, tmp_path: Path
+) -> None:
+    # Deux posts sur trois sont abimes : la journee publie le troisieme.
+    for rang in (0, 1):
+        (bibliotheque / MODELE / "post" / f"{rang:02d}" / "01.jpg").write_bytes(b"abime")
+    source = _source(regles, bibliotheque, tmp_path)
+    horloge = HorlogeSimulee(_a(0))
+    poste = PosteSimule(horloge)
+    reglages = ReglagesOrganisateur(contenu=ContenuDuJour(source, PublicateurExecutant()))
+    journees = RegistreJournees(tmp_path / "journees")
+    organiser_jour(
+        regles,
+        DepotFichiers(tmp_path / "comptes"),
+        journees,
+        [_affectation()],
+        poste,
+        horloge,
+        reglages,
+    )
+    journal = journees.charger("ava_1", JOUR)
+    assert journal is not None and journal.close
+    assert len(poste.deposes) == 3
+    posts = [e.source for e in source.registre.entrees() if e.type is TypePublication.POST]
+    assert posts == [f"{MODELE}/post/02"]  # les deux abimees ne restent pas reservees
 
 
 def test_un_compte_sans_modele_ne_depose_rien(

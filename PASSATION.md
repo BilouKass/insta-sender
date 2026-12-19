@@ -1,28 +1,99 @@
 # Passation du projet insta-sender
 
-Écrite le 2026-11-28 pour reprendre le projet sur un autre appareil, avec ou sans Claude Code, sans
-rien perdre du contexte. Elle dit d'abord comment réinstaller, puis l'état du projet, tout ce qui a
-été fait, les règles à respecter, les pièges connus, et enfin tout ce qui reste à faire.
+Mise à jour complète le **2026-12-19**. Écrite pour qui reprend le projet, avec ou sans Claude Code :
+lire « L'essentiel » suffit pour démarrer, le reste sert de référence.
 
-État de référence : branche **`telephones-api`**, commit **`5b9137e`** (2026-11-20), poussée sur
-`origin`. La suite de tests complète passe à ce commit (lint ruff, format, mypy, pytest).
+| Partie | Pour quoi |
+|---|---|
+| **L'essentiel** (ci-dessous) | l'état du projet, la roadmap, les premiers pas |
+| 0. Reprendre sur un autre appareil | installer, et récupérer ce que git ne contient pas |
+| 1 et 2 | le projet en une page, les branches |
+| **4. Consignes de Baptiste** | **à lire avant toute action sur un téléphone ou un compte** |
+| 5. Connaissances non évidentes | les pièges déjà payés |
+| 6. Décisions | ce qui est tranché, ce qui reste ouvert |
+| 3 et 7 | l'historique détaillé, chantier par chantier, daté |
+| 8. Commandes utiles | |
 
-**Mise à jour du 2026-11-30.** `telephones-api` a été fusionnée dans **`main`** le 2026-11-28
-(PR #1) : `main` est désormais la branche de travail. Le projet a été repris sur un Mac (macOS
-arm64) ; ce qui a changé depuis est résumé dans `documentation/roadmap_technique.md`, section 0,
-et signalé ci-dessous par « 2026-11-30 ».
+---
 
-**Mise à jour du 2026-12-05.** Un refactor de conception est en cours : la première partie est
-commitée (`660e4fb`), l'étape de composition est faite ensuite. Ce qui a été fait, ce qui a
-changé de place et ce qui reste sont en section 7.7.
+## L'essentiel
 
-**Mise à jour du 2026-12-09.** Ce qu'il reste à faire jusqu'à la V1 tient désormais dans une seule
-liste, la ligne directrice : `documentation/roadmap_v1.md` (phases, tâches détaillées, critères de fin,
-décisions qui débloquent). La section 7 ci-dessous garde le détail de ce qui a été fait.
+### Où en est le projet
 
-Les documents de fond restent la source de vérité ; cette passation les résume et y renvoie :
-`README.md`, `documentation/roadmap_technique.md`, `documentation/decisions.md`,
-`documentation/conception/*`, `documentation/exploitation/mode_distant.md`.
+insta-sender fait vivre des comptes Instagram sur de vrais iPhones loués chez ALI Remote, comme le
+ferait une personne : 12 jours de warmup (J0 à J11), puis un régime régulier (« daily »).
+
+| | État au 2026-12-19 |
+|---|---|
+| **Écrit et testé** | règles, simulateur, moulinette photo et vidéo, moteur de session, exécutant réel (fil, Reels, recherche, messages, profils, stories), story, post et carrousel jusqu'au bouton final, organisateur d'un téléphone, quarantaine et statut des comptes, rapport du matin, site et API, scripts d'installation du serveur |
+| **Joué sur un téléphone** | navigation, consommation et likes en novembre ; publications à blanc le 30 novembre et le 1er décembre |
+| **Jamais joué en réel** | hors publications à blanc, tout ce qui a été écrit ou corrigé depuis le 16 novembre : refactor, quarantaine, ménage, geste de retour, fermeture par le sélecteur, AssistiveTouch |
+| **Jamais fait** | une vraie publication, un reel, un follow, un changement de profil, une journée sur serveur |
+
+Le code est sur `main`. ruff, format et mypy passent. Sur un clone neuf, la suite passe aussi, avec 178
+tests sautés faute de `captures/`. Sur le Mac de Baptiste, où `captures/` est partiel, 5 tests de
+`tests/test_ecran_reels.py` échouent pour cette seule raison.
+
+### La roadmap jusqu'à la V1
+
+Il reste environ 38 jours de travail et 3 à 4 semaines de journées réelles. **La liste de référence est
+[`documentation/roadmap_v1.md`](documentation/roadmap_v1.md)** : chaque tâche y a son détail et son
+critère de fin, c'est là qu'on coche. En voici le résumé.
+
+La V1 est finie quand trois tests d'acceptation passent, sans personne aux commandes :
+
+- **Jalon A** : un compte neuf joue J0 à J2, changements de profil compris ;
+- **Jalon B** : un compte joue J0 à J11, ses 28 publications vérifiées une à une ;
+- **Jalon D** : vingt comptes une journée en parallèle, rapport du matin au vert.
+
+| Phase | Ce qui reste | Effort | Ce qu'il faut pour commencer |
+|---|---|---|---|
+| **1. Sans attendre** | **D11** lire la pastille « Statut du compte » d'Instagram, une fois par jour · **R6** simplifier deux lecteurs d'écran | ~3,5 j | D11 : le 1953 avec Internet · R6 : `captures/` complet |
+| **2. Serveur** | **D1** installer le serveur · **A5** première vraie journée d'`avacamroll7` · **B5v** journée de publication à blanc | ~2 j + 1 journée | un VPS et un domaine ; l'état du compte (voir plus bas) |
+| **3. Jalon A** | **A2** actions de profil (pseudo, nom, bio, compte pro) · **A3** valeurs à saisir · **A4** premier login · **A6** réseau · **A7** test final | ~5,5 j + 3 jours réels | un compte de test modifiable ; valeurs, pays et proxies du client |
+| **4. Publication réelle** | **B8** première publication · **B4** la vérifier à l'écran · **B3** épingler à la une · **B2** le reel · **B10** stats · **B9** galerie | ~9 j | l'accord de Baptiste ; la bibliothèque du client |
+| **5. Jalon B** | **T7** lecture de texte · **B12** follow · **B13** repost et réactions · **D6m** abonnements communs (débuts de session déjà mesurés) · **B14** test final | ~10 j + 12 jours réels | l'accord pour l'engagement public |
+| **6. Jalon D** | **D3** parc · **D2** plusieurs comptes par téléphone · **D9** règle des 48 h · **D4d** déploiement · **T9** guide à finir · **D10** test final | ~9 j + 1 semaine | nombre de téléphones et de comptes |
+
+**Le chemin critique passe par le serveur** : sans lui, ni vraie journée, ni jalon.
+
+### Ce qui bloque, et qui peut le débloquer
+
+| Qui | Quoi | Débloque |
+|---|---|---|
+| Baptiste | **louer un VPS** Ubuntu 24.04 et un domaine (DB1) | la phase 2, donc toutes les suivantes |
+| Baptiste | **copier `donnees/` et `captures/` depuis le PC Windows** (DB7) | A5, R6, trois dettes de lecture d'écran |
+| Baptiste | vérifier que le 1953 a Internet (DB12) : en ligne chez ALI le 2026-12-19, mais Instagram n'y chargeait rien le 2026-12-11 | D11, B2, la vérification des dernières corrections |
+| Baptiste | l'accord de publier (DB2), puis de suivre et reposter (DB4) ; un compte de test (DB3) | B8, B12 et B13, A2 |
+| Le client | contenus, valeurs de profil, qui crée les comptes, combien de téléphones, pays et proxies (DC1 à DC7) | les jalons A, B et D |
+
+### Les premiers pas
+
+1. Lire la section 4, puis installer (section 0.2) et voir la suite passer.
+2. **Récupérer `donnees/` du PC Windows avant toute vraie journée.** L'état d'`avacamroll7` n'est
+   pas sur le Mac ; il était resté sur ce PC fin novembre. Sans lui, le compte repartirait avec une autre personnalité et sans son historique.
+3. Ouvrir l'app : `uv run insta api servir --bac-a-sable`, puis <http://localhost:8765/demo/>. Sans
+   `--bac-a-sable`, elle modifie les vrais fichiers.
+4. Au premier passage sur le 1953, dans cet ordre, une capture lue avant chaque geste :
+   - vérifier qu'Instagram charge ;
+   - remettre AssistiveTouch dans son coin en haut à droite (accord du 2026-12-18) ;
+   - vérifier que l'exécutant ferme bien Instagram ;
+   - reprendre le relevé de la pastille au menu ≡ du profil (section 7.9).
+5. Dès que le serveur existe : D1, puis A5, et rien d'autre ce jour-là. C'est la première fois que tout
+   le code écrit depuis novembre tournera pour de vrai.
+
+### Les cinq choses à ne pas découvrir trop tard
+
+- **Le code récent n'a jamais touché un téléphone.** Des tests verts ne disent rien des vrais écrans.
+- **Rien ne reconnaît encore une fenêtre de vérification ni une déconnexion** à l'écran. Un compte
+  vérifié par Instagram finira en quarantaine par ses écrans inconnus, sans passer `flagge`.
+- **`insta organiser` refuse un téléphone à plusieurs comptes** en réel.
+- **La moulinette refuse les vidéos HDR et les photos HEIC**, les réglages courants d'un iPhone : le
+  client doit exporter en SDR et en JPEG. Une source refusée est sautée, avec un avertissement au journal.
+- **Un seul organisateur à la fois peut publier** : deux téléphones lancés ensemble effacent leurs
+  réservations dans le registre (T13 de la roadmap).
+- **Publier est irréversible** : `outils/essai_publication.py --publier` demande le nom du compte au
+  clavier, et n'a jamais servi.
 
 ---
 
@@ -34,8 +105,8 @@ Les documents de fond restent la source de vérité ; cette passation les résum
 |---|---|---|
 | Code, tests, règles (`regles/`), documentation, déploiement | oui | `git clone` (branche `main` depuis le 2026-11-28) |
 | `.env` (clé ALI Remote) | **non** | à recréer à la main, voir 0.3 |
-| `donnees/` (état local d'exécution) | **non** | à copier depuis l'ancien PC, voir 0.4 |
-| `captures/` (92 Mo, captures d'écran des téléphones) | **non** | à copier depuis l'ancien PC, voir 0.4 |
+| `donnees/` (état local d'exécution) | **non** | à copier depuis le PC Windows : **le Mac ne l'a pas**, voir 0.4 |
+| `captures/` (captures d'écran des téléphones) | **non** | deux moitiés à réunir, voir 0.4 |
 | Notes de mémoire de Claude Code | **non** | leur contenu utile est repris ici (sections 4, 5 et 6) |
 | `.claude/` (réglages locaux de Claude Code) | **non**, volontairement | ne jamais l'ajouter au dépôt |
 
@@ -69,9 +140,11 @@ Lire le code de sortie de pytest lui-même. Un `pytest | tail` rend le code de `
 échecs : c'est arrivé le 2026-11-18 (commit `2b0c62b` poussé avec trois tests rouges, corrigé par
 `e229cf3`).
 
-Sans `captures/`, les tests qui lisent des captures réelles sont sautés (`skipif`) : la suite passe
-quand même, mais elle vérifie beaucoup moins de choses. Copier `captures/` avant de toucher à la
-perception.
+Sans `captures/`, les tests qui lisent des captures réelles sont sautés (178 au 2026-12-19) : la suite
+passe quand même, mais elle vérifie beaucoup moins de choses. Avec un `captures/` partiel, 5 tests de
+`tests/test_ecran_reels.py` échouent. Réunir le dossier complet avant de toucher à la perception.
+
+`ffmpeg` est nécessaire à la moulinette (sans lui, ses tests de vidéo sont sautés) ; `tesseract` le sera pour la lecture de texte (T7).
 
 ### 0.3 Le fichier `.env`
 
@@ -91,13 +164,24 @@ La liste complète des paramètres : `uv run insta parametres` (lecture et écri
 
 ### 0.4 L'état local à copier (`donnees/` et `captures/`)
 
-- `donnees/affectations.json` : **le registre principal** des comptes sur les téléphones. Contenu au
-  2026-11-28 : un seul compte, `avacamroll7`, sur `ph_7868eba358664b45ba99`, pseudo `avacamroll7`,
+**Où sont les choses au 2026-12-19** (Mac vérifié ce jour ; PC Windows d'après l'état de fin novembre) :
+
+| | PC Windows | Mac de Baptiste |
+|---|---|---|
+| `donnees/` | l'état et les journées d'`avacamroll7`, son affectation, les rapports | **rien de réel** : aucun compte, aucune affectation |
+| `captures/` | les relevés et essais de novembre (`releve_1953*/`, `essai_reel/202611*`) | `releve_publication/`, `essai_publication/`, `releve_statut_compte/`, et des essais en rejeu |
+
+Pour `captures/`, il faut donc **réunir les deux dossiers**, sans que l'un écrase l'autre.
+
+- `donnees/affectations.json` : **le registre principal** des comptes sur les téléphones. Contenu sur
+  le PC Windows au 2026-11-28 : un seul compte, `avacamroll7`, sur `ph_7868eba358664b45ba99`, pseudo `avacamroll7`,
   fuseau `America/Chicago`, jour 0 le `2026-10-24`, niche `campagne_americaine`. À défaut de copie,
   le recréer :
   `uv run insta affectation ajouter avacamroll7 --telephone ph_7868eba358664b45ba99 --pseudo avacamroll7 --fuseau America/Chicago --debut 2026-10-24 --niche campagne_americaine`
 - `donnees/comptes/` : l'état persistant de chaque compte (graine, personnalité tirée, quotas,
   historique de recherche). **Le perdre change la personnalité du compte** : à copier.
+- `donnees/incidents/` et `donnees/statuts/` : incidents, quarantaine et santé de chaque compte
+  (depuis le 2026-12-10 et le 2026-12-11) ; créés à la première journée.
 - `donnees/journees/<compte>/<date>.json` : le journal de chaque journée réelle (reprise sans
   rejouer une session après un arrêt).
 - `donnees/echecs/<téléphone>/<date>/<compte>/` : les captures des échecs, des effets incertains
@@ -143,13 +227,14 @@ minute de flux 20 ; environ 6 000 crédits inclus par iPhone et par jour, remis 
 0,45 $ le millier au-delà ; 49 $ par iPhone et par mois.
 
 **Le téléphone de test.** Le « 1953 » : `ph_7868eba358664b45ba99`, iPhone SE 2e génération, captures
-750 × 1334, en Roumanie (4G Orange). AssistiveTouch y est allumé et déplacé dans le coin en haut à
-droite (zone interdite à tout geste : x 610–750, y 0–145). Les deux autres téléphones de l'agence
+750 × 1334, en Roumanie (4G Orange). AssistiveTouch y est allumé ; sa place est interdite à tout geste.
+Il était dans le coin en haut à droite (x 610–750, y 0–145) ; depuis le 2026-12-10 au plus tard, il est
+vers (686, 1060). L'exécutant le repère seul depuis le 2026-12-11 (section 7.9). Les deux autres téléphones de l'agence
 (VELURE), **2217 et 1991, ne doivent jamais être touchés**.
 
 **Le compte de test.** `avacamroll7`, affecté au fuseau du Texas (America/Chicago), jour 0 du
-protocole le 2026-10-24, donc au jour 25 le 2026-11-18, c'est-à-dire en phase de **maintien**. Niche
-`campagne_americaine` (validée provisoirement, termes plus précis attendus de Baptiste).
+protocole le 2026-10-24, donc au jour 56 le 2026-12-19, c'est-à-dire en phase de **maintien**
+(« daily »). Niche `campagne_americaine`, termes validés par Baptiste le 2026-12-18.
 
 **L'architecture.** Couches à dépendances strictes, contrôlées par `tests/test_architecture.py` :
 `scenario` (règles, programme) → `comportement` (lois, personnalité) → `action` (port `Executant`,
@@ -160,8 +245,9 @@ session et parcours d'une journée), `simulation` (simulateur de flotte), `orche
 passkeys, clés SSH, audit), `configuration`, `compte`, `contenu`.
 
 **Les commandes.** `uv run insta --help` : `simuler`, `organiser`, `regles`, `compte`, `parametres`,
-`api`, `appareil`, `affectation`, `utilisateur`, `connexion`, `audit`. Outils :
-`outils/essai_reel.py` (une courte session réelle), `outils/mesure_variabilite.py`,
+`api`, `appareil`, `affectation`, `flotte`, `stats`, `bibliotheque`, `utilisateur`, `connexion`,
+`audit`. Outils : `outils/essai_reel.py` (une courte session réelle), `outils/essai_publication.py`
+(une publication, à blanc par défaut), `outils/mesure_variabilite.py`,
 `outils/rapport_graphique.py`, `outils/demonstration_journee.py`.
 
 ---
@@ -171,9 +257,8 @@ passkeys, clés SSH, audit), `configuration`, `compte`, `contenu`.
 - `main` : **la branche de travail** depuis le 2026-11-28, date à laquelle `telephones-api` y a
   été fusionnée (PR #1, merge `b0ac7b9`). Tout le travail réel (téléphones, exécutant,
   perception, organisateur, mode distant) y vit désormais.
-- `telephones-api` : fusionnée dans `main` le 2026-11-28 ; ne plus y travailler.
-- `archive/geelark` : l'ancienne voie GeeLark, abandonnée le 2026-10-13.
-- `api-web`, `demo-web` : branches de l'API web du 2026-11-09, déjà fusionnées dans `main`.
+- `telephones-api` : fusionnée dans `main` le 2026-11-28 ; encore sur `origin`, ne plus y travailler.
+- Les branches plus anciennes (`archive/geelark`, `api-web`, `demo-web`) ne sont plus sur `origin`.
 
 Conventions de commit (consignes de Baptiste) : messages en français **sans accents**, terminés par
 `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>` ; **jamais `--amend`** (corriger par un
@@ -312,10 +397,12 @@ Les corrections, dans l'ordre :
 - **Fermer Instagram** à la fin de chaque interaction avec un téléphone ALI (sonde, relevé, essai)
   et de chaque session. Ne jamais lancer `app_close` depuis l'écran d'accueil (il fermerait une autre
   application). Après une interaction à la main par le MCP : `close_app`, puis une capture.
+- **Une capture lue avant chaque geste fait à la main**, jamais deux taps enchaînés à l'aveugle : le
+  2026-11-30, un tap sur une mise en page qui avait bougé a abonné le compte à quelqu'un.
 - **Ne pas toucher les téléphones 2217 et 1991.** Ne jamais ouvrir Instagram ni agir sur un compte
   sans son accord.
 - **Aucun mot de passe** saisi par Claude. **Aucun réglage système** du téléphone, sauf
-  AssistiveTouch (déjà déplacé sur le 1953).
+  AssistiveTouch (accord renouvelé le 2026-12-18 pour le remettre dans son coin).
 - **Créer une automatisation ALI** (visible de toute l'agence) demande son accord.
 - **Ne jamais afficher la clé ALI.**
 - **Pousser et ouvrir une PR seulement sur demande.** Commits en français sans accents, avec la ligne
@@ -409,9 +496,14 @@ Les corrections, dans l'ordre :
 
 ## 6. Où en sont les décisions
 
-Tranché : ALI Remote (Q1) ; fuseau du Texas pour avacamroll7 ; niche `campagne_americaine` provisoire ;
-jamais les pubs ; partage des notes coupé ; changement de compte reporté ; un mode distant avec
-passkeys et clés SSH.
+La référence est `documentation/decisions.md`. Tranché : ALI Remote (Q1) ; fuseau du Texas pour
+avacamroll7 ; niche `campagne_americaine` ; jamais les pubs ; partage des notes coupé ; changement de
+compte reporté ; un mode distant avec passkeys et clés SSH.
+
+Tranché en décembre : rien n'est imposé entre comptes d'une niche, on mesure (le 2) ; 3 incidents de
+suite gèlent un compte (le 10) ; tous les gestes en REST, canal live mis de côté (le 10) ; la pastille
+« Statut du compte » lue par nous, sans automatisation ALI (le 11) ; moulinette sur `typed-ffmpeg-v6`,
+et pas de relance d'un organisateur tombé hors du serveur (le 18).
 
 Ouvert côté client (`documentation/decisions.md`, sections 4 et 5) : dix points sur la publication
 pendant le warmup (photo de profil, reel et carrousel neufs chaque jour en maintien, coût du scroll
@@ -424,8 +516,9 @@ statistiques et choix du contenu.
 
 ## 7. Ce qu'il reste à faire, en détail
 
-La liste à jour et ordonnée est `documentation/roadmap_v1.md` ; cette section garde l'historique et
-le détail technique de chaque chantier.
+**La liste à jour est `documentation/roadmap_v1.md`**, résumée dans « L'essentiel ». Cette section garde
+l'historique et le détail technique de chaque chantier, tel qu'écrit à sa date : en cas de
+contradiction, la roadmap et les sous-sections les plus récentes (7.8, 7.9) ont raison.
 
 ### 7.1 Valider en réel les corrections du 16 au 20 novembre (bloqué : attend le VPS)
 
@@ -451,8 +544,8 @@ avacamroll7 est en maintien : le protocole voudrait un carrousel et un reel par 
 un post et deux stories par jour, stories épinglées à la une au J8, premier reel au J11). **Le
 logiciel n'a encore rien publié** (le profil montrait 14 posts, 256 abonnés et deux stories à la
 une, « mee » et « moments », le 2026-11-30 : faits à la main). La simulation sait déjà placer les publications
-(`scenario/placement_publications.py`, `insta_sender/contenu/`) ; l'exécutant réel joue les stories et le post
-(à blanc jusqu'ici), et refuse encore le carrousel et le reel (`non supportee`).
+(`scenario/placement_publications.py`, `insta_sender/contenu/`) ; l'exécutant réel joue les stories, le post et
+le carrousel (à blanc jusqu'ici), et refuse encore le reel (`non supportee`).
 
 Faisable tout de suite, sans rien publier : relever les écrans de création (bouton « + », post,
 story, épingler à la une, reel, carrousel) jusqu'au bouton final, sans le toucher, comme pour la note.
@@ -486,7 +579,7 @@ mettre les médias sur le téléphone (ALI sait pousser des médias dans la gale
     « Next » visible ou caché), l'éditeur, la légende, sa saisie, la feuille de musique et
     l'abandon ; la case choisie, voilée de blanc, se reconnaît par corrélation ;
   - **AssistiveTouch** : `perception/assistive.py` le retrouve par différence de deux captures
-    (translucide, il ne se reconnaît pas à sa forme). L'exécutant le glisse au milieu du bord
+    (depuis le 2026-12-11, il le reconnaît aussi à sa forme, section 7.9). L'exécutant le glisse au milieu du bord
     droit sur « New post » (y 505), sa zone interdite le suit, puis il le range dans son coin sur
     un écran immobile, quoi qu'il arrive ; s'il ne revient pas, la session s'arrête
     (`AssistiveBloque`) ;
@@ -557,7 +650,6 @@ inscrire les passkeys sur le vrai domaine, puis lancer l'organisateur en service
   lecture, le reste étant le décodage JPEG et `_zone_pseudo` (un `min` sur toute l'image). **À
   remesurer sur le corpus `captures/`**, absent du Mac : le coût réel vient peut-être d'un chemin
   que l'image synthétique ne prend pas (colonne trouvée, variantes du cœur).
-- La niche `campagne_americaine` attend des termes plus précis de Baptiste.
 - Fait le 2026-11-30 : les défauts de simulation ne sont plus recopiés dans la page de
   démonstration ni dans les `--debut` des outils ; une seule source, `DemandeSimulation`.
 - Fait le 2026-11-28 : `telephones-api` fusionnée dans `main`.
@@ -567,7 +659,7 @@ inscrire les passkeys sur le vrai domaine, puis lancer l'organisateur en service
 
 Le follow, le repartage, les commentaires ; la création de comptes ; iRemotech.
 
-### 7.7 Refactor de conception (2026-12-05, en cours)
+### 7.7 Refactor de conception (2026-12-05 au 2026-12-09, terminé sauf R6)
 
 Suite de l'audit de conception du 2026-11-30, relancé le 2026-12-05. But : un code modulaire, à
 couplage faible. Points 1 à 6 ci-dessous commités et poussés (`660e4fb`) ; point 7
@@ -785,7 +877,21 @@ Relevé du 2026-12-11 sur le 1953 (`captures/releve_statut_compte/20261211/`, ho
   Un écran sans barre d'onglets (menu, story) ne passe plus pour une fermeture réussie.
 
 Ces deux corrections n'ont tourné que sur des captures et en rejeu : **à vérifier en réel** au
-prochain passage sur le 1953. Non relevé : le sélecteur avec plusieurs cartes empilées.
+prochain passage sur le 1953. Non relevé : le sélecteur avec plusieurs cartes empilées. Baptiste a
+donné son accord le 2026-12-18 pour remettre AssistiveTouch dans son coin en haut à droite à ce moment-là.
+
+### 7.10 La moulinette (2026-12-19)
+
+Recette validée par Baptiste, code dans `contenu/moulinette.py` et `contenu/variantes.py`, essai dans
+`outils/simulation_moulinette.py`. Rien n'est encore parti sur un téléphone. Ce que l'essai a appris :
+
+- l'ancienne `MoulinetteMinimale` perdait l'orientation EXIF : une photo d'iPhone tenu droit serait
+  sortie couchée ;
+- après une source refusée, la rotation reprend à la source suivante. Retirer au hasard la cassait :
+  avec deux posts abîmés, neuf comptes perdaient quatre posts sur 81 ;
+- `HorlogeSimulee` n'avançait pas si l'attente restante était sous la microseconde : `insta organiser
+  --a-blanc` pouvait boucler sans fin. Corrigé ;
+- les octets se répètent sur une même machine, pas d'une version de ffmpeg à l'autre.
 
 ---
 
@@ -799,6 +905,9 @@ uv run ruff check insta_sender tests && uv run ruff format --check insta_sender 
 # Simuler (aucun téléphone)
 uv run insta simuler --help
 
+# La moulinette sur neuf comptes simulés, avec une planche avant/après (aucun téléphone)
+uv run python outils/simulation_moulinette.py
+
 # Les téléphones (crédits ALI)
 INSTA_PLATEFORME=aliremote uv run insta appareil --help
 INSTA_PLATEFORME=aliremote uv run insta appareil action ph_7868eba358664b45ba99 '{"type":"fermer_application"}'
@@ -811,6 +920,11 @@ uv run insta organiser --telephone ph_7868eba358664b45ba99 --a-blanc
 uv run python outils/essai_reel.py --appareil ph_7868eba358664b45ba99 --moteur --minutes 4
 uv run python outils/essai_reel.py --rejeu --moteur
 
-# L'API et la page de démonstration
+# L'API et la page de démonstration (sans --bac-a-sable : les vrais fichiers)
 uv run insta api servir --bac-a-sable
+
+# Surveiller la flotte (guide : documentation/exploitation/guide_flotte.md)
+uv run insta flotte rapport
+uv run insta compte statut lister
+uv run insta compte quarantaine lister
 ```
